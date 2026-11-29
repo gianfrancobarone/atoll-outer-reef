@@ -1,0 +1,225 @@
+# Atoll: Outer reef
+
+**A coral atoll you can swim around, and off the edge of, right in your browser.**
+
+Atoll: Outer reef is a real-time underwater world that runs in a single HTML file, drawn with WebGPU and no game
+engine or 3D library. You swim freely round a tropical atoll: a sandy lagoon with coral heads, a reef flat, a fore reef
+of spurs and sand grooves, a wreck, and a wall that drops to the sand at 30 m. From there a sand slope falls away for
+ever into the dark, where only your torch shows anything. You can put your head out of the water too: sky, trade-wind
+clouds and sea, with the reef showing through the surface.
+
+The reef has its residents (blacktip reef sharks, manta rays, a patrolling grey reef shark, schools of fish, kelp and
+corals grown by an L-system). Out in the blue, where the sea is 100 m deep or more, humpback whales (sometimes a cow
+with her calf), blue marlin and sardine bait balls come by. In the upper water drift crystal jellies that light up green
+when you come close, and down the slope, below 150 m, lanternfish and dragonfish make their own light.
+
+It is a fork of [Abyssal Garden](https://github.com/Noniv/abyssal-garden) by Noniv (MIT): the renderer, the light and the
+water started there; the world, its creatures and much of the look are new.
+
+### Highlights
+
+- **Light that behaves like light under water:** it dies out with depth (half gone by 55 m, all but gone by 150 m),
+  caustics change with depth (a fine sharp net in the shallows, broad soft bands deeper, gone by about 30 m), and light
+  shafts stream down from a moving surface
+- **The surface from both sides:** from above, see-through with the sky's reflection, the reef hazed by the water
+  under it; from below, Snell's window (the whole sky squeezed into a bright circle overhead, wobbling with the waves)
+  inside a silvery mirror
+- **Animals with their own behaviour:** each big swimmer has its own route, pace and timing, checked against the rock
+  so nothing swims through the reef
+- **Runs on modest hardware:** three detail levels, and the resolution and draw distance adjust themselves to keep the
+  frame rate up
+
+## Try it
+
+1. Download [`index.html`](index.html).
+2. Open it in **Chrome** or **Edge** on a desktop computer.
+3. Wait a few seconds while the world is built, then press **Dive in** and start swimming.
+
+Nothing to install, and it works offline. It needs a browser with **WebGPU**. If you see *"This scene needs WebGPU"*, update your browser or switch to Chrome / Edge.
+
+## What's down there
+
+- **Kelp forests** that sway in the current and sparkle with tiny gold and green specks
+- **Light rays** streaming down from a wavy surface, with caustics on the sea floor that change with depth: a fine, sharp, fast net in the shallows, broad slow soft bands deeper, fading out by about 30 m
+- **A sunken wooden ship**, a **giant stone whale tail**, rock arches, canyons and floating boulders
+- **Manta rays and blacktip reef sharks**: 4-6 of them, a different mix every visit: 1 or 2 mantas and 3-5 blacktips (the grey reef shark not counted); the
+  sharks (3.4-4.2 m, twice life size, which reads better on screen) swim fixed paths checked against the rock, each at one depth: the first circles over
+  the reef and, one lap in three, swings into a wide figure-eight; the second circles the lagoon's edge, a third the same circle the other way 3 m under
+  the surface (a 4th or 5th: more circles and eights over the reef)
+- **A grey reef shark**, the boss of the reef (5-6 m): every few minutes, while you are round the atoll, one comes
+  by on patrol: round the atoll at the reef's edge, about 3 m above the bottom, rising early and gently over the coral heads (never steeper than about 7 degrees) and keeping at least a metre clear of them. Half the time it
+  leaves the atoll near you, turns in a wide U of about 50 m radius, rising to about 10 m below the surface,
+  and comes back down along the reef the other way (every size 15% either way). Now and then it glances about, its
+  slit of a pupil sliding across the white of its eye. Darker and stockier than the blacktips (each one a little
+  different: 10% either way in length and in girth), a small pale eye with an upright slit, a golden band behind it,
+  no black on its first dorsal, and a broad black margin all along the back edge of its tail
+- **Schools of fish** with mirror-like scales that flash as they roll and catch the light, and drifting particles
+- **A purple grotto** with glowing magenta ground cover, coral and barrel sponges
+- **Humpback whales** (sometimes a cow with her calf, more often a lone adult of 12-16 m; a rotund body with a pleated
+  white throat, head tubercles, long knobbed flippers hinged just outside the body, broad serrated flukes) and **blue marlin** (no two
+  the same size or build), passing in the blue far from the reef: swim out until the sea is 100 m deep (about 300 m
+  beyond the wall) and wait a couple of minutes. They come out of the blue one at a time, and if you follow them they
+  head out to sea and down, keeping 5 m above the slope
+- **A sardine bait ball** out there too, now and then: thousands of fish milling as one, turning from a ball into a
+  spinning ring and a twisting column. Half the time a marlin hunts round it: it circles slowly, charges through, the
+  school tears open and closes again behind it; after 5-6 charges it goes its way. The school stays until you leave it
+  500 m behind
+- **Creatures of the dark** down the slope, from 150 m: shoals of lanternfish with rows of blue lights, and the odd
+  black dragonfish with its lights along the flanks and a glowing lure hanging from its chin
+- **Light that dies out with depth** down the endless slope (under water the light is 0.41 of what it is above), and a **torch** that brings back the colours the water takes; a **Light** slider in the menu makes the whole scene brighter or darker (x0.35-2.8) to suit your screen, and is remembered
+- **Crystal jellies** (High detail only) in the upper water, 2.5-30 m down: glassy pulsing bells with fine trailing
+  tentacles, alone, in twos and threes or now and then in a swarm; come within 1-2 m and green light runs round their rim
+- **Sound**, kept spare: a splash as you go through the surface, a little low bubbling under water, whale song when a
+  humpback is within 400 m (from her side, the louder the nearer)
+
+## Controls
+
+| | Keyboard & mouse |
+|---|---|
+| Look around | Move the mouse |
+| Swim | `W` `A` `S` `D` |
+| Up / down | `E` / `Q` |
+| Torch on / off | `T` or the right mouse button |
+| Developer mode | `Ctrl` + `D` (see below) |
+| Swim faster | Hold `Shift` |
+| Jump to a viewpoint | `1` to `6` (six chosen spots round the reef) |
+| Menu | `Esc` releases the mouse and opens the menu with the list of controls; **Resume** takes you back |
+| Sound on / off | `M` (sound starts when you dive in) |
+| Performance stats (a second line: the GPU time of each part of the frame, the CPU time, the detail level) | `H` |
+| Detail level | **Low**, **Medium** or **High** in the menu (reloads the page) |
+
+The seabed, cliffs and arches are solid: you glide along the rock instead of swimming into it, and you still fit through every tunnel and arch. Kelp, plants, corals, sponges, loose rocks, the floating boulders, the ship and the whale tail you can swim through.
+
+**On a touchscreen:** hold one finger down to swim forward and slide it to steer. Put a second finger down to go faster. The `≡` button in the corner opens the menu, and the lamp button next to it switches the torch on and off. Phones always show the scene in landscape and start on Low or Medium detail. (Touch support is experimental.)
+
+## Developer mode
+
+`Ctrl` + `D` opens a panel at the bottom left (and closes it again). It shows how deep you are, how deep the floor is
+straight below you (the reef's rock or the sand), how far you are from the centre of the atoll and whether the water
+there is deep enough for the whales and the marlin, and where each of them is: how far, how deep, over how much water,
+and whether it came by on its own or was called up. While it is open:
+
+| | |
+|---|---|
+| `Z` | call the whales: the humpback (and her calf) cross your view about 30 m ahead, 7 m down in the light, over water at least 25 m deep, then turn out to sea and dive |
+| `X` | call the marlin: the same, 14 m ahead |
+| `G` | call the grey reef shark: the same, 16 m ahead |
+| `V` | call a sardine school, 45 m ahead (half the time with its marlin) |
+| `L` | call a lanternfish shoal, 14 m ahead, at your depth |
+| `A` | call a dragonfish, 4 m ahead, at your depth |
+| `J` | call crystal jellies 3 m in front of you: one, then a few, then a swarm (High detail only) |
+| `C` | send them all away, the called lanternfish and dragonfish too (the next of their own come after the usual pause) |
+| `+` / `-` | more or less light (the exposure, x1.25 a step) |
+| `0` | the light back to normal |
+| `I` | the studio (below) |
+| `P` | detailed timing: the stats line (`H`) also shows the scene's GPU time by group (floor, big rocks, rock chunks, corals and sponges, animals, plants, particles and surface; the scene is drawn in 7 passes for it, which costs a little itself) |
+
+Called up, they come wherever you are, even over the reef; on their own they only come over deep water.
+
+### Studio
+
+On a phone (no keyboard), add `?stats=1` to the address to show the stats line from the start, and `&split=1` for the
+detailed timing (`?q=1&stats=1&split=1` also sets the detail level).
+
+To look at one creature closely: `I` in developer mode, or open `studio.html` (the same game, starting in the studio).
+The creature is held in open water, 700 m off the reef and 12 m down with nothing but blue behind it, drawn by the
+game's own shaders and lit by the same sea, and the camera turns round it. The other big swimmers, the mantas, the
+sharks and the sardines are put away.
+
+| | |
+|---|---|
+| drag (left button), arrows | turn round it |
+| wheel | closer or farther |
+| `Q` / `E` | take it deeper or shallower (`Shift`: faster), to see it in less light |
+| `W` / `S` | swim it forward or back past the camera (`Shift`: faster); `R` back to the middle |
+| `Space` | swim in place or hold still |
+| `1` `2` `3` `4` `5` | humpback, marlin, blacktip shark, dragonfish, grey reef shark |
+| `+` / `-` / `0`, `T` | the light, the torch |
+| `I` | back to swimming |
+
+## To do
+
+### Urgent
+
+1. **Optimization analysis**: measure where the frame time goes (per pass and per draw, with the timestamp queries
+   where the GPU has them), then plan cuts to the compute, for example:
+   - level of detail for the big meshes (the new humpback is 34k vertices; a few coarser versions picked by distance)
+     and for the rocks, corals and kelp;
+   - skipping what is out of view: culling per draw and per instance against the view frustum on the CPU, before the
+     draw calls, not only in the vertex shaders;
+   - drawing less far away: fewer and simpler instances with distance, the far reef as impostors, the fog used to hide
+     the cut;
+   - cheaper shading at a distance and under water where the light is low (fewer noise and shadow lookups);
+   - fewer shadow-map updates (static geometry cached, the moving swimmers only), and fewer passes where they add
+     little.
+2. **A very low detail level** for low-end devices, below Low: a lower resolution, a much shorter draw distance, no
+   shadows, the simplest shading, far fewer plants and fish, the coarsest meshes; picked on a first visit for weak
+   phones, and as the last fallback when a level crashes.
+
+### Later
+
+- **Dolphins** leaping out of the water, a pod now and then, with the splash: spray, rings spreading on the surface,
+  a trail of bubbles where they go back in
+
+## Detail levels
+
+The **Low**, **Medium** and **High** buttons in the menu pick the detail level; the current one is lit. Each level is the same world, built with less in it:
+
+| Level | What it is | Picked on a first visit for |
+|---|---|---|
+| **High** | The full scene | Computers |
+| **Medium** | Half of the leaves, sparkles and pebbles; small rocks, sponges and corals cast no shadows | Phones with 8 GB of memory |
+| **Low** | A quarter of the leaves, no anti-aliasing, coarser rocks and corals, simpler lighting, 480p to start with | Other phones, and computers with 4 GB of memory or less |
+
+If loading crashes the tab, or the graphics driver gives up, the page starts again one level lower. Your browser remembers the level, and the resolution and draw distance the scene settled on, for the next visit.
+
+## How it works
+
+- The seabed is sculpted on your graphics card every time the page opens, then decorated with about two million kelp leaves and plants, tens of thousands of rocks, and thousands of sponges, corals and fish.
+- Everything is drawn with **WebGPU** directly. No game engine or 3D library is used.
+- The ship, whale tail, mantas, fish and corals are built from simple mathematical shapes.
+- The sound is synthesized live with the Web Audio API.
+- It's built to run smoothly: about 180 fps at 2560×1440 on an RTX 5070 Ti. On slower hardware it aims for 60 fps by lowering first the resolution and then how far away plants and rocks are drawn, in small steps. The scene is already running, blurred, behind the start menu, so most of that tuning is done before you dive in. A low-end phone (Samsung Galaxy A16) reaches about 20 fps at 670×372 on Low.
+
+## Make it your own
+
+The readable source code is in the [`source`](source) folder. To change something and rebuild `index.html` you need [Node.js](https://nodejs.org) 18 or newer:
+
+```bash
+cd source
+npm install
+npm run build
+```
+
+This writes a new `index.html` next to this README. `npm run build:readable` writes an unminified version instead, which is easier to debug in the browser's developer tools.
+
+`npm run build:dev` writes a separate `dev.html` with two extra tools that are not part of `index.html`: `F` flies the camera along a one-minute path through the whole world, and `B` runs that flight as a benchmark and reports frame and GPU times.
+
+| File | What's inside |
+|---|---|
+| [`source/src/world.js`](source/src/world.js) | The world layout: rock walls, arches, tunnels, kelp forests, sponge gardens, fish schools, mantas, the ship and the whale tail, and the meshes of the whale, the marlin, the blacktip shark and the dragonfish. **A good place to start.** |
+| [`source/src/humpback.js`](source/src/humpback.js) | The humpback whale: its mesh (`buildHumpback`) and its skin, bump and flipper flap shader code (`HBK_WGSL`). |
+| [`source/src/dragonfish.js`](source/src/dragonfish.js) | The dragonfish: its mesh (`buildDragonfish`: fangs, see-through fins, barbel and lure) and its skin and lights (`DRG_WGSL`). |
+| [`source/src/jelly.js`](source/src/jelly.js) | The crystal jelly (High detail only): its mesh (`buildCrystalJelly`) and its see-through shader (`JLY_WGSL`); where they are is worked out in `main.js` (`jellies()`). |
+| [`source/src/shaders.js`](source/src/shaders.js) | The look: water and fog colors, lighting, how the light dies out with depth, the torch, kelp, rocks, the whales and the marlin, the water surface and light rays (WGSL shader code). How the whales and the marlin come by (`BIGS`) is here too |
+| [`source/src/main.js`](source/src/main.js) | The renderer, the camera, the controls, the six viewpoints and the camera path the world is laid out around |
+| [`source/src/audio.js`](source/src/audio.js) | The soundscape |
+| [`source/src/quality.js`](source/src/quality.js) | The detail levels: which one a device starts on, and what is remembered between visits |
+| [`source/src/math.js`](source/src/math.js) | Noise, random numbers and mesh-building helpers |
+| [`source/src/dev.js`](source/src/dev.js) | Development tools (fly-through and benchmark), only in `dev.html` |
+| [`source/template.html`](source/template.html) | The page around the scene: loading bar, start menu, links and their styles |
+
+Some easy first tweaks:
+
+- **Water color:** `WCOL` (blue-green water) and `PCOL` (purple grotto) near the top of the shared scene code in `shaders.js`
+- **Sunlight color:** `SUNC` right next to them
+- **Brightness and light rays:** `EXPO` and `RAYS` in `main.js`
+- **Swimming speed:** search for `26 : 7` in `main.js` (fast speed : normal speed)
+- **How fast the light dies out with depth:** `DK` in `shaders.js`
+- **Light under water, against the light above it:** `UWL` in `quality.js` (0.41)
+- **Torch brightness:** `TORCH` in `main.js`
+
+## License
+
+[MIT](LICENSE): free to use, change and share, including in your own projects. Based on
+[Abyssal Garden](https://github.com/Noniv/abyssal-garden) by Noniv, under the same license.

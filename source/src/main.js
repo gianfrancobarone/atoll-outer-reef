@@ -1,0 +1,1549 @@
+// ============================================================================
+// renderer, camera and input
+// ============================================================================
+const $ = (id) => document.getElementById(id);
+const canvas = $('c'), info = $('i'), dv = $('dv'), body = document.body;
+// a phone held upright gets the page turned on its side (see template.html)
+const rot = matchMedia('(orientation:portrait) and (pointer:coarse)');
+// loading bar: each stage glides it to `to` (the share done) over ~`ms` on the compositor, so it moves while this
+// thread is busy
+let loaded = 0, dead; // dead: the graphics device was lost
+const say = (m, to, ms) => {
+  if (!dead) $('s').textContent = m;
+  const a = $('b').animate({ transform: [`scaleX(${loaded})`, `scaleX(${to})`] }, { duration: ms, fill: 'forwards', easing: 'cubic-bezier(.3,.5,.5,1)' });
+  loaded = to;
+  // go on once the animation runs: one not started before the thread gets busy stays stuck (timer: hidden tabs)
+  return new Promise((r) => { a.ready.then(() => setTimeout(r)); setTimeout(r, document.hidden ? 0 : 1e3); });
+};
+const fail = (m) => { throw new Error(m, { cause: 1 }); }; // cause marks a message that is shown as it is
+if (!navigator.gpu) fail('This scene needs WebGPU. Try a current Chrome or Edge.');
+const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+if (!adapter) fail('No WebGPU adapter found.');
+$('w').hidden = !!navigator.userAgentData; // only Chromium-based browsers have it
+const hasTS = adapter.features.has('timestamp-query');
+const device = await adapter.requestDevice({ requiredFeatures: hasTS ? ['timestamp-query'] : [] });
+device.addEventListener('uncapturederror', (e) => console.error('GPU: ' + e.error.message));
+// out of memory or a GPU timeout: reload a level lower, or on Low say what happened
+device.lost.then((l) => {
+  if (l.reason === 'destroyed') return; // the page is closing
+  if (LV < 2) { keep('abyssal', LV + 1); location.reload(); }
+  dead = body.className = 'l e'; $('s').textContent = 'The graphics device was lost. Reload the page to try again.';
+});
+const ctx = canvas.getContext('webgpu'), FMT = navigator.gpu.getPreferredCanvasFormat();
+const Q = device.queue, HDR = 'rgba16float', DEPTH = 'depth32float';
+const TU = GPUTextureUsage, BU = GPUBufferUsage, SS = GPUShaderStage;
+
+const mod = (code) => device.createShaderModule({ code });
+const buf = (data, usage) => { const b = device.createBuffer({ size: (data.byteLength + 3) & ~3, usage: usage | BU.COPY_DST }); Q.writeBuffer(b, 0, data.buffer || data, data.byteOffset || 0, data.byteLength); return b; };
+const tex = (w, h, format, usage, o = {}) => device.createTexture({ size: [w, h, o.d || 1], format, usage, mipLevelCount: o.mips || 1, sampleCount: o.samples || 1, dimension: o.d ? '3d' : '2d' });
+
+// ---------------------------------------------------------------- static resources
+const sRep = device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: LV > 1 ? 1 : 8 });
+const sClamp = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
+const sCmp = device.createSampler({ compare: 'less-equal', magFilter: 'linear', minFilter: 'linear' });
+const tShadow = tex(SHADOW, SHADOW, DEPTH, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING);
+const tDummy = tex(1, 1, DEPTH, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING);
+const tWater = tex(WATER, WATER, HDR, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING, { mips: 5 });
+const tDetail = tex(1024, 1024, 'rgba8unorm', TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING, { mips: 11 });
+const tVol = tex(NX / 2, NY / 2, 'rg8unorm', TU.TEXTURE_BINDING | TU.COPY_DST, { d: NZ / 2 });
+const tMap = tex(512, 512, 'rgba8unorm', TU.TEXTURE_BINDING | TU.COPY_DST);
+
+// the uniforms (struct G in shaders.js): 60 floats of camera, sun and settings, 8 of torch, 12 per big swimmer
+const SCO = 68 + BIGS.length * 12, DVO = SCO + 8, MTO = DVO + 8, UBN = MTO + 24, UB = new Float32Array(UBN), UBS = new Float32Array(UBN); // SCO: the sardine school
+const ubo = device.createBuffer({ size: UBN * 4, usage: BU.UNIFORM | BU.COPY_DST }), uboS = device.createBuffer({ size: UBN * 4, usage: BU.UNIFORM | BU.COPY_DST });
+const WT = new Float32Array(4), uboW = device.createBuffer({ size: 16, usage: BU.UNIFORM | BU.COPY_DST });
+
+const VF = SS.VERTEX | SS.FRAGMENT;
+const bgl0 = device.createBindGroupLayout({ entries: [
+  { binding: 0, visibility: VF, buffer: {} },
+  { binding: 1, visibility: VF, sampler: {} }, { binding: 2, visibility: VF, sampler: {} }, { binding: 3, visibility: VF, sampler: { type: 'comparison' } },
+  { binding: 4, visibility: VF, texture: { sampleType: 'depth' } },
+  { binding: 5, visibility: VF, texture: {} }, { binding: 6, visibility: VF, texture: {} },
+  { binding: 7, visibility: VF, texture: { viewDimension: '3d' } }, { binding: 8, visibility: VF, texture: {} }] });
+const mkBG0 = (u, sh) => device.createBindGroup({ layout: bgl0, entries: [
+  { binding: 0, resource: { buffer: u } }, { binding: 1, resource: sRep }, { binding: 2, resource: sClamp }, { binding: 3, resource: sCmp },
+  { binding: 4, resource: sh.createView() }, { binding: 5, resource: tWater.createView() }, { binding: 6, resource: tDetail.createView() },
+  { binding: 7, resource: tVol.createView() }, { binding: 8, resource: tMap.createView() }] });
+const bg0 = mkBG0(ubo, tShadow), bg0s = mkBG0(uboS, tDummy);
+const pl0 = device.createPipelineLayout({ bindGroupLayouts: [bgl0] });
+
+const bglBlit = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: SS.FRAGMENT, texture: {} }, { binding: 1, visibility: SS.FRAGMENT, sampler: {} }] });
+const plBlit = device.createPipelineLayout({ bindGroupLayouts: [bglBlit] });
+const mBlit = mod(W_BLIT);
+const blitPipe = (entry, format, add) => device.createRenderPipeline({ layout: plBlit, vertex: { module: mBlit, entryPoint: 'vs' },
+  fragment: { module: mBlit, entryPoint: entry, targets: [{ format, blend: add ? { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } } : undefined }] } });
+const pMip8 = blitPipe('fsMip', 'rgba8unorm'), pMip16 = blitPipe('fsMip', HDR), pDown0 = blitPipe('fsDown0', HDR), pDown = blitPipe('fsDown', HDR), pUp = blitPipe('fsUp', HDR, true);
+const blitBG = (view) => device.createBindGroup({ layout: bglBlit, entries: [{ binding: 0, resource: view }, { binding: 1, resource: sClamp }] });
+const colorAtt = (view, clear) => ({ view, loadOp: clear ? 'clear' : 'load', storeOp: 'store', clearValue: [0, 0, 0, 0] });
+
+// vertex layouts
+const A = (shaderLocation, offset, format) => ({ shaderLocation, offset, format });
+const vbSolid = { arrayStride: 16, attributes: [A(0, 0, 'float32x3'), A(1, 12, 'snorm8x4')] };
+const ibSolid = { arrayStride: 48, stepMode: 'instance', attributes: [A(2, 0, 'float32x4'), A(3, 16, 'float32x4'), A(4, 32, 'float32x4')] };
+const ibLeaf = { arrayStride: 36, stepMode: 'instance', attributes: [A(0, 0, 'float32x4'), A(1, 16, 'float32x4'), A(2, 32, 'unorm8x4')] };
+const ibAnim = { arrayStride: 32, stepMode: 'instance', attributes: [A(2, 0, 'float32x4'), A(3, 16, 'float32x4')] };
+const ibBub = { arrayStride: 32, stepMode: 'instance', attributes: [A(0, 0, 'float32x4'), A(1, 16, 'float32x4')] };
+const ibSnow = { arrayStride: 16, stepMode: 'instance', attributes: [A(0, 0, 'float32x4')] };
+
+const scenePipe = (m, vsE, fsE, buffers, o = {}) => device.createRenderPipeline({ layout: pl0,
+  vertex: { module: m, entryPoint: vsE, buffers, constants: o.constants },
+  fragment: { module: m, entryPoint: fsE, targets: [{ format: HDR, blend: o.blend }] },
+  primitive: { topology: o.strip ? 'triangle-strip' : 'triangle-list', cullMode: o.cull || 'none' },
+  depthStencil: { format: DEPTH, depthWriteEnabled: !o.blend, depthCompare: 'greater' }, multisample: { count: AA, alphaToCoverageEnabled: !!o.a2c && AA > 1 } });
+const shadowPipe = (m, vsE, buffers, o = {}) => device.createRenderPipeline({ layout: pl0,
+  vertex: { module: m, entryPoint: vsE, buffers, constants: o.constants },
+  primitive: { topology: o.strip ? 'triangle-strip' : 'triangle-list', cullMode: o.cull || 'none' },
+  depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less', depthBias: 2, depthBiasSlopeScale: 1.5 } });
+
+await say('Compiling shaders…', 0.05, 300);
+const pDecal = scenePipe(mod(W_DECAL), 'vs', 'fs', [{ arrayStride: 48, stepMode: 'instance', attributes: [A(2, 0, 'float32x4')] }], { blend: { color: { srcFactor: 'dst', dstFactor: 'zero' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } } });
+const mSand = mod(W_SAND), pSand = scenePipe(mSand, 'vs', 'fs', []), SANDN = (LV > 1 ? 96 : 160) ** 2 * 6;
+const mSolid = mod(W_SOLID), mLeaf = mod(W_LEAF), mAnim = mod(W_ANIM), mSurf = mod(W_SURF), mSpr = mod(W_SPR);
+const pTerrain = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { cull: 'back' });
+const pSolid = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid]);
+const pLeaf = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 9 } });
+const pLeaf5 = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 5 } });
+const pLeafS = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 3, FAR: 70 } });
+const pLeafF = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 3 } });
+const pFish = scenePipe(mAnim, 'vsFish', 'fsFish', [vbSolid, ibAnim]);
+const pManta = scenePipe(mAnim, 'vsManta', 'fsManta', [vbSolid, ibAnim]);
+// (alpha to coverage: a fragment's alpha decides how many of a pixel's samples it covers, so the marlin's thin fins
+// let what is behind them through, without sorting; with no multisampling they are simply opaque)
+const pBig = scenePipe(mAnim, 'vsBig', 'fsBig', [vbSolid], { a2c: true });
+const pShark = scenePipe(mAnim, 'vsShark', 'fsBig', [vbSolid, ibAnim], { a2c: true }), // (a2c: the open mouth's gap, as pBig)
+  pDragon = scenePipe(mAnim, 'vsDragon', 'fsBig', [vbSolid], { a2c: true }); // (see-through fins)
+const pSard = scenePipe(mAnim, 'vsSard', 'fsFish', [vbSolid]), pLantern = scenePipe(mAnim, 'vsLantern', 'fsFish', [vbSolid]);
+// (the surface: blended over what is under it, the colour it gives plus what is there times its alpha (from above, how
+// much shows through; from below, 0: none), drawn last)
+// the crystal jellies (High only): see-through, blended over what is behind them (premultiplied), no depth written
+const pJelly = LV ? null : scenePipe(mod(S_B + JLY_WGSL), 'vsJelly', 'fsJelly', [vbSolid, ibAnim], { blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } });
+const pSurf = scenePipe(mSurf, 'vs', 'fs', [], { strip: true, blend: { color: { srcFactor: 'one', dstFactor: 'src-alpha' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } } }), pBack = scenePipe(mSurf, 'vsB', 'fsB', [], { strip: true });
+const pBub = scenePipe(mSpr, 'vsBub', 'fsBub', [ibBub], { strip: true, blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } });
+const ADD = { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } };
+const pSnow = scenePipe(mSpr, 'vsSnow', 'fsSnow', [ibSnow], { strip: true, blend: ADD });
+const pGl = scenePipe(mLeaf, 'vsGl', 'fsGl', [ibBub], { strip: true, blend: ADD, constants: { ROWS: 7 } });
+const pSolidSh = shadowPipe(mSolid, 'vs', [vbSolid, ibSolid]), pTerrSh = shadowPipe(mSolid, 'vs', [vbSolid, ibSolid], { cull: 'front' });
+const pLeafSh = shadowPipe(mLeaf, 'vs', [ibLeaf], { strip: true, constants: { ROWS: 3 } });
+
+const mWater = mod(W_WATER);
+const pWater = device.createRenderPipeline({ layout: 'auto', vertex: { module: mWater, entryPoint: 'vs' }, fragment: { module: mWater, entryPoint: 'fs', targets: [{ format: HDR }] } });
+const bgWater = device.createBindGroup({ layout: pWater.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uboW } }] });
+const waterViews = [0, 1, 2, 3, 4].map((m) => tWater.createView({ baseMipLevel: m, mipLevelCount: 1 }));
+const waterBG = waterViews.map((v) => blitBG(v));
+const waterPass = waterViews.map((v) => ({ colorAttachments: [colorAtt(v, true)] }));
+
+const mRays = mod(W_RAYS), mPost = mod(W_POST), mRB = mod(W_RBLUR);
+const pRB = device.createRenderPipeline({ layout: 'auto', vertex: { module: mRB, entryPoint: 'vs' }, fragment: { module: mRB, entryPoint: 'fs', targets: [{ format: HDR }] } });
+const pRays = device.createRenderPipeline({ layout: 'auto', vertex: { module: mRays, entryPoint: 'vs' }, fragment: { module: mRays, entryPoint: 'fs', targets: [{ format: HDR }] } });
+const pPost = device.createRenderPipeline({ layout: 'auto', vertex: { module: mPost, entryPoint: 'vs' }, fragment: { module: mPost, entryPoint: 'fs', targets: [{ format: FMT }] } });
+
+// ---------------------------------------------------------------- sun + shadow matrix
+const SUN = (() => { const v = [0.27, 1, -0.24], l = hypot(...v); return v.map((c) => c / l); })();
+{
+  const L = SUN, lr = [L[1], -L[0], 0], ll = hypot(...lr); lr[0] /= ll; lr[1] /= ll;
+  const lu = [L[1] * lr[2] - L[2] * lr[1], L[2] * lr[0] - L[0] * lr[2], L[0] * lr[1] - L[1] * lr[0]];
+  const R = 225, d0 = -175, d1 = 125, m = UBS;
+  m[0] = lr[0] / R; m[4] = lr[1] / R; m[8] = lr[2] / R; m[12] = 0;
+  m[1] = lu[0] / R; m[5] = lu[1] / R; m[9] = lu[2] / R; m[13] = 0;
+  m[2] = -L[0] / (d1 - d0); m[6] = -L[1] / (d1 - d0); m[10] = -L[2] / (d1 - d0); m[14] = d1 / (d1 - d0);
+  m[3] = 0; m[7] = 0; m[11] = 0; m[15] = 1;
+  for (let i = 0; i < 16; i++) { UBS[16 + i] = m[i]; UB[16 + i] = m[i]; }
+  for (let i = 0; i < 3; i++) { UB[48 + i] = UBS[48 + i] = SUN[i]; }
+  UBS[32] = 0; UBS[33] = -20; UBS[34] = 0; UBS[35] = 0; UBS[58] = 1;
+  Q.writeBuffer(uboS, 0, UBS);
+}
+
+// ---------------------------------------------------------------- world generation
+await say('Sculpting the seabed…', 0.25, 1200);
+// marks a load in progress (quality.js); leaving the page before it ends is not a crash
+keep('abyssalLoad', 1);
+addEventListener('pagehide', () => keep('abyssalLoad', ''));
+let D;
+{
+  const prims = primBuffer();
+  const m = mod(W_DENS), p = device.createComputePipeline({ layout: 'auto', compute: { module: m, entryPoint: 'main' } });
+  const size = NX * NY * NZ * 4;
+  const u = new ArrayBuffer(48), uu = new Uint32Array(u), uf = new Float32Array(u);
+  uu[0] = NX; uu[1] = NY; uu[2] = NZ; uf[4] = OX; uf[5] = OY; uf[6] = OZ; uf[7] = VS;
+  uu[8] = MESAS.length; uu[9] = ARCHES.length; uu[10] = HOLES.length; uu[11] = CLEARS.length;
+  const bu = buf(new Uint8Array(u), BU.UNIFORM), bp = buf(prims, BU.STORAGE);
+  const bd = device.createBuffer({ size, usage: BU.STORAGE | BU.COPY_SRC }), br = device.createBuffer({ size, usage: BU.MAP_READ | BU.COPY_DST });
+  const bg = device.createBindGroup({ layout: p.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: bu } }, { binding: 1, resource: { buffer: bd } }, { binding: 2, resource: { buffer: bp } }] });
+  const e = device.createCommandEncoder(), c = e.beginComputePass();
+  c.setPipeline(p); c.setBindGroup(0, bg); c.dispatchWorkgroups(NX / 4, NY / 4, NZ / 4); c.end();
+  e.copyBufferToBuffer(bd, 0, br, 0, size);
+  Q.submit([e.finish()]);
+  await br.mapAsync(GPUMapMode.READ);
+  D = new Float32Array(br.getMappedRange().slice(0));
+  br.unmap(); br.destroy(); bd.destroy();
+  // rock connected to the seabed: each column's unbroken run up from the bottom is, and the rock above a gap
+  // (overhangs, specks) is when it touches rock that is. What never connects is a speck of noise floating in
+  // the water (surface nets would make it a small box), so it becomes water
+  const S = NX * NY, R = new Uint8Array(D.length), O = [1, -1, NX, -NX, S, -S], b = new Uint8Array(NX), L = [];
+  for (let i = 0; i < D.length;) { b.fill(1); for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++, i++) if (D[i] <= 0) b[x] = 0; else if (b[x]) R[i] = 1; else L.push(i); }
+  for (let k = 1; k; L.reverse()) { k = 0; for (const i of L) if (!R[i] && O.some((o) => R[i + o])) R[i] = k = 1; }
+  for (const i of L) if (!R[i]) D[i] = -D[i];
+}
+// Distance to the rock for collide(), in 1/127 m (> 0 in rock, clamped to ±1 m), kept only in the 4x4x4-voxel
+// bricks near the surface within the camera's reach (~2 MB). CI per brick: 0 all water, 1 all rock, n brick n-2 in CG.
+const CO = 52, CN = 102, CI = new Uint16Array(CN * CN * NY / 4);
+let CG = new Int8Array(64 * 65534);
+{
+  let n = 0;
+  for (let bz = 0; bz < CN; bz++) for (let by = 0; by < NY / 4 - 1; by++) for (let bx = 0; bx < CN; bx++) {
+    if (hypot(bx - CN / 2 + 0.5, bz - CN / 2 + 0.5) > 52) continue; // more than 156 m out: never reached
+    let lo = 127, hi = -127;
+    for (let z = 0; z < 4; z++) for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) {
+      const i = CO + bx * 4 + x + NX * (by * 4 + y + NY * (CO + bz * 4 + z)), gz = D[i + NX * NY] - D[i - NX * NY];
+      const gx = D[i + 1] - D[i - 1], g = by + y ? D[i + NX] - D[i - NX] : 0, l = sqrt(gx * gx + g * g + gz * gz) / 1.5;
+      const q = round(clamp(D[i] / max(l, 0.05), -1, 1) * 127);
+      CG[n * 64 + x + 4 * y + 16 * z] = q; if (q < lo) lo = q; if (q > hi) hi = q;
+    }
+    CI[bx + CN * (by + NY / 4 * bz)] = lo === hi && lo * lo === 16129 ? +(lo > 0) : (n++, n + 1);
+  }
+  CG = CG.slice(0, n * 64);
+}
+await say('Cutting the wall…', 0.32, 400);
+const T = buildTerrain(D);
+
+// preset viewpoints (x, height above the floor, z, look-at), keys 1-6; the world generator keeps them clear
+const POSES = [
+  [4, 1.7, -3, -10, -6, 12],          // in the lagoon, by a coral head
+  [57, 3.2, -72, 70, -15, -50],       // coral gardens of the fore reef, the wreck beyond
+  [66, 2.2, 6, 110, -13, 13],         // the pass, looking out to sea
+  [30.5, 2.6, -79, 41, -19, -106],     // the arch on the lip of the wall
+  [34, -27, -117, 14, -22, -100],     // at the foot of the wall (height is the depth)
+  [150, -16, -40, 104, -14, -22],     // out over the slope, looking back at the wall
+];
+// 60 s camera path (position + look-at, Catmull-Rom): the world generator keeps it clear, dev.js flies along it
+const FLY = new Float32Array([
+  4, -13, -3, -10, -8, 12,
+  14, -11, -4, 40, -11, 2,
+  36, -10, 2, 70, -12, 6,
+  60, -12, 5, 100, -13, 10,
+  90, -12, 10, 130, -14, 10,
+  118, -13, 12, 140, -18, -20,
+  138, -16, -6, 130, -12, -27,
+  142, -16, -34, 110, -26, -60,
+  122, -28, -58, 80, -34, -100,
+  96, -28, -92, 50, -27, -110,
+  64, -27, -114, 36, -20, -93,
+  43, -18, -110, 36, -16, -93,
+  35.5, -15, -92, 30, -9, -70,
+  32, -7.5, -80, 60, -10, -55,
+  50, -12, -68, 69, -13, -49,
+  74, -9, -62, 69, -15, -49,
+  90, -11, -36, 100, -14, 0,
+  108, -13, -8, 100, -13, 12,
+  114, -12, 13, 70, -12, 8,
+  84, -11, 9, 40, -11, 3,
+  52, -10.5, 4, 10, -11, -2,
+]);
+const FLYN = FLY.length / 6, FLYT = 60, LUTN = 1024, flyLUT = new Float32Array(LUTN + 1);
+const flyPts = [];
+// per-frame float state lives in one preallocated array, so the frame loop allocates no heap numbers
+const F = new Float64Array(40), P6 = new Float64Array(6);
+const CX = 0, CY = 1, CZ = 2, YAW = 3, PIT = 4, FX = 5, FY = 6, FZ = 7, RX = 8, RZ = 9, UX = 10, UY = 11, UZ = 12, VX = 13, VY = 14, VZ = 15, TIME = 16, FLT = 17, LAST = 18, GPU = 19, HUDT = 20, SPL = 21, MX = 22, MY = 23, MZ = 24,
+  TOR = 25, TORI = 26, TDX = 27, TDY = 28, TDZ = 29, DT = 30, WHD = 31, WHP = 32, BX = 33, BY = 34, BZ = 35, LITE = 36, DEVT = 37, FLR = 38;
+F[LITE] = 1; // developer mode: light (exposure) multiplier
+// aim the camera from P6 = position + look-at point
+function aim() {
+  const dx = P6[3] - P6[0], dy = P6[4] - P6[1], dz = P6[5] - P6[2];
+  F[CX] = P6[0]; F[CY] = P6[1]; F[CZ] = P6[2];
+  F[YAW] = atan2(dx, -dz); F[PIT] = atan2(dy, sqrt(dx * dx + dz * dz));
+}
+const lookAt = (x, y, z, tx, ty, tz) => { P6[0] = x; P6[1] = y; P6[2] = z; P6[3] = tx; P6[4] = ty; P6[5] = tz; aim(); };
+// camera spline (Catmull-Rom over position + look-at) at parameter F[SPL]
+function flyRaw() {
+  const s = F[SPL]; let i = floor(s) | 0; if (i > FLYN - 2) i = FLYN - 2;
+  const u = s - i, i0 = (i > 0 ? i - 1 : 0) * 6, i1 = i * 6, i2 = (i + 1) * 6, i3 = (i + 2 < FLYN ? i + 2 : FLYN - 1) * 6;
+  for (let o = 0; o < 6; o++) {
+    const a = FLY[i0 + o], b = FLY[i1 + o], c = FLY[i2 + o], d = FLY[i3 + o];
+    P6[o] = 0.5 * (2 * b + (c - a) * u + (2 * a - 5 * b + 4 * c - d) * u * u + (3 * b - a - 3 * c + d) * u * u * u);
+  }
+  aim();
+}
+{ // arc-length table: flyLUT[k] = spline parameter at fraction k/LUTN of the total path length
+  const M = 4096, len = new Float32Array(M + 1); let px = 0, py = 0, pz = 0;
+  for (let k = 0; k <= M; k++) { F[SPL] = k / M * (FLYN - 1); flyRaw(); if (k) len[k] = len[k - 1] + hypot(F[CX] - px, F[CY] - py, F[CZ] - pz); px = F[CX]; py = F[CY]; pz = F[CZ]; }
+  for (let k = 0, j = 0; k <= LUTN; k++) { const d = k / LUTN * len[M]; while (j < M - 1 && len[j + 1] < d) j++; flyLUT[k] = (j + (d - len[j]) / max(len[j + 1] - len[j], 1e-6)) / M * (FLYN - 1); }
+}
+// camera on the scripted path at time F[FLT]
+function flyAt() {
+  let s = F[FLT] / FLYT; s = s < 0 ? 0 : s > 1 ? 1 : s; s = s * s * (3 - 2 * s) * 0.25 + s * 0.75;
+  s *= LUTN; let k = floor(s) | 0; if (k > LUTN - 1) k = LUTN - 1;
+  F[SPL] = flyLUT[k] + (flyLUT[k + 1] - flyLUT[k]) * (s - k); flyRaw();
+}
+for (let t = 0; t <= FLYT; t += 0.1) { F[FLT] = t; flyAt(); flyPts.push([F[CX], F[CY], F[CZ]]); }
+
+
+await say('Growing the reef…', 0.73, 2500);
+const Wd = makeWorld(D, T, flyPts, POSES);
+for (const p of POSES) if (p[1] > 0) p[1] += Wd.gy(p[0], p[2]);
+D = Wd.gy = T.smp = null; // with gy goes the generator's working memory (about 200 MB)
+
+await say('Sinking a ship…', 0.94, 1200);
+// mesh ids: 0-3 boulders, 4-6 sponges, 9 tube sponge, 11 ship, 12 manta, 13 fish, 14-20 rock chunks + rubble,
+// 23-25 far LOD of the large rock chunks, 26-27 and 48-49 table corals, 28-47 branching corals (each with its LOD),
+// 50-57 rocks of the slope, 58 humpback whale, 59 blue marlin, 60 blacktip shark, 61 dragonfish, 62 (empty);
+// 7 8 10 21 22 are unused
+const meshes = [meshChunk(1, 3), meshChunk(7, 3), meshChunk(13, 3), meshChunk(22, 3),
+  meshLathe([[0, 0, 0.5], [0.34, 0, 0.6], [0.5, 0.2, 0.85], [0.6, 0.6, 1], [0.55, 0.95, 1], [0.47, 1.08, 1], [0.38, 1.1, 0.9], [0.3, 1.0, 0.45], [0.26, 0.6, 0.15], [0, 0.35, 0.05]], 18, 0.3, 9),
+  meshLathe([[0, 0, 0.5], [0.2, 0, 0.6], [0.26, 0.5, 0.85], [0.4, 1.25, 1], [0.4, 1.42, 1], [0.33, 1.48, 0.9], [0.26, 1.38, 0.4], [0.18, 0.8, 0.12], [0, 0.5, 0.05]], 16, 0.35, 8),
+  meshLathe([[0, 0, 0.5], [0.5, 0, 0.7], [0.72, 0.18, 1], [0.74, 0.38, 1], [0.62, 0.5, 0.9], [0.48, 0.42, 0.45], [0.4, 0.2, 0.15], [0, 0.14, 0.06]], 18, 0.25, 10),
+  meshChunk(9, 1), meshChunk(9, 1), meshTubes()].map((m) => m.build());
+meshes.push(meshChunk(9, 1).build(), meshShip().build(), meshManta().build(), meshFish().build(),
+  meshChunk(3).build(), meshChunk(11).build(), meshChunk(29).build(), meshChunk(5, 3).build(), meshChunk(17, 3).build(), meshChunk(41, 3).build(), meshChunk(9, 1).build(), meshChunk(9, 1).build(), meshChunk(9, 1).build(), meshChunk(5, 2, 1).build(), meshChunk(17, 2, 1).build(), meshChunk(41, 2, 1).build(),
+  meshTable(0).build(), meshTable(1).build());
+for (const b of BRANCH) meshes.push(meshCoral(b[0], b[1], LV > 1).build(), meshCoral(b[0], b[1], true).build());
+meshes.push(meshTable(2).build(), meshTable(3).build());
+for (let i = 0; i < 8; i++) meshes.push(meshRock(i).build()); // 50-57: rocks of the slope
+meshes.push(meshWhale().build(), meshMarlin().build(), meshShark().build(), meshDragon().build(), new Mesh().build()); // 58-62 (62: the anemone's place, kept empty)
+// 63-72: the branching corals' coarsest versions (3-sided, no twigs at the tips: about a quarter of the far ones'
+// triangles), drawn past 20 m; PROPV: each prop's (or -1)
+for (const b of BRANCH) meshes.push(meshCoral(b[0], b[1], LV ? 2 : true).build()); // (not used on High: a stand-in)
+const PROPV = PROPM.map((m) => m > 27 && m < 48 ? 63 + (m - 28) / 2 : -1);
+// 73: the crystal jelly (High only)
+const JELLY = LV ? null : buildCrystalJelly(Mesh, false).build();
+if (JELLY) meshes.push(JELLY);
+let nV = 0, nI = 0;
+for (const m of meshes) { m.v0 = nV; m.i0 = nI; nV += m.nv; nI += m.ib.length; }
+const allV = new Uint8Array(nV * 16), allI = new Uint32Array(nI);
+for (const m of meshes) { allV.set(new Uint8Array(m.vb), m.v0 * 16); allI.set(m.ib, m.i0); }
+const vbMesh = buf(allV, BU.VERTEX), ibMesh = buf(allI, BU.INDEX);
+const vbTerrain = buf(new Uint8Array(T.vb), BU.VERTEX), ibTerrain = buf(T.ib, BU.INDEX);
+const nSolid = Wd.solids.data.length / 12;
+const solidData = new Float32Array((nSolid + 1) * 12); solidData.set(Wd.solids.data); solidData.set([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0], nSolid * 12);
+const ibSolids = buf(solidData, BU.VERTEX);
+const ibChunk = Wd.chunks.map((c) => buf(c.data, BU.VERTEX)), ibProp = Wd.props.map((c) => buf(c.data, BU.VERTEX));
+const ibBig = buf(new Uint8Array(Wd.big.buf), BU.VERTEX), ibBigF = buf(new Uint8Array(Wd.bigF.buf), BU.VERTEX), ibSmall = buf(new Uint8Array(Wd.small.buf), BU.VERTEX);
+const ibFish = buf(Wd.fish, BU.VERTEX), ibManta = buf(Wd.mantas, BU.VERTEX), ibBubbles = buf(Wd.bubbles, BU.VERTEX), ibSnowB = buf(Wd.snow, BU.VERTEX);
+const ibGl = buf(Wd.glints, BU.VERTEX), nGl = Wd.glints.length / 8;
+const nFish = Wd.fish.length / 8, nManta = Wd.mantas.length / 8, nBub = Wd.bubbles.length / 8, nSnow = Wd.snow.length / 4;
+const MANTA = meshes[12], FISH = meshes[13], WHALE = meshes[58], MARLIN = meshes[59], SHARK = meshes[60], DRAGON = meshes[61];
+const MV = new Float32Array(Wd.mantas.length + 8), FV = new Float32Array(Wd.fish.length + 8), NSARD = LV > 1 ? 6000 : 16000;
+Q.writeTexture({ texture: tVol }, Wd.volD, { bytesPerRow: NX, rowsPerImage: NY / 2 }, [NX / 2, NY / 2, NZ / 2]);
+Q.writeTexture({ texture: tMap }, Wd.gm, { bytesPerRow: 2048 }, [512, 512]);
+
+// ---------------------------------------------------------------- one-time bakes: detail texture, shadow map
+{
+  const m = mod(W_DETAIL), p = device.createRenderPipeline({ layout: 'auto', vertex: { module: m, entryPoint: 'vs' }, fragment: { module: m, entryPoint: 'fs', targets: [{ format: 'rgba8unorm' }] } });
+  const e = device.createCommandEncoder();
+  let r = e.beginRenderPass({ colorAttachments: [colorAtt(tDetail.createView({ baseMipLevel: 0, mipLevelCount: 1 }), true)] });
+  r.setPipeline(p); r.draw(3); r.end();
+  for (let i = 1; i < 11; i++) {
+    r = e.beginRenderPass({ colorAttachments: [colorAtt(tDetail.createView({ baseMipLevel: i, mipLevelCount: 1 }), true)] });
+    r.setPipeline(pMip8); r.setBindGroup(0, blitBG(tDetail.createView({ baseMipLevel: i - 1, mipLevelCount: 1 }))); r.draw(3); r.end();
+  }
+  r = e.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: tShadow.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' } });
+  r.setBindGroup(0, bg0s);
+  r.setPipeline(pTerrSh);
+  r.setVertexBuffer(0, vbTerrain); r.setVertexBuffer(1, ibSolids); r.setIndexBuffer(ibTerrain, 'uint32');
+  r.drawIndexed(T.ib.length, 1, 0, 0, nSolid);
+  r.setPipeline(pSolidSh); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
+  for (let i = 0; i < 12; i++) { const g = Wd.solids.ranges[i]; if (g[1]) r.drawIndexed(meshes[i].ib.length, g[1], meshes[i].i0, meshes[i].v0, g[0]); }
+  // small rocks, sponges and corals (~35M triangles) only on High: too much for a phone's driver
+  if (!LV) for (let i = 0; i < NCHUNK; i++) { r.setVertexBuffer(1, ibChunk[i]); r.drawIndexed(meshes[14 + i].ib.length, Wd.chunks[i].n, meshes[14 + i].i0, meshes[14 + i].v0, 0); }
+  if (!LV) for (let i = 0; i < PROPM.length; i++) if (Wd.props[i].n) { const m = meshes[PROPM[i]]; r.setVertexBuffer(1, ibProp[i]); r.drawIndexed(m.ib.length, Wd.props[i].n, m.i0, m.v0, 0); }
+  r.setPipeline(pLeafSh); r.setVertexBuffer(0, ibBig); r.draw(6, Wd.big.n);
+  r.end();
+  Q.submit([e.finish()]);
+}
+// the GPU has its own copies now: let go of the generator's (about 300 MB)
+for (const o of [Wd.big, Wd.bigF, Wd.small, ...Wd.chunks, ...Wd.props]) o.buf = o.data = 0;
+Wd.glints = Wd.volD = Wd.gm = T.vb = T.ib = 0; // (T.wp and T.wn go once the sharks have found their loops)
+
+// ---------------------------------------------------------------- render targets (rebuilt on resize)
+// The scene is drawn at `pix` pixels and scaled up to the window. frame() tunes it and the draw distance scale `det`
+// for 60 fps; both start where the last visit left them.
+const PIXMAX = 2560 * 1440, PIXMIN = mob ? 25e4 : 5e5, DETMIN = 0.4;
+let W = 0, H = 0, DW = 0, DH = 0, pix = +SV[1] || (LV > 1 ? 41e4 : mob ? 1280 * 720 : PIXMAX), det = +SV[2] || 1, dynN = 0, dynT = 0, dynG = 0, dynGN = 0, dynBad = 0, dynOk = 0, dynWait = 3;
+// (the scene's groups, for the detailed timing (see the timing below); here because resize() builds a pass for each)
+const SPART = ['floor', 'big rocks', 'rock chunks', 'corals+sponges', 'animals', 'plants', 'particles+surface'], NSP = SPART.length;
+let passScene, passSplit = [], passRays, passBlur, bgBlur, passPost, bgRays, bgPost, bloomPass = [], bloomBG = [], targets = [];
+const NB = 6;
+function resize() {
+  DW = max(2, round(canvas.clientWidth * devicePixelRatio)); DH = max(2, round(canvas.clientHeight * devicePixelRatio));
+  const s = min(1, sqrt(pix / (DW * DH)));
+  const w = max(2, round(DW * s) & ~1), h = max(2, round(DH * s) & ~1);
+  if (w === W && h === H) return;
+  dynN = dynG = dynGN = 0; dynT = -300; // let the new size settle before measuring again
+  W = w; H = h; canvas.width = W; canvas.height = H;
+  ctx.configure({ device, format: FMT, alphaMode: 'opaque' });
+  for (const t of targets) t.destroy();
+  const tMS = tex(AA > 1 ? W : 1, H, HDR, TU.RENDER_ATTACHMENT, { samples: AA }), tDp = tex(W, H, DEPTH, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING, { samples: AA });
+  const tRes = tex(W, H, HDR, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING), tRay = tex(W / 2, H / 2, HDR, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING), tRay2 = tex(W / 2, H / 2, HDR, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING);
+  targets = [tMS, tDp, tRes, tRay, tRay2];
+  const bl = [];
+  for (let i = 0; i < NB; i++) { const t = tex(max(1, W >> (i + 1)), max(1, H >> (i + 1)), HDR, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING); bl.push(t); targets.push(t); }
+  const vDp = tDp.createView(), vRes = tRes.createView(), vRay = tRay.createView(), vRay2 = tRay2.createView(), vBl = bl.map((t) => t.createView());
+  // without anti-aliasing (Low) the scene goes straight into the resolve target, and tMS is one unused column
+  passScene = { colorAttachments: [{ view: AA > 1 ? tMS.createView() : vRes, resolveTarget: AA > 1 ? vRes : undefined, loadOp: 'clear', storeOp: AA > 1 ? 'discard' : 'store', clearValue: [0, 0, 0, 1] }],
+    depthStencilAttachment: { view: vDp, depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'store' } };
+  // the same scene in 7 passes, one per group (detailed timing): the first clears, the last resolves, the ones between
+  // carry the picture and the depth on
+  const vMS = AA > 1 ? tMS.createView() : vRes, kl = NSP - 1;
+  passSplit = SPART.map((_, k) => ({ colorAttachments: [{ view: vMS, resolveTarget: AA > 1 && k === kl ? vRes : undefined, loadOp: k ? 'load' : 'clear', storeOp: AA > 1 && k === kl ? 'discard' : 'store', clearValue: [0, 0, 0, 1] }],
+    depthStencilAttachment: { view: vDp, depthClearValue: 0, depthLoadOp: k ? 'load' : 'clear', depthStoreOp: 'store' } }));
+  passRays = { colorAttachments: [colorAtt(vRay, true)] };
+  passBlur = { colorAttachments: [colorAtt(vRay2, true)] };
+  bgBlur = device.createBindGroup({ layout: pRB.getBindGroupLayout(0), entries: [{ binding: 0, resource: vRay }] });
+  passPost = { colorAttachments: [{ view: null, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] };
+  bgRays = device.createBindGroup({ layout: pRays.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: ubo } }, { binding: 1, resource: sRep }, { binding: 2, resource: sCmp },
+    { binding: 3, resource: tShadow.createView() }, { binding: 4, resource: tWater.createView() }, { binding: 5, resource: vDp }, { binding: 6, resource: tVol.createView() }, { binding: 7, resource: sClamp }] });
+  bgPost = device.createBindGroup({ layout: pPost.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: ubo } }, { binding: 1, resource: sClamp }, { binding: 2, resource: vRes },
+    { binding: 3, resource: vRay2 }, { binding: 4, resource: vBl[0] }, { binding: 5, resource: vDp }] });
+  bloomPass = []; bloomBG = [];
+  // down: res -> b0 -> ... -> b5 ; up: b5 -> b4 (additive) ... -> b0
+  for (let i = 0; i < NB; i++) { bloomPass.push({ colorAttachments: [colorAtt(vBl[i], true)] }); bloomBG.push(blitBG(i ? vBl[i - 1] : vRes)); }
+  for (let i = NB - 1; i > 0; i--) { bloomPass.push({ colorAttachments: [colorAtt(vBl[i - 1], false)] }); bloomBG.push(blitBG(vBl[i])); }
+  UB[52] = W; UB[53] = H; UB[54] = 1 / W; UB[55] = 1 / H;
+}
+resize();
+addEventListener('resize', resize);
+
+// ---------------------------------------------------------------- timing (GPU timestamp queries)
+// The whole frame, and each part of it: the water texture, the scene, the light shafts (and their blur), the bloom,
+// the final image. Each part's start and end are stamped (10 stamps); TP sums each part's time (ms) over the stats
+// line's half second, TPN counts the frames (the stats line, H, shows the averages). CPU: the frame's JavaScript.
+// Detailed timing (P in developer mode, or ?split=1 in the address) draws the scene as 7 passes, one per group, each
+// stamped too (stamps 10-23; the scene's own 2 and 3 are not written then): TS2 and TSN2 sum and count them.
+// ?stats=1 in the address shows the stats line from the start (for a phone, with no H key).
+const TPART = ['water', 'scene', 'rays', 'bloom', 'final'], TP = new Float64Array(5), TPN = [0], CPU = [0, 0];
+const TS2 = new Float64Array(NSP), TSN2 = [0];
+let SPLIT = /[?&]split=1/.test(location.search || '');
+let qs, qResolve, qRead = [], TS = [];
+if (hasTS) {
+  qs = device.createQuerySet({ type: 'timestamp', count: 24 });
+  qResolve = device.createBuffer({ size: 192, usage: BU.QUERY_RESOLVE | BU.COPY_SRC });
+  for (let i = 0; i < 6; i++) {
+    const b = device.createBuffer({ size: 192, usage: BU.MAP_READ | BU.COPY_DST });
+    const o = { b, busy: false, done: null, split: false };
+    o.done = () => {
+      const a = new BigInt64Array(b.getMappedRange());
+      const ms = Number(a[9] - a[0]) / 1e6; F[GPU] = ms;
+      if (ms > 0 && ms < 1e3) {
+        for (let k = 0; k < 5; k++) TP[k] += Number(a[k * 2 + 1] - a[k * 2]) / 1e6;
+        if (o.split) { TP[1] += Number(a[23] - a[10]) / 1e6 - Number(a[3] - a[2]) / 1e6; for (let k = 0; k < NSP; k++) TS2[k] += Number(a[11 + k * 2] - a[10 + k * 2]) / 1e6; TSN2[0]++; }
+        TPN[0]++;
+      }
+      b.unmap(); o.busy = false;
+      if (dynT > 0 && ms > 0 && ms < 1e3) { dynG += ms; dynGN++; }
+    };
+    qRead.push(o);
+  }
+  for (let k = 0; k < 10; k++) TS.push(k & 1 ? { querySet: qs, endOfPassWriteIndex: k } : { querySet: qs, beginningOfPassWriteIndex: k });
+  for (let k = 0; k < 24; k += 2) TS.push({ querySet: qs, beginningOfPassWriteIndex: k, endOfPassWriteIndex: k + 1 }); // TS[10 + k/2]: both
+}
+
+// ---------------------------------------------------------------- frame
+let hud = /[?&]stats=1/.test(location.search || ''), statsShow = () => {};
+let kf = 0, kb = 0, kl = 0, kr = 0, ku = 0, kd = 0, ks = 0, kw = 0, kbk = 0, mdx = 0, mdy = 0, lkx = 0, lky = 0, l2x = 0, l2y = 0, hN = 0, hMax = 0, hMin = 1e9, hPer = 1e9, hLate = 0, hTot = 0, tId = -1, tN = 0, tx0 = 0, ty0 = 0, tx = 0, ty = 0;
+const TANH = 0.6, NEAR = 0.1, EXPO = 0.62, RAYS = 0.54;
+const submitList = [null];
+const rowOrd = new Uint8Array(CELLS);
+// Is a sphere (centre x, y, z, radius rad) in view and within the fog's reach (far)? For the swimmers, so the GPU is
+// not sent the ones that are not there, behind you or lost in the blue.
+// Copies into dst the instances (8 floats each, the first three the middle) of src that are in view: each counted rad0
+// + radK times its 4th float across, within far. Returns how many.
+function cullCopy(src, n, dst, rad0, radK, far) {
+  let m = 0;
+  for (let i = 0; i < n; i++) {
+    const o = i * 8;
+    if (!inView(src[o], src[o + 1], src[o + 2], rad0 + radK * src[o + 3], far)) continue;
+    const d = m++ * 8; for (let k = 0; k < 8; k++) dst[d + k] = src[o + k];
+  }
+  return m;
+}
+function inView(x, y, z, rad, far) {
+  const dx = x - F[CX], dy = y - F[CY], dz = z - F[CZ];
+  if (dx * dx + dy * dy + dz * dz > (far + rad) * (far + rad)) return false;
+  const zf = dx * F[FX] + dy * F[FY] + dz * F[FZ];
+  if (zf < -rad) return false;
+  const tx = TANH * W / H, kx = rad * sqrt(1 + tx * tx), ky = rad * sqrt(1 + TANH * TANH);
+  return abs(dx * F[RX] + dz * F[RZ]) <= zf * tx + kx && abs(dx * F[UX] + dy * F[UY] + dz * F[UZ]) <= zf * TANH + ky;
+}
+// Draws the cells of a cell-sorted buffer that are in view and within [minD, maxD) (scaled by `det`, but not for the
+// terrain) as merged runs, nearest rows first.
+function drawCells(r, start, lo, hi, mar, indexed, verts, minD, maxD) {
+  const cx = F[CX], cy = F[CY], cz = F[CZ], fx = F[FX], fy = F[FY], fz = F[FZ], rx = F[RX], rz = F[RZ], ux = F[UX], uy = F[UY], uz = F[UZ];
+  const ds = indexed === 1 ? 1 : det * det;
+  const tx = TANH * W / H, hw = CELLW * 0.5, ex = hw + mar, min2 = minD * minD * ds, max2 = maxD * maxD * ds;
+  for (let k = 0; k < CELLS; k++) {
+    const rw = rowOrd[k], row = rw * CELLS, pz = OZ + (rw + 0.5) * CELLW - cz, hz = max(abs(pz) - hw, 0);
+    let run = -1;
+    for (let x = 0; x <= CELLS; x++) {
+      const c = row + x; let v = false;
+      if (x < CELLS) {
+        const l = lo[c], h = hi[c];
+        if (l <= h) {
+          const px = OX + (x + 0.5) * CELLW - cx, py = (l + h) * 0.5 - cy, ey = (h - l) * 0.5 + mar, hx = max(abs(px) - hw, 0), h2 = hx * hx + hz * hz;
+          if (h2 < max2 && h2 >= min2) {
+            const lim = px * fx + py * fy + pz * fz + ex * abs(fx) + ey * abs(fy) + ex * abs(fz);
+            if (lim >= 0 && abs(px * rx + pz * rz) - ex * (abs(rx) + abs(rz)) <= lim * tx) v = abs(px * ux + py * uy + pz * uz) - ex * (abs(ux) + abs(uz)) - ey * abs(uy) <= lim * TANH;
+          }
+        }
+      }
+      if (v) { if (run < 0) run = c; } else if (run >= 0) {
+        const a = start[run], n = start[c] - a;
+        if (n > 0) { if (indexed === 1) r.drawIndexed(n * 6, 1, a * 6, 0, nSolid); else if (indexed) r.drawIndexed(indexed.ib.length, n, indexed.i0, indexed.v0, a); else r.draw(verts, n, 0, a); }
+        run = -1;
+      }
+    }
+  }
+}
+// Rocks on the sand slope. Each 10 m cell (100 m2) has a 0.5% chance of a rock; where there is one, the chance of another
+// against it is 30%, and of one more after each 30% again: rare, but here and there they pile into outcrops. A hash of the
+// cell decides it all, so a rock is always where it was. Only the cells around the camera are kept.
+const RKC = 10, RKR = 22, RKM = 8, RKMAX = 64, RK = new Float32Array(RKM * RKMAX * 12), RKN = new Int32Array(RKM), RKS = new Float32Array(RKM * RKMAX * 4);
+const ibRock = device.createBuffer({ size: RK.byteLength, usage: BU.VERTEX | BU.COPY_DST });
+let rkx = 1e9, rkz = 1e9, rkn = 0;
+function slopeRocks() {
+  const cx = floor(F[CX] / RKC), cz = floor(F[CZ] / RKC);
+  if (cx === rkx && cz === rkz) return;
+  rkx = cx; rkz = cz; rkn = 0; RKN.fill(0);
+  for (let j = -RKR; j <= RKR; j++) for (let i = -RKR; i <= RKR; i++) {
+    const X = cx + i, Z = cz + j;
+    if (ihash(X, 1, Z) >= 0.005) continue;
+    let x = (X + ihash(X, 2, Z)) * RKC, z = (Z + ihash(X, 3, Z)) * RKC, y = 0, sc = 0.5 + 3.4 * pow(ihash(X, 4, Z), 2.5);
+    if (x * x + z * z < 118 * 118) continue;
+    for (let k = 0; k < 16; k++) {
+      const s = k * 10;
+      if (k) {
+        if (ihash(X, s, Z) >= 0.3) break;
+        // the next one leans against the last, or lies on top of it
+        const ps = sc, a = ihash(X, s + 1, Z) * TAU, on = ihash(X, s + 2, Z) < 0.2;
+        sc = ps * (0.45 + 0.7 * ihash(X, s + 3, Z));
+        const d = (ps + sc) * (on ? 0.25 : 0.62); x += cos(a) * d; z += sin(a) * d; y = on ? y + ps * 0.6 : 0;
+      }
+      const m = ihash(X, s + 5, Z) * RKM | 0; if (RKN[m] >= RKMAX) continue;
+      let q0 = ihash(X, s + 6, Z) - 0.5, q1 = ihash(X, s + 7, Z) - 0.5, q2 = ihash(X, s + 8, Z) - 0.5, q3 = ihash(X, s + 9, Z) - 0.5; const ql = sqrt(q0 * q0 + q1 * q1 + q2 * q2 + q3 * q3) || 1;
+      const Y = sandH(x, z) + sc * 0.12 + y, o = (m * RKMAX + RKN[m]) * 12;
+      RK[o] = x; RK[o + 1] = Y; RK[o + 2] = z; RK[o + 3] = sc; RK[o + 4] = q0 / ql; RK[o + 5] = q1 / ql; RK[o + 6] = q2 / ql; RK[o + 7] = q3 / ql; RK[o + 8] = 2; RK[o + 9] = ihash(X, s + 4, Z); RK[o + 10] = 1; RK[o + 11] = 0;
+      RKN[m]++; RKS[rkn * 4] = x; RKS[rkn * 4 + 1] = Y; RKS[rkn * 4 + 2] = z; RKS[rkn * 4 + 3] = sc * 0.8 + CR; rkn++;
+    }
+  }
+  Q.writeBuffer(ibRock, 0, RK);
+}
+// The passes of the big swimmers (BIGS in shaders.js). Per swimmer: on (0 no, 1 a pass of its own, 2 called up in
+// developer mode, 3 the marlin hunting round the sardines), start time, start x, z, heading x, z, weave phase, when
+// to try for the next pass, depth (0: its own), half the length of the pass, length of the animal, with a calf (whales),
+// girth (marlin)
+const SWN = 13, SW = new Float64Array(BIGS.length * SWN), PH = new Float64Array(BIGS.length * 4), PHS = new Float64Array(BIGS.length), KS = new Float64Array(BIGS.length); // PH: last position, PHS: tail phase
+const WHALE_I = BIGS.findIndex((b) => b[1] === 0 && b[11] < 0), GREY_I = BIGS.findIndex((b) => b[1] === 4); // (MARLIN_I is in shaders.js)
+// where leader i is at time t of its pass, into F[BX..BZ]
+function passAt(i, t) {
+  const b = BIGS[i], o = i * SWN;
+  if (SW[o] === 3) return circleAt();
+  if (b[1] === 4) return greyAt((t - SW[o + 1]) * b[3]);
+  const h = SW[o + 9], s = (t - SW[o + 1]) * b[3], u = s / (2 * h), w = (b[1] === 4 ? 2 : 4) * sin(u * 9.42 + SW[o + 6]);
+  F[BX] = SW[o + 2] + SW[o + 4] * s - SW[o + 5] * w; F[BZ] = SW[o + 3] + SW[o + 5] * s + SW[o + 4] * w;
+  // past the end of the pass, and still in sight: it turns out to sea and dives, gently at first
+  const e = s - 2 * h; let dv = 0;
+  if (e > 0) {
+    const ex = SW[o + 2] + SW[o + 4] * 2 * h, ez = SW[o + 3] + SW[o + 5] * 2 * h, rl = sqrt(ex * ex + ez * ez) || 1, f = e * e / (e + 30) * 0.8;
+    F[BX] += ex / rl * f; F[BZ] += ez / rl * f; dv = e * e / (e + 40) * 0.45;
+  }
+  const y = (SW[o + 8] || b[5]) + b[6] * sin(u * TAU + SW[o + 6]) - dv, sz = SW[o + 10] || b[0];
+  // never into the floor: it keeps 5 m (and half its height) above it, following it down
+  const cl = 5 + sz * 0.12;
+  if (abs(F[BX]) < 150 && abs(F[BZ]) < 150) floorBelow(F[BX], y + cl, F[BZ]); else F[FLR] = sandH(F[BX], F[BZ]);
+  F[BY] = min(max(y, F[FLR] + cl), -1 - sz * 0.1);
+}
+function startPass(i, t, x0, z0, dx, dz, h, y) {
+  const o = i * SWN, b = BIGS[i];
+  SW[o] = y ? 2 : 1; SW[o + 1] = t; SW[o + 2] = x0; SW[o + 3] = z0; SW[o + 4] = dx; SW[o + 5] = dz; SW[o + 6] = rr(0, TAU); SW[o + 8] = y; SW[o + 9] = h;
+  // no two alike. Whales: two times in five a cow (10% either way) with her calf, otherwise a lone adult of 12-16 m.
+  // The marlin: 20% either way in length, 5% in girth. The grey reef shark: 10% either way in length, and 20% stockier
+  // than a blacktip, 10% either way (1.08-1.32), the two drawn apart: no two alike
+  if (b[1] === 0) { SW[o + 11] = rnd() < 0.4 ? 1 : 0; SW[o + 10] = SW[o + 11] ? b[0] * rr(0.9, 1.1) : rr(12, 16); SW[o + 12] = 1; }
+  else if (b[1] === 4) { SW[o + 11] = 0; SW[o + 10] = b[0] * rr(0.9, 1.1); SW[o + 12] = 1.2 * rr(0.9, 1.1); }
+  else { SW[o + 11] = 0; SW[o + 10] = b[0] * rr(0.8, 1.2); SW[o + 12] = rr(0.95, 1.05); }
+}
+// A new pass of leader i past the camera: roughly along the slope (across the line to the atoll's centre), on its
+// seaward side. Four tries at a heading; it happens only if all of it is over water at least 105 m deep, and (while
+// there are sardines about) never within 80 m of them.
+function newPass(i, t) {
+  if (BIGS[i][1] === 4) return roamPass(i, t);
+  const b = BIGS[i], cx = F[CX], cz = F[CZ], far = SC[0] ? 1 : 0;
+  for (let n = 0; n < 4; n++) {
+    const a = atan2(cz, cx) + PI / 2 + rr(-0.5, 0.5) + (rnd() < 0.5 ? PI : 0), dx = cos(a), dz = sin(a);
+    let l = far ? rr(110, 150) : rr(b[7], b[8]); if (-dz * cx + dx * cz < 0) l = -l; // the side away from the reef
+    const x0 = cx - dz * l - dx * b[4], z0 = cz + dx * l - dz * b[4];
+    let ok = true;
+    for (let k = 0; k <= 12 && ok; k++) {
+      const s = k / 12 * 2 * b[4], x = x0 + dx * s, z = z0 + dz * s;
+      ok = sandH(x, z) <= -105 && (!far || hypot(x - SC[3], z - SC[4]) > 80 && hypot(x - schoolX(), z - schoolZ()) > 80);
+    }
+    if (!ok) continue;
+    startPass(i, t, x0, z0, dx, dz, b[4], 0);
+    return true;
+  }
+  return false;
+}
+// The grey reef shark patrols round the atoll near the bottom. Each pass a route is worked out once, a point every
+// metre (GR, a route: see mkRoute), then swum along it (greyAt):
+//  - along a ring round the atoll at the reef's edge (120-220 m from the centre: wherever you are along that, 20 m
+//    either way), wandering in and out a little, about 3 m above the bottom, following it up and down (rising ahead of
+//    rocks: the height is the most it needs over the next few metres, smoothed); it starts 250-310 m back along the
+//    ring, out of sight (over the rock it keeps above every outcrop, so there it is higher over the gaps between);
+//  - half the time, near you, a U-turn: it leaves the atoll (turning out in a quarter circle of about 20 m), swims
+//    straight out about 30 m, turns round in a wide U of about 50 m radius, rising to about 10 m below the surface at
+//    its far end, swims back in and down, and turns along the ring the other way, back where it came from;
+//  - then on along the ring 220-280 m, out of sight again.
+// Each of those sizes is drawn afresh every pass, 15% either way. Called up (developer mode): it starts 25 m back
+// along the ring through where you are.
+// A route (the grey reef shark's, each blacktip's): a point every metre (P: x, y, z; n of them, N at most), U: the
+// U-turn's lift there, F: the bottom under it; T, W, L: working space; dx, dz: its heading at the end
+const mkRoute = (N) => ({ N, P: new Float64Array(N * 3), U: new Float64Array(N), F: new Float64Array(N), T: new Float64Array(N), W: new Float64Array(N), L: new Float64Array(N), n: 0, dx: 1, dz: 0 });
+const GR = mkRoute(1200), GPN = GR.N;
+const wrapA = (a) => a - TAU * Math.round(a / TAU);
+function greyPath(called) {
+  const GP = GR.P, GU = GR.U;
+  const cx = F[CX], cz = F[CZ], rcam = hypot(cx, cz), ac = atan2(cz, cx), J = () => rr(0.85, 1.15);
+  const rc = called ? clamp(rcam, 30, 260) : clamp(rcam + rr(-20, 20), 120, 220), h = 3 * J(), yTop = -10 * J(), Ru = 50 * J(), Lo = 30 * J(), Rq = 20 * J();
+  const uturn = rnd() < 0.5, LA = called ? 25 : 280 * rr(0.9, 1.1), LB = 250 * J(), wph = rr(0, TAU);
+  let dir = rnd() < 0.5 ? 1 : -1, a = ac - dir * LA / rc, x = cos(a) * rc, z = sin(a) * rc, hd = a + dir * PI / 2, n = 0;
+  const put = (u) => { if (n < GPN) { GP[n * 3] = x; GP[n * 3 + 2] = z; GU[n] = u; n++; } };
+  const step = () => { x += cos(hd); z += sin(hd); };
+  // along the ring: heading for its tangent, steering back towards a radius that wanders 12 m in and out, never
+  // turning faster than one radian in 25 m
+  // (and round the coral: 8 and 14 m ahead it looks at the height of the rock; where it rises 3 m or more above the
+  // bottom here, it looks half a radian to either side, 10 m off, and turns hard towards the lower)
+  const top = (px, pz) => { if (abs(px) < 150 && abs(pz) < 150) floorBelow(px, -1.5, pz); else F[FLR] = sandH(px, pz); return F[FLR]; };
+  const roam = (len) => {
+    for (let k = 0; k < len; k++) {
+      const p = atan2(z, x), r = hypot(x, z), rt = rc + 12 * sin(n / 70 + wph);
+      let want = p + dir * PI / 2 + dir * clamp((r - rt) * 0.03, -0.6, 0.6);
+      if (abs(x) < 165 && abs(z) < 165) {
+        const here = top(x, z), fc = max(top(x + cos(hd) * 8, z + sin(hd) * 8), top(x + cos(hd) * 14, z + sin(hd) * 14));
+        if (fc > here + 3) {
+          const fl = top(x + cos(hd + 0.5) * 10, z + sin(hd + 0.5) * 10), fr = top(x + cos(hd - 0.5) * 10, z + sin(hd - 0.5) * 10);
+          want = hd + (fl < fr ? 0.9 : -0.9);
+        }
+      }
+      const d = clamp(wrapA(want - hd), -0.06, 0.06);
+      hd += d; step(); put(0);
+    }
+  };
+  roam(LA + (uturn ? rr(0, 30) : LB));
+  if (uturn) {
+    const su = -dir, qn = Rq * PI / 2, un = Ru * PI, tot = 2 * qn + 2 * Lo + un; let m = 0;
+    const lift = () => { const f = m / tot; return sstep(0, 0.42, f) * sstep(1, 0.58, f); };
+    for (let k = 0; k < qn; k++, m++) { hd += su / Rq; step(); put(lift()); }      // out from the atoll
+    for (let k = 0; k < Lo; k++, m++) { step(); put(lift()); }
+    for (let k = 0; k < un; k++, m++) { hd += su / Ru; step(); put(lift()); }      // the U, rising
+    for (let k = 0; k < Lo; k++, m++) { step(); put(lift()); }                     // back in, going down
+    for (let k = 0; k < qn; k++, m++) { hd -= su / Rq; step(); put(lift()); }      // along the ring the other way
+    dir = -dir;
+    roam(LB);
+  }
+  routeFinish(GR, n, h, yTop);
+}
+// A route's finishing: its line smoothed, then its heights (h over the bottom, the U's lift towards yTop)
+function routeFinish(R, n, h, yTop) {
+  const GP = R.P, GU = R.U, GF = R.F, GT = R.T, GW = R.W, GL = R.L;
+  // the line smoothed (three times over 11 m), so it turns evenly, not by the walker's little steps; its first point
+  // put back where it began (and the next 20 m eased onto it)
+  const x0 = GP[0], z0 = GP[2];
+  for (let pass = 0; pass < 3; pass++) for (const c of [0, 2]) {
+    for (let k = 0; k < n; k++) { let sum = 0, cn = 0; for (let j = max(0, k - 5); j <= min(n - 1, k + 5); j++) { sum += GP[j * 3 + c]; cn++; } GT[k] = sum / cn; }
+    for (let k = 0; k < n; k++) GP[k * 3 + c] = GT[k];
+  }
+  { const ex = x0 - GP[0], ez = z0 - GP[2]; for (let k = 0; k < min(n, 20); k++) { const w = 1 - k / 20; GP[k * 3] += ex * w; GP[k * 3 + 2] += ez * w; } }
+  R.n = n; { const a = (n - 1) * 3, b = (n - 3) * 3, l = hypot(GP[a] - GP[b], GP[a + 2] - GP[b + 2]) || 1; R.dx = (GP[a] - GP[b]) / l; R.dz = (GP[a + 2] - GP[b + 2]) / l; }
+  // The heights, as a shark swims: it sees what is ahead and climbs or dives gently and early, never steeper than 1 in
+  // 8 (about 7 degrees), and evenly, not bouncing from one rock to the next.
+  //  - GF: the bottom under each point; R: the least height it may be at: 3 m (h) over the bottom, the U's lift towards
+  //    10 m down mixed in, never shallower than 3 m;
+  //  - Y: what it swims at: R raised to no slope steeper than 1 in 8 either side of its highs, then smoothed twice
+  //    over 12 m either way, and again no lower than R and no steeper (so it rises before a rock and comes down after
+  //    it, slowly);
+  //  - then over the reef its whole body is checked against the rock: the point itself, 1 m above it (the dorsal), 1.2
+  //    m below, and 1.3 m to either side (the pectorals), each at least 0.95 m from the rock; where any is not, R there
+  //    is raised until it is, and Y is worked out again (up to five times)
+  const S = 0.125;
+  for (let k = 0; k < n; k++) { const px = GP[k * 3], pz = GP[k * 3 + 2]; if (abs(px) < 150 && abs(pz) < 150) floorBelow(px, -1.5, pz); else F[FLR] = sandH(px, pz); GF[k] = F[FLR]; }
+  for (let k = 0; k < n; k++) GT[k] = max(min(mix(GF[k] + h, yTop, GU[k]), -3), GF[k] + 1.5); // R (kept in GT)
+  const env = () => {
+    for (let k = 1; k < n; k++) GP[k * 3 + 1] = max(GP[k * 3 + 1], GP[k * 3 - 2] - S);
+    for (let k = n - 2; k >= 0; k--) GP[k * 3 + 1] = max(GP[k * 3 + 1], GP[k * 3 + 4] - S);
+  };
+  const smooth = () => {
+    for (let k = 0; k < n; k++) { let sum = 0, c = 0; for (let j = max(0, k - 12); j <= min(n - 1, k + 12); j++) { sum += GP[j * 3 + 1]; c++; } GW[k] = sum / c; }
+    for (let k = 0; k < n; k++) GP[k * 3 + 1] = GW[k];
+  };
+  const clear = (k, py) => {
+    const px = GP[k * 3], pz = GP[k * 3 + 2], a = max(0, k - 1) * 3, b = min(n - 1, k + 1) * 3;
+    const dl = hypot(GP[b] - GP[a], GP[b + 2] - GP[a + 2]) || 1, sx = -(GP[b + 2] - GP[a + 2]) / dl * 1.3, sz = (GP[b] - GP[a]) / dl * 1.3;
+    return sdAt(px, py, pz) < -0.95 && sdAt(px, py + 1, pz) < -0.95 && sdAt(px, py - 1.2, pz) < -0.95
+      && sdAt(px + sx, py, pz + sz) < -0.95 && sdAt(px - sx, py, pz - sz) < -0.95;
+  };
+  for (let round = 0; round < 5; round++) {
+    // the smooth line, lifted where smoothing took it below R by lifting R itself there and smoothing again, so that
+    // it passes over every high in a gentle curve, without a sharp crest (GL: the lifted R)
+    for (let k = 0; k < n; k++) GL[k] = GT[k];
+    for (let it = 0; it < 6; it++) {
+      for (let k = 0; k < n; k++) GP[k * 3 + 1] = GL[k];
+      env(); smooth(); smooth();
+      let short = 0;
+      for (let k = 0; k < n; k++) { const d = GT[k] - GP[k * 3 + 1]; if (d > 0.02) { GL[k] += d * 1.3; short = 1; } }
+      if (!short) break;
+    }
+    for (let k = 0; k < n; k++) GP[k * 3 + 1] = max(GP[k * 3 + 1], GT[k]);
+    let raised = false;
+    for (let k = 0; k < n; k++) {
+      const px = GP[k * 3], pz = GP[k * 3 + 2];
+      if (abs(px) > 146 || abs(pz) > 146) continue;
+      let y = GP[k * 3 + 1];
+      while (y < -2.5 && !clear(k, y)) y += 0.3;
+      if (y > GP[k * 3 + 1] + 0.01) { GT[k] = max(GT[k], y); raised = true; }
+    }
+    if (!raised) break;
+  }
+  for (let k = 0; k < n; k++) GP[k * 3 + 1] = min(GP[k * 3 + 1], -2.5);
+}
+// where a shark is s metres along route R (past the end: straight on, about 3 m over the bottom)
+function routeAt(R, s) {
+  const GP = R.P, GN = R.n, GDX = R.dx, GDZ = R.dz;
+  if (GN < 2) { F[BX] = 1e6; F[BY] = -50; F[BZ] = 1e6; return; }
+  if (s < GN - 1) {
+    // a smooth curve through the points (Catmull-Rom), not straight from one to the next
+    const k = max(0, s) | 0, f = max(0, s) - k, p0 = max(0, k - 1) * 3, p1 = k * 3, p2 = min(GN - 1, k + 1) * 3, p3 = min(GN - 1, k + 2) * 3;
+    const f2 = f * f, f3 = f2 * f, w0 = -0.5 * f3 + f2 - 0.5 * f, w1 = 1.5 * f3 - 2.5 * f2 + 1, w2 = -1.5 * f3 + 2 * f2 + 0.5 * f, w3 = 0.5 * f3 - 0.5 * f2;
+    F[BX] = GP[p0] * w0 + GP[p1] * w1 + GP[p2] * w2 + GP[p3] * w3;
+    F[BY] = GP[p0 + 1] * w0 + GP[p1 + 1] * w1 + GP[p2 + 1] * w2 + GP[p3 + 1] * w3;
+    F[BZ] = GP[p0 + 2] * w0 + GP[p1 + 2] * w1 + GP[p2 + 2] * w2 + GP[p3 + 2] * w3;
+  } else {
+    const e = s - (GN - 1), a = (GN - 1) * 3, x = GP[a] + GDX * e, z = GP[a + 2] + GDZ * e;
+    if (abs(x) < 150 && abs(z) < 150) floorBelow(x, -1.5, z); else F[FLR] = sandH(x, z);
+    F[BX] = x; F[BZ] = z; F[BY] = min(mix(GP[a + 1], F[FLR] + 3, sstep(0, 40, e)), -2.5);
+  }
+}
+const greyAt = (s) => routeAt(GR, s);
+// a new patrol, while you are within 330 m of the atoll's centre
+function roamPass(i, t) {
+  if (hypot(F[CX], F[CZ]) > 330) return false;
+  greyPath(false); startPass(i, t, 0, 0, 1, 0, GR.n / 2, 0);
+  return true;
+}
+// Developer mode: leader i comes by now, wherever you are: across the view, 30 m ahead (the marlin 14), at your
+// depth (but not too near the surface), from 40 m off to one side
+// Called whales: they cross near the surface (7 m down), in the light, along a long straight pass (240 m, about 100
+// s), and only then turn out to sea and dive. The line is chosen so that all of it, and the dive after it, is over
+// water 25 m deep or more: of 16 headings (and the line moved out to sea, up to 150 m, if none fits where you are),
+// the one passing nearest 30 m ahead of you.
+function callWhale(i) {
+  const fl = sqrt(F[FX] * F[FX] + F[FZ] * F[FZ]) || 1, fx = F[FX] / fl, fz = F[FZ] / fl, h = 120;
+  const deep = (x, z) => { if (abs(x) < 150 && abs(z) < 150) floorBelow(x, -1.5, z); else F[FLR] = sandH(x, z); return F[FLR] < -25; };
+  const rl = hypot(F[CX], F[CZ]) || 1, ox = F[CX] / rl, oz = F[CZ] / rl;
+  for (let out = 0; out <= 150; out += 25) {
+    const cx = F[CX] + fx * 30 + ox * out, cz = F[CZ] + fz * 30 + oz * out, a0 = atan2(fz, fx) + PI / 2;
+    let best = NaN, bd = 1e9;
+    for (let k = 0; k < 16; k++) {
+      const a = a0 + k / 16 * TAU, dx = cos(a), dz = sin(a);
+      let ok = true;
+      for (let s = -h; s <= h + 60 && ok; s += 10) ok = deep(cx + dx * s, cz + dz * s);
+      // and the dive's way out to sea from the end
+      const ex = cx + dx * h, ez = cz + dz * h, el = hypot(ex, ez) || 1;
+      for (let s = 10; s <= 80 && ok; s += 10) ok = deep(ex + ex / el * s, ez + ez / el * s);
+      const d = min(k % 8, 8 - k % 8); // as nearly across your view as it can
+      if (ok && d < bd) { bd = d; best = a; }
+    }
+    if (best === best) {
+      const dx = cos(best), dz = sin(best);
+      startPass(i, F[TIME], cx - dx * h, cz - dz * h, dx, dz, h, -7);
+      return;
+    }
+  }
+  const dx = -fz, dz = fx; startPass(i, F[TIME], F[CX] + fx * 30 - dx * h, F[CZ] + fz * 30 - dz * h, dx, dz, h, -7);
+}
+function callPass(i) {
+  if (BIGS[i][1] === 4) { greyPath(true); startPass(i, F[TIME], 0, 0, 1, 0, GR.n / 2, 0); SW[i * SWN] = 2; return; }
+  if (BIGS[i][1] === 0) { callWhale(i); return; }
+  const b = BIGS[i], ahead = b[1] === 4 ? 16 : b[1] ? 14 : 30, fl = sqrt(F[FX] * F[FX] + F[FZ] * F[FZ]) || 1, fx = F[FX] / fl, fz = F[FZ] / fl, sd = rnd() < 0.5 ? 1 : -1;
+  const dx = -fz * sd, dz = fx * sd, y = min(F[CY], b[1] === 4 ? -5 : b[1] ? -4 : -7);
+  startPass(i, F[TIME], F[CX] + fx * ahead - dx * 40, F[CZ] + fz * ahead - dz * 40, dx, dz, 40, y);
+}
+// developer mode: every pass ends now, the sardines and the called deep ones go too, and the next of their own come
+// after the usual pause
+function sendAway() {
+  JCALL.length = 0; // (and the jellies you called)
+  for (let i = 0; i < BIGS.length; i++) if (BIGS[i][11] < 0) { SW[i * SWN] = 0; SW[i * SWN + 7] = F[TIME] + rr(BIGS[i][9], BIGS[i][10]); }
+  SC[0] = 0; SC[9] = F[TIME] + 30; DV[3] = DV[7] = 0;
+}
+// developer mode: a lanternfish shoal (centre 14 m ahead) or a dragonfish (4 m ahead), at your depth, wherever you
+// are; they stay there until sent away. DV: shoal x, y, z, on, dragonfish x, y, z, on
+const DV = new Float64Array(8);
+function callDeep(angler) {
+  const fl = sqrt(F[FX] * F[FX] + F[FY] * F[FY] + F[FZ] * F[FZ]) || 1, d = angler ? 4 : 14, o = angler ? 4 : 0;
+  DV[o] = F[CX] + F[FX] / fl * d; DV[o + 1] = min(F[CY] + F[FY] / fl * d, -1.5); DV[o + 2] = F[CZ] + F[FZ] / fl * d; DV[o + 3] = 1;
+}
+
+// The sardine school: one at a time, in open water (100 m deep or more). Now and then, while you are out there, one
+// gathers about 150 m off to seaward, and drifts in to settle 40 m from where you were, 18 m down; there it
+// stays, turning through its shapes, until you leave it 500 m behind. It never dives and never goes on its own. Half
+// the schools come with a marlin hunting round them (and then no other marlin comes by).
+// (Over deep water with no school, a 3 in 4 chance every 10 s; the first try 30 s in, the next 45 s after one is left.)
+// SC: on, start x, z, where it settles x, z, depth, start time, seed, with a marlin, when to try for the next
+const SC = new Float64Array(10), SCR = 7, TR = new Float64Array(33 * 4); let TRT = 0, TRI = 0;
+const schoolK = () => exp(-(F[TIME] - SC[6]) / 50);
+const schoolX = () => SC[3] + (SC[1] - SC[3]) * schoolK(), schoolZ = () => SC[4] + (SC[2] - SC[4]) * schoolK();
+function newSchool(called) {
+  const cx = F[CX], cz = F[CZ], rl = hypot(cx, cz) || 1;
+  let ox = cx / rl, oz = cz / rl; // out to sea
+  if (called) { const fl = sqrt(F[FX] * F[FX] + F[FZ] * F[FZ]) || 1; ox = F[FX] / fl; oz = F[FZ] / fl; }
+  const tx = cx + ox * (called ? 45 : 40), tz = cz + oz * (called ? 45 : 40), sx = called ? tx : tx + ox * 110, sz = called ? tz : tz + oz * 110;
+  if (!called && (sandH(tx, tz) > -100 || sandH(sx, sz) > -100)) return;
+  SC[0] = 1; SC[1] = sx; SC[2] = sz; SC[3] = tx; SC[4] = tz; SC[5] = called ? min(F[CY], -10) : -18; SC[6] = F[TIME]; SC[7] = rnd(); SC[8] = rnd() < 0.5 ? 1 : 0;
+  // called up in developer mode, its marlin (if it has one) is there at once
+  const o = MARLIN_I * SWN;
+  if (called && SC[8]) { SW[o] = 3; SW[o + 8] = 0; SW[o + 10] = BIGS[MARLIN_I][0] * rr(0.8, 1.2); SW[o + 12] = rr(0.95, 1.05); huntStart(); }
+}
+function school() {
+  const t = F[TIME];
+  if (SC[0] && hypot(schoolX() - F[CX], schoolZ() - F[CZ]) > 500) { SC[0] = 0; SC[9] = t + 45; }
+  if (!SC[0] && t >= SC[9]) { SC[9] = t + 10; if (sandH(F[CX], F[CZ]) <= -100 && rnd() < 0.75) newSchool(false); }
+  // its marlin: it joins the hunt only out of sight, and leaves with the school
+  const o = MARLIN_I * SWN;
+  if (SW[o] === 3 && !(SC[0] && SC[8])) { SW[o] = 0; SW[o + 7] = t + 30; }
+  if (SC[0] && SC[8] && !SW[o] && hypot(schoolX() - F[CX], schoolZ() - F[CZ]) > 260) {
+    SW[o] = 3; SW[o + 8] = 0; SW[o + 10] = BIGS[MARLIN_I][0] * rr(0.8, 1.2); SW[o + 12] = rr(0.95, 1.05); huntStart();
+  }
+  if (SW[o] === 3) hunt(t, F[DT]);
+  // the trail the sardines shy from: where the hunting marlin was, kept every 0.1 s for 3.2 s and read back in between
+  // samples (so the points the sardines shy from glide along with it, never jump): now, 0.6, 1.2 ... 3 s ago
+  const on = SW[o] === 3 && SC[0] ? 1 : 0;
+  if ((TRT += F[DT]) >= 0.1) {
+    TRT -= 0.1; if (TRT > 0.1) TRT = 0; TRI = (TRI + 1) % 33;
+    TR[TRI * 4] = HT[0]; TR[TRI * 4 + 1] = HT[1]; TR[TRI * 4 + 2] = HT[2]; TR[TRI * 4 + 3] = on;
+  }
+  for (let k = 0; k < 6; k++) {
+    const u = MTO + k * 4, wk = 1 - k / 6.5;
+    if (k === 0) { UB[u] = HT[0]; UB[u + 1] = HT[1]; UB[u + 2] = HT[2]; UB[u + 3] = on; continue; }
+    // age k x 0.6 s: between samples j and j + 1 back from the newest (taken TRT s ago)
+    const a = (k * 0.6 - TRT) / 0.1, j = floor(a), f = a - j, q0 = ((TRI - j) % 33 + 33) % 33, q1 = ((TRI - j - 1) % 33 + 33) % 33;
+    // (a sample from before the hunt began counts for nothing, its position neither)
+    const w0 = TR[q0 * 4 + 3], w1 = TR[q1 * 4 + 3], g = w0 && w1 ? f : w1 ? 1 : 0;
+    for (let c = 0; c < 3; c++) UB[u + c] = TR[q0 * 4 + c] + (TR[q1 * 4 + c] - TR[q0 * 4 + c]) * g;
+    UB[u + 3] = (w0 + (w1 - w0) * f) * wk * wk;
+  }
+  UB[SCO] = schoolX(); UB[SCO + 1] = SC[5]; UB[SCO + 2] = schoolZ(); UB[SCO + 3] = SC[0] ? SCR : 0; UB[SCO + 4] = SC[7];
+  for (let k = 0; k < 8; k++) UB[DVO + k] = DV[k];
+}
+// The marlin's hunt round the sardines, swum for real (position, heading and speed carried from frame to frame, the
+// turns limited, so it can never cut a corner): it circles slowly 25 m out, charges at 8 m/s on a line through the
+// school (a little off its centre), sweeps round in a wide turn at an easier pace and circles again. After 5-6
+// charges it leaves on a pass of its own, and the sardines are left in peace.
+// HT: x, y, z, heading x, z, speed, state (0 circling, 1 charging, 2 turning back), time in it, charges, charges
+// before it leaves, aim off the centre
+const HT = new Float64Array(11), HR = SCR + 18;
+function huntStart() {
+  const a = rr(0, TAU), d = rnd() < 0.5 ? 1 : -1;
+  HT[0] = schoolX() + HR * cos(a); HT[1] = SC[5]; HT[2] = schoolZ() + HR * sin(a); HT[3] = -sin(a) * d; HT[4] = cos(a) * d;
+  HT[5] = 1.6; HT[6] = 0; HT[7] = rr(-6, 0); HT[8] = 0; HT[9] = 5 + (rnd() * 2 | 0);
+}
+function hunt(t, dt) {
+  const cx = schoolX(), cz = schoolZ(), dx = HT[0] - cx, dz = HT[2] - cz, r = hypot(dx, dz) || 1;
+  let hx = HT[3], hz = HT[4], wx, wz, vt, turn;
+  HT[7] += dt;
+  // the way round the school it is going, and the line back to its circle
+  const s = (hx * -dz + hz * dx) >= 0 ? 1 : -1, k = clamp((r - HR) / 10, -1, 1);
+  const cwx = -dz / r * s - dx / r * k, cwz = dx / r * s - dz / r * k;
+  if (HT[6] === 0) {
+    wx = cwx; wz = cwz; vt = 1.6; turn = 0.3;
+    if (HT[7] > 14) { HT[6] = 1; HT[7] = 0; HT[10] = rr(3.5, 6) * (rnd() < 0.5 ? 1 : -1); }
+  } else if (HT[6] === 1) {
+    const ax = cx - hz * HT[10] - HT[0], az = cz + hx * HT[10] - HT[2], al = hypot(ax, az) || 1;
+    wx = ax / al; wz = az / al; vt = 8; turn = 0.45;
+    if ((HT[7] > 2 && r > SCR + 6 && hx * dx + hz * dz > 0) || HT[7] > 12) { HT[6] = 2; HT[7] = 0; HT[8]++; }
+  } else {
+    wx = cwx; wz = cwz; vt = 2.5; turn = 2.5 / 16; // a turn 16 m across... wide
+    if (HT[7] > 9) {
+      if (HT[8] >= HT[9]) { // done: off on a pass of its own, straight on from here, then out of sight
+        const o = MARLIN_I * SWN, sz = SW[o + 10], sl = SW[o + 12];
+        startPass(MARLIN_I, t, HT[0], HT[2], hx, hz, 120, HT[1]); SW[o] = 1; SW[o + 6] = 0; SW[o + 10] = sz; SW[o + 12] = sl; SC[8] = 0;
+        return;
+      }
+      HT[6] = 0; HT[7] = rr(0, 6);
+    }
+  }
+  // turn towards the wanted heading by at most `turn` rad/s, speed up or slow down by 3 m/s each second
+  const da = atan2(hx * wz - hz * wx, hx * wx + hz * wz), a = clamp(da, -turn * dt, turn * dt), c = cos(a), sn = sin(a);
+  HT[3] = hx * c - hz * sn; HT[4] = hx * sn + hz * c;
+  HT[5] += clamp(vt - HT[5], -3 * dt, 3 * dt);
+  HT[0] += HT[3] * HT[5] * dt; HT[2] += HT[4] * HT[5] * dt;
+  HT[1] += (SC[5] + 2 * sin(t * 0.2) - HT[1]) * min(1, dt * 0.5);
+}
+function circleAt() { F[BX] = HT[0]; F[BY] = HT[1]; F[BZ] = HT[2]; }
+// each swimmer's position, length, heading, kind, tail beat and seed into the uniforms (far away and of no size
+// between passes); how far off and to which side the cow is, for her song (audio.js)
+function swimmers() {
+  const t = F[TIME]; F[WHD] = 1e9;
+  if (!stu) school();
+  for (let i = 0; i < BIGS.length; i++) {
+    const b = BIGS[i], o = 68 + i * 12;
+    if (b[11] < 0) {
+      // the pass is over once it is done and out of sight: farther than the water lets you see, or down in the dark
+      if ((SW[i * SWN] === 1 || SW[i * SWN] === 2) && t > SW[i * SWN + 1] + 2 * SW[i * SWN + 9] / b[3]) {
+        passAt(i, t); const dx = F[BX] - F[CX], dy = F[BY] - F[CY], dz = F[BZ] - F[CZ];
+        const far = b[1] === 4 ? 190 : 260;
+        if (dx * dx + dy * dy + dz * dz > far * far || F[BY] < -170) { SW[i * SWN] = 0; SW[i * SWN + 7] = t + rr(b[9], b[10]); }
+      }
+      // the marlin keeps to itself: no pass begins until the other one's is over and out of sight (the marlin hunting
+      // round the sardines doesn't count: the whales keep 80 m off the school), and no marlin comes by while one hunts.
+      // The grey reef shark keeps to its own round, by the reef, and waits for nobody
+      let busy = i === MARLIN_I && SC[0] && SC[8];
+      for (let j = 0; j < BIGS.length; j++) if (j !== i && BIGS[j][11] < 0 && (BIGS[j][1] === 4) === (b[1] === 4) && (SW[j * SWN] === 1 || SW[j * SWN] === 2)) busy = true;
+      if (!SW[i * SWN] && t >= SW[i * SWN + 7] && (busy || !newPass(i, t))) SW[i * SWN + 7] = t + 2;
+    }
+    const L = b[11] < 0 ? i : b[11], tl = t - b[14];
+    if (!SW[L * SWN] || (SW[L * SWN] !== 3 && tl < SW[L * SWN + 1]) || (b[11] >= 0 && !SW[L * SWN + 11])) { // (a calf only with its mother)
+      UB[o] = 1e6; UB[o + 1] = 0; UB[o + 2] = 1e6; UB[o + 3] = 0; UB[o + 4] = 1; UB[o + 5] = 0; UB[o + 6] = 0; UB[o + 7] = 0;
+      PH[i * 4 + 3] = 0;
+      continue;
+    }
+    let tx, ty, tz;
+    if (SW[L * SWN] === 3) { circleAt(); tx = HT[3]; ty = 0; tz = HT[4]; }
+    else {
+      // the heading over a second either side (smooth, however its path is drawn), and how the path bends here: the
+      // turn between the two halves, per metre, towards the body's side (KS, eased in and out over half a second)
+      passAt(L, tl - 1); const ax = F[BX], ay = F[BY], az = F[BZ];
+      passAt(L, tl + 1); const nx = F[BX], ny = F[BY], nz = F[BZ];
+      passAt(L, tl); tx = nx - ax; ty = ny - ay; tz = nz - az; const tn = sqrt(tx * tx + ty * ty + tz * tz) || 1;
+      tx /= tn; ty /= tn; tz /= tn;
+      const l1 = hypot(F[BX] - ax, F[BZ] - az) || 1, l2 = hypot(nx - F[BX], nz - F[BZ]) || 1, hh = hypot(tx, tz) || 1;
+      const kx = (nx - F[BX]) / l2 - (F[BX] - ax) / l1, kz = (nz - F[BZ]) / l2 - (F[BZ] - az) / l1;
+      const k = (kx * tz - kz * tx) / hh / ((l1 + l2) * 0.5);
+      KS[i] += (clamp(k, -0.5, 0.5) - KS[i]) * (1 - exp(-F[DT] * 2));
+    }
+    const h = sqrt(tx * tx + tz * tz) || 1, x = F[BX] - tz / h * b[12], y = F[BY] + b[13], z = F[BZ] + tx / h * b[12];
+    const sz = b[11] < 0 ? SW[L * SWN + 10] || b[0] : b[0];
+    // the tail's phase: a beat for every `stride` body lengths actually swum since the last frame
+    const p = i * 4, dt = F[DT], mv = PH[p + 3] ? hypot(x - PH[p], y - PH[p + 1], z - PH[p + 2]) : 0;
+    PH[p + 3] = 1; PH[p] = x; PH[p + 1] = y; PH[p + 2] = z;
+    PHS[i] = (PHS[i] + (mv < 3 ? mv : b[3] * dt) / (sz * b[2]) * TAU) % (TAU * 64);
+    UB[o] = x; UB[o + 1] = y; UB[o + 2] = z; UB[o + 3] = sz;
+    UB[o + 4] = tx; UB[o + 5] = ty; UB[o + 6] = tz; UB[o + 7] = SW[L * SWN] === 3 ? 0 : clamp(KS[i] * sz, -1.2, 1.2); // (w: the bend, curve() in shaders.js)
+    // w: the marlin's and the grey reef shark's girth; a whale's strokes, a calf's smaller (60%)
+    UB[o + 8] = b[1]; UB[o + 9] = PHS[i]; UB[o + 10] = i * 0.137; UB[o + 11] = b[1] ? SW[L * SWN + 12] || 1 : b[11] >= 0 ? 0.6 : 1;
+    if (i === 0) {
+      const dx = x - F[CX], dy = y - F[CY], dz = z - F[CZ], d = sqrt(dx * dx + dy * dy + dz * dz) || 1;
+      F[WHD] = d; F[WHP] = (dx * F[RX] + dz * F[RZ]) / d;
+    }
+  }
+}
+// The torch: held below and right of the eye, aimed where the view will be in a moment (it follows the view a little
+// late, as a hand would) at a point 12 m ahead; it takes a few frames to come on or go off. TORCH is its brightness.
+const TORCH = 40 / UWL; // the torch as bright as before the water was darkened (UWL, in render)
+function torchAim() {
+  const fx = F[FX], fy = F[FY], fz = F[FZ];
+  if (F[TDX] === 0 && F[TDY] === 0 && F[TDZ] === 0) { F[TDX] = fx; F[TDY] = fy; F[TDZ] = fz; }
+  const k = 1 - exp(-F[DT] * 12), ki = 1 - exp(-F[DT] * 20);
+  F[TDX] += (fx - F[TDX]) * k; F[TDY] += (fy - F[TDY]) * k; F[TDZ] += (fz - F[TDZ]) * k;
+  F[TORI] += (F[TOR] - F[TORI]) * ki; if (F[TORI] < 1e-3) F[TORI] = 0;
+  const ox = F[RX] * 0.28 - F[UX] * 0.3 + fx * 0.15, oy = -F[UY] * 0.3 + fy * 0.15, oz = F[RZ] * 0.28 - F[UZ] * 0.3 + fz * 0.15;
+  let dx = F[TDX] * 12 - ox, dy = F[TDY] * 12 - oy, dz = F[TDZ] * 12 - oz; const dl = sqrt(dx * dx + dy * dy + dz * dz);
+  UB[60] = F[CX] + ox; UB[61] = F[CY] + oy; UB[62] = F[CZ] + oz; UB[63] = F[CY] < 0 ? F[TORI] * TORCH : 0;
+  UB[64] = dx / dl; UB[65] = dy / dl; UB[66] = dz / dl; UB[67] = 0;
+}
+const torchT = () => { F[TOR] = 1 - F[TOR]; $('t').className = F[TOR] ? 'on' : ''; if (tick) tick(F[TOR]); };
+function render() {
+  // camera basis (right vector is horizontal)
+  const cx = F[CX], cy = F[CY], cz = F[CZ], pitch = F[PIT], yaw = F[YAW];
+  const cp = cos(pitch), fy = sin(pitch), rx = cos(yaw), rz = sin(yaw), fx = cp * rz, fz = -cp * rx;
+  const ux = -rz * fy, uy = rz * fx - rx * fz, uz = rx * fy;
+  F[FX] = fx; F[FY] = fy; F[FZ] = fz; F[RX] = rx; F[RZ] = rz; F[UX] = ux; F[UY] = uy; F[UZ] = uz;
+  const asp = W / H, sx = 1 / (TANH * asp), sy = 1 / TANH, m = UB;
+  m[0] = rx * sx; m[4] = 0; m[8] = rz * sx; m[12] = -(rx * cx + rz * cz) * sx;
+  m[1] = ux * sy; m[5] = uy * sy; m[9] = uz * sy; m[13] = -(ux * cx + uy * cy + uz * cz) * sy;
+  m[2] = 0; m[6] = 0; m[10] = 0; m[14] = NEAR;
+  m[3] = fx; m[7] = fy; m[11] = fz; m[15] = -(fx * cx + fy * cy + fz * cz);
+  m[32] = cx; m[33] = cy; m[34] = cz; m[35] = F[TIME];
+  m[36] = rx; m[37] = 0; m[38] = rz; m[39] = TANH * asp;
+  m[40] = ux; m[41] = uy; m[42] = uz; m[43] = TANH;
+  m[44] = fx; m[45] = fy; m[46] = fz; m[47] = NEAR;
+  m[51] = oceanAt(cx, cz);
+  // the eye opens up as the light fades: over the first 34 m, and a little more on the way down the slope
+  let ek = (-cy - 8) / 26; ek = ek < 0 ? 0 : ek > 1 ? 1 : ek; let ed = (-cy - 34) / 90; ed = ed < 0 ? 0 : ed > 1 ? 1 : ed;
+  // under water the light is UWL of what it is above, changing over the 30 cm the eye takes to cross the surface
+  let uw = (cy + 0.15) / 0.3; uw = uw < 0 ? 0 : uw > 1 ? 1 : uw;
+  m[56] = EXPO * (0.6 + 0.4 * ek) * (1 + 0.9 * ed) * (UWL + (1 - UWL) * uw) * F[LITE]; m[57] = RAYS; m[58] = det;
+  torchAim(); swimmers(); blacktips(); jellies(); if (stu) studioUB();
+  Q.writeBuffer(ubo, 0, UB);
+  WT[0] = F[TIME]; Q.writeBuffer(uboW, 0, WT);
+
+  { let cr = floor((cz - OZ) / CELLW) | 0; cr = cr < 0 ? 0 : cr > CELLS - 1 ? CELLS - 1 : cr; let n = 0; rowOrd[n++] = cr; for (let d = 1; d < CELLS; d++) { if (cr - d >= 0) rowOrd[n++] = cr - d; if (cr + d < CELLS) rowOrd[n++] = cr + d; } }
+  const e = device.createCommandEncoder();
+  let slot = null;
+  if (hasTS) { for (let i = 0; i < qRead.length; i++) if (!qRead[i].busy) { slot = qRead[i]; break; } }
+  // (the stamps: each part's first pass at its start, its last at its end)
+  const stamp = (p, k) => { p.timestampWrites = slot ? TS[k] : undefined; };
+  const both = (p, k) => { p.timestampWrites = slot ? TS[10 + k / 2] : undefined; };
+  if (slot) slot.split = SPLIT;
+  if (SPLIT) for (let k = 0; k < NSP; k++) both(passSplit[k], 10 + k * 2); else both(passScene, 2);
+  stamp(waterPass[0], 0); stamp(waterPass[4], 1); stamp(passRays, 4); stamp(passBlur, 5);
+  if (bloomPass.length > 1) { stamp(bloomPass[0], 6); stamp(bloomPass[bloomPass.length - 1], 7); } else both(bloomPass[0], 6);
+  both(passPost, 8);
+  // animated water texture + mips
+  let r = e.beginRenderPass(waterPass[0]); r.setPipeline(pWater); r.setBindGroup(0, bgWater); r.draw(3); r.end();
+  for (let i = 1; i < 5; i++) { r = e.beginRenderPass(waterPass[i]); r.setPipeline(pMip16); r.setBindGroup(0, waterBG[i - 1]); r.draw(3); r.end(); }
+  // scene
+  r = e.beginRenderPass(SPLIT ? passSplit[0] : passScene);
+  r.setBindGroup(0, bg0);
+  // (detailed timing: a new pass for the next group, the state the groups rely on set again)
+  const brk = (k, p) => { if (!SPLIT) return; r.end(); r = e.beginRenderPass(passSplit[k]); r.setBindGroup(0, bg0); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, ibSolids); r.setIndexBuffer(ibMesh, 'uint32'); if (p) r.setPipeline(p); };
+  r.setPipeline(pTerrain); r.setVertexBuffer(0, vbTerrain); r.setVertexBuffer(1, ibSolids); r.setIndexBuffer(ibTerrain, 'uint32');
+  drawCells(r, T.start, T.lo, T.hi, 1.5, 1, 0, 0, 240);
+  r.setPipeline(pSand); r.draw(SANDN);
+  brk(1);
+  r.setPipeline(pSolid); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
+  for (let i = 0; i < 12; i++) { const g = Wd.solids.ranges[i]; if (g[1]) r.drawIndexed(meshes[i].ib.length, g[1], meshes[i].i0, meshes[i].v0, g[0]); }
+  slopeRocks();
+  r.setVertexBuffer(1, ibRock); for (let i = 0; i < RKM; i++) if (RKN[i]) r.drawIndexed(meshes[50 + i].ib.length, RKN[i], meshes[50 + i].i0, meshes[50 + i].v0, i * RKMAX);
+  r.setPipeline(pDecal); r.setVertexBuffer(0, ibRock); for (let i = 0; i < RKM; i++) if (RKN[i]) r.draw(6, RKN[i], 0, i * RKMAX);
+  brk(2);
+  r.setPipeline(pSolid); r.setVertexBuffer(0, vbMesh);
+  for (let i = 0; i < NCHUNK; i++) {
+    const c = Wd.chunks[i], big = i > 2 && i < 6; r.setVertexBuffer(1, ibChunk[i]);
+    drawCells(r, c.start, c.lo, c.hi, 3, meshes[14 + i], 0, 0, i > 5 ? 30 : big ? 40 : 96);
+    if (big) drawCells(r, c.start, c.lo, c.hi, 3, meshes[20 + i], 0, 40, 150);
+  }
+  brk(3, pSolid);
+  for (let i = 0; i < PROPM.length; i++) {
+    const lod = PROPL[i] > 0; r.setVertexBuffer(1, ibProp[i]);
+    // (the branching corals: full detail to 6 m, the far version beyond; on Medium and Low the far version only to
+    // 20 m, the coarsest beyond (on High it would show: the corals changing as you swim towards them))
+    const fv = LV ? 20 : 110;
+    drawCells(r, Wd.props[i].start, Wd.props[i].lo, Wd.props[i].hi, 3, meshes[PROPM[i]], 0, 0, lod ? 6 : 110);
+    if (lod) drawCells(r, Wd.props[i].start, Wd.props[i].lo, Wd.props[i].hi, 3, meshes[PROPL[i]], 0, 6, fv);
+    if (lod && LV) drawCells(r, Wd.props[i].start, Wd.props[i].lo, Wd.props[i].hi, 3, meshes[PROPV[i]], 0, 20, 110);
+  }
+  brk(4);
+  // (the mantas and the reef fish: only those in view are sent, copied each frame into the buffers)
+  const nMv = stu ? 0 : cullCopy(Wd.mantas, nManta, MV, 4, 1, 250), nFv = cullCopy(Wd.fish, nFish, FV, 3, 1, 150);
+  if (nMv) { Q.writeBuffer(ibManta, 0, MV, 0, nMv * 8); r.setPipeline(pManta); r.setVertexBuffer(1, ibManta); r.drawIndexed(MANTA.ib.length, nMv, MANTA.i0, MANTA.v0, 0); }
+  // the whales and the marlin: the instance number picks the swimmer
+  r.setPipeline(pBig);
+  if (stu) { const m = STM[stK]; r.drawIndexed(m.ib.length, 1, m.i0, m.v0, 0); }
+  else for (let i = 0; i < BIGS.length; i++) {
+    const o = 68 + i * 12, sz = UB[o + 3];
+    if (sz <= 0 || !inView(UB[o], UB[o + 1], UB[o + 2], sz * 0.75, 320)) continue; // (not there, behind you or lost in the blue)
+    const k = BIGS[i][1], m = k === 4 ? SHARK : k ? MARLIN : WHALE; r.drawIndexed(m.ib.length, 1, m.i0, m.v0, i);
+  }
+  if (nBT && !stu) { r.setPipeline(pShark); r.setVertexBuffer(1, ibShark); r.drawIndexed(SHARK.ib.length, nBT, SHARK.i0, SHARK.v0, 0); }
+  if (!stu && UB[SCO + 3] > 0 && inView(UB[SCO], UB[SCO + 1], UB[SCO + 2], 30, 200)) { r.setPipeline(pSard); r.drawIndexed(FISH.ib.length, NSARD, FISH.i0, FISH.v0, 0); }
+  // the deep ones below 150 m, lanternfish and dragonfish (cells round the camera, in the shaders)
+  // (one more cell / instance: the ones called up in developer mode)
+  if (F[CY] < -100 || DV[3]) { r.setPipeline(pLantern); r.drawIndexed(FISH.ib.length, 28 * 24, FISH.i0, FISH.v0, 0); }
+  if (F[CY] < -100 || DV[7]) { r.setPipeline(pDragon); r.drawIndexed(DRAGON.ib.length, 28, DRAGON.i0, DRAGON.v0, 0); }
+  if (nFv) { Q.writeBuffer(ibFish, 0, FV, 0, nFv * 8); r.setPipeline(pFish); r.setVertexBuffer(1, ibFish); r.drawIndexed(FISH.ib.length, nFv, FISH.i0, FISH.v0, 0); }
+  brk(5);
+  // kelp and plants: 9-row blades up close, 5 rows mid-range, a decimated set far away
+  r.setPipeline(pLeaf); r.setVertexBuffer(0, ibBig); drawCells(r, Wd.big.start, Wd.big.lo, Wd.big.hi, 5, false, 18, 0, 24);
+  r.setPipeline(pLeaf5); drawCells(r, Wd.big.start, Wd.big.lo, Wd.big.hi, 5, false, 10, 24, 58);
+  r.setPipeline(pLeafF); r.setVertexBuffer(0, ibBigF); drawCells(r, Wd.bigF.start, Wd.bigF.lo, Wd.bigF.hi, 5, false, 6, 58, 150);
+  r.setPipeline(pLeafS); r.setVertexBuffer(0, ibSmall); drawCells(r, Wd.small.start, Wd.small.lo, Wd.small.hi, 1.5, false, 6, 0, 70);
+  brk(6);
+  r.setPipeline(pBack); r.draw(4);
+  // (the surface: under water, before the see-through things (jellies, particles), which do not mark the depth, so it
+  // would cover them where it lies behind them; above water, last, over them all, so they show through it)
+  const surfFirst = F[CY] < 0;
+  if (surfFirst) { r.setPipeline(pSurf); r.draw(4); }
+  if (nJ) { Q.writeBuffer(ibJelly, 0, JB, 0, nJ * 8); r.setPipeline(pJelly); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, ibJelly); r.setIndexBuffer(ibMesh, 'uint32'); r.drawIndexed(JELLY.ib.length, nJ, JELLY.i0, JELLY.v0, 0); }
+  r.setPipeline(pGl); r.setVertexBuffer(0, ibGl); r.draw(4, nGl);
+  r.setPipeline(pSnow); r.setVertexBuffer(0, ibSnowB); r.draw(4, nSnow);
+  if (!surfFirst) { r.setPipeline(pSurf); r.draw(4); }
+  r.end();
+  // light shafts
+  r = e.beginRenderPass(passRays); r.setPipeline(pRays); r.setBindGroup(0, bgRays); r.draw(3); r.end();
+  r = e.beginRenderPass(passBlur); r.setPipeline(pRB); r.setBindGroup(0, bgBlur); r.draw(3); r.end();
+  // bloom
+  for (let i = 0; i < bloomPass.length; i++) {
+    r = e.beginRenderPass(bloomPass[i]); r.setPipeline(i === 0 ? pDown0 : i < NB ? pDown : pUp); r.setBindGroup(0, bloomBG[i]); r.draw(3); r.end();
+  }
+  // composite
+  passPost.colorAttachments[0].view = ctx.getCurrentTexture().createView();
+  r = e.beginRenderPass(passPost); r.setPipeline(pPost); r.setBindGroup(0, bgPost); r.draw(3); r.end();
+  if (slot) { e.resolveQuerySet(qs, 0, 24, qResolve, 0); e.copyBufferToBuffer(qResolve, 0, slot.b, 0, 192); }
+  submitList[0] = e.finish();
+  Q.submit(submitList);
+  if (slot) { slot.busy = true; slot.b.mapAsync(GPUMapMode.READ).then(slot.done); }
+}
+
+// CS[j] = distance to the rock (metres, < 0 in water) at the camera + CE[3j..3j+2]: the camera, then ±0.375 m on
+// each axis for the gradient
+const CE = new Float64Array([0, 0, 0, .375, 0, 0, -.375, 0, 0, 0, .375, 0, 0, -.375, 0, 0, 0, .375, 0, 0, -.375]), CS = new Float64Array(7);
+const cv = (x, y, z) => { const b = CI[(x >> 2) + CN * ((y >> 2) + NY / 4 * (z >> 2))]; return b > 1 ? CG[b * 64 - 128 + (x & 3) + 4 * (y & 3) + 16 * (z & 3)] : b * 254 - 127; };
+function sd(j) { CS[j] = sdAt(F[CX] + CE[j * 3], F[CY] + CE[j * 3 + 1], F[CZ] + CE[j * 3 + 2]); }
+// the same at any point of the reef (within 150 m of the centre, below 1 m down)
+function sdAt(px, py, pz) {
+  const x = (px - OX) / VS - CO, yy = (py - OY) / VS, y = yy < 0 ? 0 : yy, z = (pz - OZ) / VS - CO;
+  const ix = x | 0, iy = y | 0, iz = z | 0, u = x - ix, v = y - iy, a = cv(ix, iy, iz), b = cv(ix, iy + 1, iz), c = cv(ix, iy, iz + 1), d = cv(ix, iy + 1, iz + 1);
+  const p = a + (cv(ix + 1, iy, iz) - a) * u, q = b + (cv(ix + 1, iy + 1, iz) - b) * u, r = c + (cv(ix + 1, iy, iz + 1) - c) * u, s = d + (cv(ix + 1, iy + 1, iz + 1) - d) * u;
+  const e = p + (q - p) * v; return (e + (r + (s - r) * v - e) * (z - iz)) / 127;
+}
+// The floor straight below (x, y, z), into F[FLR]: the reef's rock if there is some under you, else the
+// sand. Returns true for rock.
+function floorBelow(x, y, z) {
+  const sh = sandH(x, z);
+  if (abs(x) < 150 && abs(z) < 150) for (let yy = min(y, -1.5); yy > max(sh, OY + 1); yy -= 0.5) if (sdAt(x, yy, z) > 0) { F[FLR] = yy; return true; }
+  F[FLR] = sh; return false;
+}
+// The blacktips' paths (NSHARK of them, shaders.js), fixed, worked out once here and checked against the rock (the
+// whole body: the middle, 1 m above and 1.2 m below it, 1.3 m to either side, each a metre clear), each at one
+// depth, so they never bob up and down:
+//  - the 1st (and a 4th and 5th, if there are): a circle 14-20 m in radius over the reef, 2.5-4 m over the bottom
+//    at its middle; where there is room, a second circle the same size beside it, joined to it by two straight legs
+//    that cross between them: a figure-eight. Each lap, at the leg, it takes the eight one time in three (round the
+//    other circle the other way, and back on its own). If no room is found, smaller circles (8-12 m), no eight;
+//  - the 2nd: round the lagoon's edge (wherever it is clear, 38-60 from the centre in the atoll's own measure),
+//    3 m over its highest bottom;
+//  - the 3rd: the same way round the lagoon, the other way round, 3 m under the surface.
+// Paths are points every 0.5 m (x, z): M, the round it keeps to (closed), X, the eight's way out and back (from M's
+// first point to M's point iX).
+const BT = []; let nShark = 0;
+{
+  const sdc = (x, y, z, tx, tz, th) => { const sx = -tz * 1.3, sz = tx * 1.3;
+    return sdAt(x, y, z) < th && sdAt(x, y + 1, z) < th && sdAt(x, y - 1.2, z) < th && sdAt(x + sx, y, z + sz) < th && sdAt(x - sx, y, z - sz) < th; };
+  // is path P (n points; closed or not) clear at height y, the bottom never more than drop below, and 6 m from the
+  // other blacktips' paths that are within 3 m of its depth?
+  const ok = (P, n, y, drop, th) => {
+    for (let k = 0; k < n; k += 2) {
+      const x = P[k * 2], z = P[k * 2 + 1], j = (k + 1) % n, tl = hypot(P[j * 2] - x, P[j * 2 + 1] - z) || 1;
+      if (abs(x) > 146 || abs(z) > 146 || !sdc(x, y, z, (P[j * 2] - x) / tl, (P[j * 2 + 1] - z) / tl, th)) return false;
+      if (drop) { floorBelow(x, y, z); if (F[FLR] < y - drop) return false; }
+      if (k % 8 === 0) for (const o of BT) if (abs(o.y - y) < 3) for (const Q2 of [o.M, o.X]) if (Q2) for (let m = 0; m < Q2.length; m += 8) if (hypot(Q2[m] - x, Q2[m + 1] - z) < 6) return false;
+    }
+    return true;
+  };
+  const add = (M, X, iX, y, dir) => BT.push({ M, X, nM: M.length / 2, nX: X ? X.length / 2 : 0, iX, y, sp: rr(0.6, 0.8) * (1 + rnd() * 0.2), vw: rr(0, TAU), L: rr(3.4, 4.2),
+    s: rr(0, M.length / 2), onX: false, ph: rr(0, 99), K: 0, tx: 1, tz: 0, on: 0, dir });
+  // circle (and eight) about (cx, cz), radius R, the second circle towards angle psi, swum dir (1: anticlockwise
+  // seen from above, as x, z go)
+  const eight = (cx, cz, R, psi, dir) => {
+    const D = 2.6 * R, al = Math.acos(2 * R / D), sg = -dir, c = cos(psi), sn = sin(psi), w = (u, v) => [cx + u * c - v * sn, cz + u * sn + v * c];
+    const nM = Math.ceil(TAU * R / 0.5), M = new Float32Array(nM * 2);
+    for (let k = 0; k < nM; k++) { const f = sg * al + dir * k / nM * TAU, p = w(R * cos(f), R * sin(f)); M[k * 2] = p[0]; M[k * 2 + 1] = p[1]; }
+    const iX = Math.round(al / PI * nM), pts = [];
+    const line = (u0, v0, u1, v1) => { const l = hypot(u1 - u0, v1 - v0), m = Math.ceil(l / 0.5); for (let k = 0; k < m; k++) pts.push(w(mix(u0, u1, k / m), mix(v0, v1, k / m))); };
+    const Tu = R * cos(al), Tv = R * sin(al) * sg;
+    line(Tu, Tv, D - Tu, -Tv);                                        // the first leg, across
+    const a0 = atan2(-Tv, -Tu), sw = -dir * (TAU - 2 * al), m = Math.ceil(abs(sw) * R / 0.5);
+    for (let k = 0; k < m; k++) { const f = a0 + sw * k / m; pts.push(w(D + R * cos(f), R * sin(f))); } // round the other circle
+    line(D - Tu, Tv, Tu, -Tv);                                        // and back
+    const X = new Float32Array(pts.length * 2); pts.forEach((p, k) => { X[k * 2] = p[0]; X[k * 2 + 1] = p[1]; });
+    return { M, X, iX };
+  };
+  const reefPath = (loose) => {
+    let best = null;
+    for (let n = 0; n < 2500; n++) {
+      const k = (Math.random() * T.nv | 0) * 3, x = T.wp[k], z = T.wp[k + 2], fy = T.wp[k + 1], rn = rN(x, z);
+      if (T.wn[k + 1] < 0.7 || fy > -6 || fy < -22 || rn > 100 || rn < 15) continue;
+      const R = loose ? rr(8, 12) : rr(14, 20), y = fy + rr(2.5, 4), dir = rnd() < 0.5 ? 1 : -1, e = eight(x, z, R, rr(0, TAU), dir);
+      if (y > -3.5 || !ok(e.M, e.M.length / 2, y, 8, loose ? -0.8 : -0.95)) continue;
+      if (!loose && ok(e.X, e.X.length / 2, y, 8, -0.95)) { add(e.M, e.X, e.iX, y, dir); return true; }
+      if (!best) best = [e.M, y, dir];
+      if (n > 1200 && best) break;
+    }
+    if (best) { add(best[0], null, 0, best[1], best[2]); return true; }
+    return false;
+  };
+  // round the lagoon at k in the atoll's measure (its line smoothed by the atoll's own shape: no corners)
+  const ring = (k, dir) => {
+    const nP = Math.ceil(TAU * k * 1.05 / 0.5), P = new Float32Array(nP * 2);
+    for (let j = 0; j < nP; j++) { const f = dir * j / nP * TAU, r = k * atollShape(f); P[j * 2] = cos(f) * r; P[j * 2 + 1] = sin(f) * r; }
+    return P;
+  };
+  const lagoon = (shallow, dir) => {
+    for (let tries = 0; tries < 40; tries++) {
+      const k = shallow && tries === 0 && BT[1] ? BT[1].k : rr(38, 60), P = ring(k, dir), n = P.length / 2;
+      let fmax = -1e9; for (let j = 0; j < n; j += 4) { floorBelow(P[j * 2], -1.5, P[j * 2 + 1]); fmax = max(fmax, F[FLR]); }
+      const y = shallow ? -3 : min(fmax + 3, -6);
+      if (!shallow && fmax + 3 > -5) continue;
+      if (ok(P, n, y, 0, -0.95)) { add(P, null, 0, y, dir); BT[BT.length - 1].k = k; return true; }
+    }
+    return false;
+  };
+  for (let i = 0; i < NSHARK; i++) {
+    let done = false;
+    if (i === 1) done = lagoon(false, rnd() < 0.5 ? 1 : -1);
+    else if (i === 2 && BT[1] && BT[1].k) done = lagoon(true, -BT[1].dir);
+    if (!done) done = reefPath(false) || reefPath(true);
+    if (done) nShark++;
+  }
+}
+const SHB = new Float32Array(max(nShark, 1) * 8); let nBT = 0; // (nBT: how many are in view this frame)
+// where blacktip b is s points along (on X if onX, running on into M past X's end, and back into M before its start)
+function btAt(b, onX, s) {
+  let P = b.M, n = b.nM;
+  if (onX) { if (s >= b.nX - 1) s = b.iX + s - (b.nX - 1); else if (s < 0) s += n; else { P = b.X; n = b.nX; } }
+  s = ((s % n) + n) % n; const k = s | 0, f = s - k, j = (k + 1) % n;
+  F[BX] = mix(P[k * 2], P[j * 2], f); F[BZ] = mix(P[k * 2 + 1], P[j * 2 + 1], f);
+}
+// every frame: each along its path at its pace (a beat for every 0.7 body lengths swum), its heading eased, its bend
+// as for the big fish
+function blacktips() {
+  nBT = 0;
+  if (!nShark || stu) return;
+  const dt = min(F[DT], 0.1);
+  for (let i = 0; i < nShark; i++) {
+    // (its pace: its own, and a slow change of 5% either way over half a minute or so)
+    const b = BT[i], sp = b.sp * (1 + 0.05 * sin(F[TIME] * 0.2 + b.vw)), ds = sp * dt / 0.5;
+    if (b.onX) { b.s += ds; if (b.s >= b.nX - 1) { b.s = b.iX + b.s - (b.nX - 1); b.onX = false; } }
+    else {
+      const s1 = b.s + ds;
+      if (b.X && s1 >= b.nM) { b.s = s1 - b.nM; b.onX = rnd() < 0.3; } else b.s = s1 % b.nM;
+    }
+    btAt(b, b.onX, b.s - 2); const ax = F[BX], az = F[BZ];
+    btAt(b, b.onX, b.s + 2); const nx = F[BX], nz = F[BZ];
+    btAt(b, b.onX, b.s); const x = F[BX], z = F[BZ];
+    let tx = nx - ax, tz = nz - az; const tn = hypot(tx, tz) || 1; tx /= tn; tz /= tn;
+    const l1 = hypot(x - ax, z - az) || 1, l2 = hypot(nx - x, nz - z) || 1;
+    const k = (((nx - x) / l2 - (x - ax) / l1) * tz - ((nz - z) / l2 - (z - az) / l1) * tx) / ((l1 + l2) * 0.5);
+    const e = b.on ? 1 - exp(-dt * 3) : 1; b.on = 1;
+    b.K += (clamp(k, -0.5, 0.5) - b.K) * e;
+    b.tx += (tx - b.tx) * e; b.tz += (tz - b.tz) * e;
+    b.ph = (b.ph + sp * dt / (b.L * 0.7) * TAU) % (TAU * 64);
+    if (!inView(x, b.y, z, b.L * 0.75, 200)) continue;
+    const o = nBT++ * 8;
+    SHB[o] = x; SHB[o + 1] = b.y; SHB[o + 2] = z; SHB[o + 3] = b.L + 100 * i; SHB[o + 4] = atan2(b.tz, b.tx); SHB[o + 5] = 0; SHB[o + 6] = b.ph; SHB[o + 7] = b.K * b.L; // (o+3: the length, and which it is)
+  }
+  if (nBT) Q.writeBuffer(ibShark, 0, SHB, 0, nBT * 8);
+}
+const ibShark = buf(SHB, BU.VERTEX);
+
+// The crystal jellies (High detail only), in the upper water, never near rock or sand: round you, 3 x 3 columns of
+// water 30 m across; in 45% of them a group: one (60%), two or three (30%) or a swarm of 15-20 (10%), on a loose
+// spiral about a metre apart, 6-26 m down (always 2.5-30 m), each 16-30 cm across. Worked out each frame from where you
+// are (the same jellies come back when you return); only those within 34 m and in view are sent, with any you called
+// up (J in developer mode: one, then a few, then a swarm, 3 m in front of you). JB: per jelly, its place and size,
+// its seed.
+const JB = new Float32Array(220 * 8), JCALL = []; let nJ = 0, jCall = 0;
+const ibJelly = buf(JB, BU.VERTEX);
+const jh3 = (x, y, z, o) => { // (as the shaders' hash: three numbers 0-1 for a point)
+  const fr = (v) => v - floor(v);
+  let a = fr(x * 0.1031), b = fr(y * 0.103), c = fr(z * 0.0973);
+  const d = a * (b + 33.33) + b * (a + 33.33) + c * (c + 33.33); a += d; b += d; c += d;
+  o[0] = fr((a + b) * c); o[1] = fr((a + a) * b); o[2] = fr((b + a) * a); return o;
+};
+const JH = [0, 0, 0], JK = [0, 0, 0], JS = [0, 0, 0];
+function jellyAdd(x, y, z, S, seed) {
+  if (nJ >= 220 || !inView(x, y - S * 0.6, z, S + 1.6, 34)) return;
+  const o = nJ++ * 8; JB[o] = x; JB[o + 1] = y; JB[o + 2] = z; JB[o + 3] = S; JB[o + 4] = seed;
+}
+function jellies() {
+  nJ = 0;
+  if (!JELLY || stu) return;
+  const CELL = 30, X0 = floor(F[CX] / CELL), Z0 = floor(F[CZ] / CELL);
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+    const X = X0 + dx, Z = Z0 + dz, hc = jh3(X * 1.13 + 41, 7.31 * 1.13 + 41, Z * 1.13 + 41, JH);
+    if (hc[0] >= 0.45) continue;
+    const hk = jh3(X * 2.17 + 9, 3.7 * 2.17 + 9, Z * 2.17 + 9, JK);
+    const gn = hk[0] < 0.6 ? 1 : hk[0] < 0.9 ? 2 + (hk[1] * 1.99 | 0) : 15 + (hk[1] * 5.99 | 0), big = gn > 3;
+    const cx = (X + 0.5 + (hc[2] - 0.5) * 0.5) * CELL, cy = mix(-26, -6, hc[1]), cz = (Z + 0.5 + (hk[2] - 0.5) * 0.5) * CELL;
+    if (hypot(cx - F[CX], cy - F[CY], cz - F[CZ]) > 60) continue;
+    for (let s = 0; s < gn; s++) {
+      const hs = jh3(X * 2.71 + 5, Z * 1.37 + 5, s * 3.3 + 5, JS);
+      const ang = s * 2.39996 + hc[2] * 6.28, rad = (big ? 1.25 : 1.4) * sqrt(s + 0.3 * hs[0]);
+      const x = cx + cos(ang) * rad, y = cy + (hs[1] - 0.5) * (big ? 4 : 1.5), z = cz + sin(ang) * rad;
+      if (y > -2.5 || y < -30 || y < sandH(x, z) + 3) continue;
+      // (clear of the reef: a metre and more from the rock where it is, and 1.5 m below it, where the tentacles hang)
+      if (abs(x) < 146 && abs(z) < 146 && (sdAt(x, y, z) > -0.95 || sdAt(x, y - 1.5, z) > -0.95)) continue;
+      jellyAdd(x, y, z, 0.16 + 0.14 * hs[0], (hs[2] + s * 0.31 + hc[2]) % 1);
+    }
+  }
+  for (let k = 0; k < JCALL.length; k += 5) jellyAdd(JCALL[k], JCALL[k + 1], JCALL[k + 2], JCALL[k + 3], JCALL[k + 4]);
+}
+// J (developer mode): one jelly, then a few, then a swarm, 3 m in front of you (at least 1.5 m down)
+function callJellies() {
+  JCALL.length = 0;
+  if (!JELLY) return;
+  const n = [1, 3, 18][jCall]; jCall = (jCall + 1) % 3;
+  const cx = F[CX] + F[FX] * 3, cy = min(F[CY] + F[FY] * 3, -1.5), cz = F[CZ] + F[FZ] * 3, a0 = rnd() * TAU;
+  for (let s = 0; s < n; s++) {
+    const ang = s * 2.39996 + a0, rad = (n > 3 ? 1.25 : 1.4) * sqrt(s + 0.3 * rnd());
+    JCALL.push(cx + cos(ang) * rad * (s ? 1 : 0), cy + (rnd() - 0.5) * (n > 3 ? 3 : 1), cz + sin(ang) * rad * (s ? 1 : 0), rr(0.16, 0.3), rnd());
+  }
+}
+T.wp = T.wn = 0;
+// Moves the camera by F[MX..MZ] in steps shorter than its radius CR (so it can't pass through thin rock), pushing it
+// back out after each step and dropping velocity into the rock, so it slides along.
+const CR = 0.5, HEAD = 0.8;
+function collide() {
+  collideReef();
+  // the sand floor, and the rocks lying on it
+  const fy = sandH(F[CX], F[CZ]) + 0.7; if (F[CY] < fy) { F[CY] = fy; if (F[VY] < 0) F[VY] = 0; }
+  for (let i = 0; i < rkn; i++) {
+    const dx = F[CX] - RKS[i * 4], dy = F[CY] - RKS[i * 4 + 1], dz = F[CZ] - RKS[i * 4 + 2], r = RKS[i * 4 + 3], l = sqrt(dx * dx + dy * dy + dz * dz);
+    if (l < r && l > 1e-3) { F[CX] += dx / l * (r - l); F[CY] += dy / l * (r - l); F[CZ] += dz / l * (r - l); }
+  }
+}
+function collideReef() {
+  // the reef ends well inside 150 m
+  if (abs(F[CX]) > 150 || abs(F[CZ]) > 150 || F[CY] > -1) { F[CX] += F[MX]; F[CY] += F[MY]; F[CZ] += F[MZ]; return; }
+  const n = floor(sqrt(F[MX] * F[MX] + F[MY] * F[MY] + F[MZ] * F[MZ]) / 0.4) + 1;
+  for (let i = 0; i < n; i++) {
+    F[CX] += F[MX] / n; F[CY] += F[MY] / n; F[CZ] += F[MZ] / n;
+    for (let k = 0; k < 2; k++) {
+      sd(0); const s = CS[0] + CR; if (s <= 0) break;
+      for (let j = 1; j < 7; j++) sd(j);
+      let gx = CS[1] - CS[2], gy = CS[3] - CS[4], gz = CS[5] - CS[6]; const l = sqrt(gx * gx + gy * gy + gz * gz);
+      if (l < 0.075) break; // flat: deep in rock
+      gx /= l; gy /= l; gz /= l; const vn = F[VX] * gx + F[VY] * gy + F[VZ] * gz;
+      F[CX] -= gx * s; F[CY] -= gy * s; F[CZ] -= gz * s;
+      if (vn > 0) { F[VX] -= gx * vn; F[VY] -= gy * vn; F[VZ] -= gz * vn; }
+    }
+  }
+}
+
+// ---------------------------------------------------------------- studio (developer mode, I; or studio.html)
+// One creature held still in the water, drawn by the game's own shaders and lit by the same sea, to be looked at from
+// every side: the camera turns round it (drag, wheel, arrows), Q / E take it all deeper or shallower, W / S swim it
+// forward and back past the camera (R: back to the middle). It stands in open water, 700 m off the reef and 12 m down,
+// with nothing but blue behind it (no sardines come there while the studio is open).
+const STU = [ // name, kind, length, beats per body length swum, speed
+  ['humpback', 0, 13, 0.7, 2.4], ['blue marlin', 1, 3.4, 0.9, 3.5], ['blacktip reef shark', 2, 3.8, 0.7, 0.7], ['dragonfish', 3, 0.55, 0.45, 0.25],
+  ['grey reef shark', 4, 5.5, 0.7, 1.4]];
+const STM = [WHALE, MARLIN, SHARK, DRAGON, SHARK];
+let stu = false, stK = 2, stYaw = 2.3, stPit = -0.12, stD = 4, stX = 0, stY = 0, stZ = 0, stSwim = true, stPh = 0, stDrag = false, stOff = 0;
+const studioPick = (k) => { stK = k; const L = STU[k][2]; stD = L * 1.5 + 0.8; F[DEVT] = 1; };
+function studioOn(on) {
+  stu = on;
+  if (on) {
+    stX = 700; stY = -12; stZ = 0; stOff = 0;
+    studioPick(stK);
+    if (!dev) devT();
+    if (document.pointerLockElement) document.exitPointerLock();
+    ui(false);
+  } else { stDrag = false; lookAt(F[CX], F[CY], F[CZ], stX, stY, stZ); }
+  F[DEVT] = 1;
+}
+// each frame, after the swim: the camera on its sphere round the creature, the creature's own swim in place
+function studio(dt) {
+  const s = STU[stK], L = s[2];
+  stYaw += (kr - kl) * dt * 1.2; stPit += (kf - kb) * dt * 0.8; stPit = stPit < -1.45 ? -1.45 : stPit > 1.45 ? 1.45 : stPit;
+  stY += (ku - kd) * dt * (ks ? 12 : 3);
+  floorBelow(stX, stY, stZ); const lo = F[FLR] + L * 0.35 + 0.4, hi = -1 - L * 0.25; stY = stY < lo ? lo : stY > hi ? hi : stY;
+  if (stSwim) stPh = (stPh + s[4] * dt / (L * s[3]) * TAU) % (TAU * 64);
+  const lim = max(8, L * 3); stOff += (kw - kbk) * dt * s[4] * (ks ? 3 : 1); stOff = stOff < -lim ? -lim : stOff > lim ? lim : stOff;
+  const cp = cos(stPit);
+  lookAt(stX + cos(stYaw) * cp * stD, stY + sin(stPit) * stD, stZ + sin(stYaw) * cp * stD, stX, stY, stZ);
+  F[VX] = F[VY] = F[VZ] = 0;
+}
+// the creature in the first swimmer's place (head along +x), every other swimmer put away
+function studioUB() {
+  for (let i = 0; i < BIGS.length; i++) UB[68 + i * 12 + 3] = 0;
+  const s = STU[stK];
+  UB[68] = stX + stOff; UB[69] = stY; UB[70] = stZ; UB[71] = s[2]; UB[72] = 1; UB[73] = 0; UB[74] = 0; UB[75] = 0;
+  UB[76] = s[1]; UB[77] = stPh; UB[78] = 0.37; UB[79] = s[1] === 4 ? 1.2 : 1;
+}
+canvas.addEventListener('mousedown', (e) => { if (stu && e.button === 0) stDrag = true; });
+addEventListener('mouseup', (e) => { if (e.button === 0) stDrag = false; });
+addEventListener('mousemove', (e) => { if (stu && stDrag) { stYaw += e.movementX * 0.008; stPit += e.movementY * 0.006; } });
+canvas.addEventListener('wheel', (e) => { if (!stu) return; e.preventDefault(); const L = STU[stK][2]; stD *= exp(e.deltaY * 0.001); stD = stD < L * 0.35 ? L * 0.35 : stD > L * 10 ? L * 10 : stD; }, { passive: false });
+
+// ---------------------------------------------------------------- developer mode (Ctrl+D)
+let dev = false;
+const devPanel = () => {
+  if (stu) {
+    const s = STU[stK]; floorBelow(stX, stY, stZ);
+    dv.textContent = `STUDIO  ·  ${s[0]}, ${s[2]} m long  ·  ${(-stY).toFixed(1)} m down, the bottom ${(stY - F[FLR]).toFixed(1)} m below it  ·  ${stSwim ? 'swimming in place' : 'still'}\n`
+      + `light x${F[LITE].toFixed(2)}  ·  camera ${stD.toFixed(1)} m away\n\n`
+      + `drag  turn round it     wheel  closer / farther     arrows  turn round it too\n`
+      + `Q / E  deeper / shallower (Shift: faster)     W / S  swim it forward / back (Shift: faster)     R  back to the middle\n`
+      + `Space  ${stSwim ? 'hold it still' : 'let it swim'}\n`
+      + `1  humpback     2  marlin     3  blacktip     4  dragonfish     5  grey reef shark\n`
+      + `+ / -  light     0  light back to normal     T  torch     I  leave the studio     Ctrl+D  hide this`;
+    return;
+  }
+  const rock = floorBelow(F[CX], F[CY], F[CZ]), fl = -F[FLR], dp = -F[CY], deepHere = sandH(F[CX], F[CZ]) <= -100;
+  let s = `DEVELOPER MODE  ·  Ctrl+D to close\n\n`
+    + `depth        ${dp.toFixed(1)} m\n`
+    + `floor here   ${fl.toFixed(1)} m (${rock ? 'the reef' : 'sand'}), ${(fl - dp).toFixed(1)} m below you\n`
+    + `from centre  ${hypot(F[CX], F[CZ]).toFixed(0)} m  ·  ${deepHere ? 'deep water: whales and marlin pass here' : 'too shallow for whales and marlin (they need 100 m)'}\n`
+    + `light        x${F[LITE].toFixed(2)} (under water x${(UWL * F[LITE]).toFixed(2)} of the light above)\n`
+    + `on the reef  ${NMANTA} manta${NMANTA > 1 ? 's' : ''}, ${nShark} blacktip${nShark > 1 ? 's' : ''}${nShark < NSHARK ? ` (of ${NSHARK}: no room found for more)` : ''}\n`
+    + `called deep  ${DV[3] ? `lanternfish ${hypot(DV[0] - F[CX], DV[1] - F[CY], DV[2] - F[CZ]).toFixed(0)} m away, ${(-DV[1]).toFixed(0)} m down` : 'no lanternfish'}  ·  ${DV[7] ? `dragonfish ${hypot(DV[4] - F[CX], DV[5] - F[CY], DV[6] - F[CZ]).toFixed(0)} m away, ${(-DV[5]).toFixed(0)} m down` : 'no dragonfish'}\n`
+    + `sardines     ${SC[0] ? `${hypot(schoolX() - F[CX], schoolZ() - F[CZ]).toFixed(0)} m away, ${(-SC[5]).toFixed(0)} m down, ${SC[8] ? 'a marlin hunting round them' : 'no marlin'}` : 'none'}\n\n`;
+  const names = ['humpback', 'her calf', 'marlin', 'grey reef'], nearReef = hypot(F[CX], F[CZ]) < 330;
+  for (let i = 0; i < BIGS.length; i++) {
+    const o = 68 + i * 12, b = BIGS[i], L = b[11] < 0 ? i : b[11], st = SW[L * SWN];
+    s += `${(names[i] || 'swimmer ' + i).padEnd(13)}`;
+    if (UB[o] > 1e5) {
+      const wait = SW[L * SWN + 7] - F[TIME];
+      s += (b[1] === 4 ? nearReef : deepHere) && b[11] < 0 && !st && wait > 0 ? `not out (next pass in ${wait.toFixed(0)} s at the soonest)\n` : 'not out\n';
+      continue;
+    }
+    const dx = UB[o] - F[CX], dy = UB[o + 1] - F[CY], dz = UB[o + 2] - F[CZ], past = st !== 3 && F[TIME] - SW[L * SWN + 1] > 2 * SW[L * SWN + 9] / BIGS[L][3];
+    s += `${sqrt(dx * dx + dy * dy + dz * dz).toFixed(0).padStart(4)} m away, ${(-UB[o + 1]).toFixed(1)} m down, ${UB[o + 3].toFixed(1)} m long, floor ${(-sandH(UB[o], UB[o + 2])).toFixed(0)} m  ·  ${st === 3 ? 'hunting round the sardines' : st === 2 ? 'called up' : 'its own pass'}${past ? ', diving away' : ''}\n`;
+  }
+  dv.textContent = s + `\nZ  call the whales     X  call the marlin     G  call the grey reef shark     V  call the sardines     L  lanternfish     A  dragonfish     J  jellies (one, a few, a swarm)\nC  send them all away     + / -  light     0  light back to normal     T  torch     1-6  viewpoints     I  studio`;
+};
+const devT = () => { dev = !dev; dv.style.display = dev ? 'block' : 'none'; F[DEVT] = 1; };
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dtr = now - F[LAST]; F[LAST] = now;
+  let dt = dtr / 1000; if (dt > 0.1) dt = 0.1;
+  // Dynamic resolution for 60 fps: every second (0.4 s behind the menu) scale the load by k
+  if (dtr < 1e3 && (dynT += dtr) > 0 && (dynN++, dynT > (menu ? 400 : 1000))) {
+    const a = dynT / dynN, g = dynGN ? dynG / dynGN : 0; let k = 1;
+    // with GPU timing: keep it between 9.8 and 13.6 ms
+    if (g) { if (g > 13.6 || g < 9.8) k = 11.7 / g; }
+    // without: slow for two periods in a row means fewer pixels, and twice as long before trying to go back up
+    else if (a > 17.6) { dynOk = 0; if (++dynBad > 1) { k = 15 / a; dynBad = 0; dynWait = min(dynWait * 2, 60); } }
+    // at the display's rate there is no telling if there is room, so try a little more now and then
+    else { dynBad = 0; if (a < 12.5) k = 15 / a; else if (++dynOk > dynWait) { k = 1.17; dynOk = 0; } }
+    k = k < 0.5 ? 0.5 : k > 1.7 ? 1.7 : k; const top = min(PIXMAX, DW * DH), mid = max(top / 2, PIXMIN), was = pix + det;
+    // too slow: pixels down to `mid` first, then draw distance, then the remaining pixels; faster goes back the same way
+    if (k < 1 ? pix > mid || det <= DETMIN : pix < mid || det >= 1) {
+      const end = k < 1 ? (det > DETMIN ? mid : PIXMIN) : det < 1 ? mid : top;
+      pix *= k; if (k < 1 ? pix < end : pix > end) pix = end;
+    } else { det *= sqrt(k); det = det < DETMIN ? DETMIN : det > 1 ? 1 : det; }
+    if (was !== pix + det) keep('abyssal', [LV, pix < top ? pix | 0 : '', det]); // nothing kept at full resolution
+    dynN = dynT = dynG = dynGN = 0; resize();
+  }
+  F[TIME] += dt; F[DT] = dt;
+  {
+    // touch: holding the finger away from where it went down keeps turning, like a joystick
+    if (tId >= 0) {
+      const tr = 4 / (innerWidth < innerHeight ? innerWidth : innerHeight); let jx = (tx - tx0) * tr, jy = (ty - ty0) * tr;
+      jx = jx > 1 ? 1 : jx < -1 ? -1 : jx; jy = jy > 1 ? 1 : jy < -1 ? -1 : jy;
+      lkx += jx * 1.5 * dt; lky += jy * dt;
+    }
+    // mouse look through two cascaded low-pass stages
+    const kq = 1 - exp(-dt * 30); lkx += mdx * 0.0022; lky += mdy * 0.0022; mdx = 0; mdy = 0;
+    const ax = lkx * kq, ay = lky * kq; lkx -= ax; lky -= ay; l2x += ax; l2y += ay;
+    const dyw = l2x * kq, dpt = l2y * kq; l2x -= dyw; l2y -= dpt;
+    const yaw = F[YAW] + dyw; let pitch = F[PIT] - dpt; pitch = pitch < -1.55 ? -1.55 : pitch > 1.55 ? 1.55 : pitch;
+    const sp = ks || tN > 1 ? 26 : 7, k = 1 - exp(-dt * 4.5), mf = tId >= 0 ? 0.7 : kf - kb, mr = kr - kl, mu = ku - kd, cp = cos(pitch), sy = sin(yaw), cw = cos(yaw);
+    const vx = F[VX] + ((sy * cp * mf + cw * mr) * sp - F[VX]) * k, vy = F[VY] + ((sin(pitch) * mf + mu) * sp - F[VY]) * k, vz = F[VZ] + ((-cw * cp * mf + sy * mr) * sp - F[VZ]) * k;
+    const x = F[CX] + vx * dt, z = F[CZ] + vz * dt; let y = F[CY] + vy * dt;
+    if (y > HEAD) { y = HEAD; } // no walls around the sea: the sand below, and above it you can put your head out of the water
+
+    F[YAW] = yaw; F[PIT] = pitch; F[VX] = vx; F[VY] = vy; F[VZ] = vz; F[MX] = x - F[CX]; F[MY] = y - F[CY]; F[MZ] = z - F[CZ];
+    collide();
+  }
+  if (stu) studio(dt);
+  const c0 = performance.now(); render(); CPU[0] += performance.now() - c0; CPU[1]++;
+  if (dev && (F[DEVT] += dtr / 1000) > 0.25) { F[DEVT] = 0; devPanel(); }
+  if (hud) {
+    hN++; if (dtr > hMax) hMax = dtr; if (dtr < hMin) hMin = dtr; if (dtr > hPer * 1.5) { hLate++; hTot++; }
+    F[HUDT] += dtr / 1000;
+    if (F[HUDT] > 0.5) {
+      // second line: the GPU's time per part of the frame, and the frame's JavaScript, averaged over the half second
+      const n = TPN[0], parts = n ? TPART.map((p, k) => `${p} ${(TP[k] / n).toFixed(2)}`).join('  ·  ') : 'GPU timing not available here';
+      info.textContent = `${(hN / F[HUDT]).toFixed(0)} fps  ·  worst frame ${hMax.toFixed(1)} ms  ·  late frames ${hLate} (total ${hTot})  ·  GPU ${F[GPU].toFixed(2)} ms  ·  ${W}x${H} (${W * 100 / DW | 0}%)\n`
+        + `GPU ms: ${parts}  ·  CPU ${(CPU[1] ? CPU[0] / CPU[1] : 0).toFixed(2)} ms  ·  detail ${['High', 'Medium', 'Low'][LV]}`
+        + (SPLIT ? '\nscene ms: ' + (TSN2[0] ? SPART.map((p, k) => `${p} ${(TS2[k] / TSN2[0]).toFixed(2)}`).join('  ·  ') : 'GPU timing not available here') : '');
+      F[HUDT] = 0; hPer = hMin; hN = 0; hMax = 0; hMin = 1e9; hLate = 0; TP.fill(0); TPN[0] = 0; CPU[0] = CPU[1] = 0; TS2.fill(0); TSN2[0] = 0;
+    }
+  }
+}
+
+// ---------------------------------------------------------------- input
+const key = (e, v) => {
+  switch (e.code) {
+    case 'ArrowUp': kf = v; e.preventDefault(); break; case 'ArrowDown': kb = v; e.preventDefault(); break; case 'ArrowLeft': kl = v; e.preventDefault(); break; case 'ArrowRight': kr = v; e.preventDefault(); break;
+    case 'KeyE': ku = v; break; case 'KeyQ': kd = v; break; case 'ShiftLeft': case 'ShiftRight': ks = v; break;
+    case 'KeyW': kw = v; break; case 'KeyS': kbk = v; break; // (the studio's: swim the creature forward, back)
+    default: if (v && !e.repeat) {
+      if (e.code === 'KeyH') { hud = !hud; hTot = 0; hPer = 1e9; info.textContent = ''; statsShow(); }
+      else if (e.code === 'KeyM') mute();
+      else if (e.code === 'KeyT') torchT();
+      else if (e.code === 'Escape') ui(true);
+      else if (stu && e.code >= 'Digit1' && e.code <= 'Digit5') studioPick(e.code.charCodeAt(5) - 49);
+      else if (stu && e.code === 'Space') { stSwim = !stSwim; e.preventDefault(); }
+      else if (stu && e.code === 'KeyR') stOff = 0;
+      else if (e.code >= 'Digit1' && e.code <= 'Digit6') lookAt(...POSES[e.code.charCodeAt(5) - 49]);
+      // developer mode only (+ and - by the character, wherever the keyboard puts them)
+      else if (!dev) break;
+      else if (e.code === 'KeyI') studioOn(!stu);
+      else if (e.code === 'KeyP') { SPLIT = !SPLIT; TS2.fill(0); TSN2[0] = 0; statsShow(); }
+      else if (e.code === 'KeyZ') callPass(WHALE_I);
+      else if (e.code === 'KeyG') callPass(GREY_I);
+      else if (e.code === 'KeyX') callPass(MARLIN_I);
+      else if (e.code === 'KeyC') sendAway();
+      else if (e.code === 'KeyV') newSchool(true);
+      else if (e.code === 'KeyL') callDeep(false);
+      else if (e.code === 'KeyA') callDeep(true);
+      else if (e.code === 'KeyJ') callJellies();
+      else if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') F[LITE] = min(F[LITE] * 1.25, 20);
+      else if (e.key === '-' || e.code === 'NumpadSubtract') F[LITE] = max(F[LITE] / 1.25, 0.05);
+      else if (e.code === 'Digit0' || e.code === 'Numpad0') F[LITE] = 1;
+      if (dev) F[DEVT] = 1; // show the change at once
+    }
+  }
+};
+// behind the menu only the stats and mute keys work
+addEventListener('contextmenu', (e) => e.preventDefault()); // the right button is the torch
+canvas.addEventListener('mousedown', (e) => { if (e.button === 2 && !menu) { sound(); torchT(); } });
+addEventListener('keydown', (e) => {
+  if (e.ctrlKey && e.code === 'KeyD') { e.preventDefault(); if (!e.repeat) devT(); return; } // developer mode (not a bookmark)
+  if (menu && e.code !== 'KeyH' && e.code !== 'KeyM') return; sound(); key(e, 1);
+});
+addEventListener('keyup', (e) => key(e, 0));
+const release = () => { kf = kb = kl = kr = ku = kd = ks = 0; tId = -1; tN = 0; };
+const capture = () => { sound(); const p = canvas.requestPointerLock({ unadjustedMovement: true }); if (p && p.catch) p.catch(() => canvas.requestPointerLock()).catch(() => 0); };
+canvas.addEventListener('click', () => { if (!stu) capture(); });
+addEventListener('mousemove', (e) => { if (document.pointerLockElement === canvas) { mdx += e.movementX; mdy += e.movementY; } });
+addEventListener('blur', release);
+const touch = (e) => {
+  e.preventDefault(); sound(); tN = e.touches.length;
+  let f = null, first = false; for (let i = 0; i < tN; i++) if (e.touches[i].identifier === tId) f = e.touches[i];
+  if (!f) { tId = -1; if (tN) { f = e.touches[0]; tId = f.identifier; first = true; } }
+  if (f) {
+    // the touch axes turn with the page when it lies on its side
+    const x = rot.matches ? f.clientY : f.clientX, y = rot.matches ? -f.clientX : f.clientY, s = 1100 / min(innerWidth, innerHeight);
+    if (first) { tx0 = x; ty0 = y; } else { mdx += (x - tx) * s; mdy += (y - ty) * s; } // the view follows the finger at once
+    tx = x; ty = y;
+  }
+};
+for (const n of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) canvas.addEventListener(n, touch, { passive: false });
+
+// ---------------------------------------------------------------- menu
+// The scene keeps rendering (blurred by CSS) behind the menu. Esc, losing the mouse or the corner button open it.
+let menu = true;
+const bDive = $('d');
+const ui = (m) => {
+  if (dead) return;
+  menu = m; body.className = m ? 'm' : document.pointerLockElement ? 'g p' : 'g';
+  // focus the dive button so Enter works (delayed: it can't take focus while still hidden)
+  if (m) { release(); setTimeout(() => menu && bDive.focus(), 100); } else document.activeElement.blur();
+};
+const go = () => {
+  sound(); ui(false); bDive.textContent = 'Resume';
+  // phones: go fullscreen and ask for landscape; where that is refused the CSS rotation still applies
+  if (mob) document.documentElement.requestFullscreen?.()?.then(() => screen.orientation.lock('landscape')).catch(() => 0);
+  if (!mob && !stu) capture();
+};
+bDive.onclick = go; $('o').onclick = () => ui(true); $('t').onclick = () => { sound(); torchT(); };
+// detail buttons: the current level is lit, the others reload the page with theirs
+// the menu's Stats switch (for a phone, with no H or P key): Off, On (the stats line, H), Detailed (and the scene's time
+// by group, P)
+{
+  const bs = $('st').querySelectorAll('button'), show = () => bs.forEach((b, k) => { b.className = k === (hud ? (SPLIT ? 2 : 1) : 0) ? 'on' : ''; });
+  bs.forEach((b, k) => { b.onclick = () => { hud = k > 0; SPLIT = k === 2; hTot = 0; hPer = 1e9; info.textContent = ''; TS2.fill(0); TSN2[0] = 0; show(); }; });
+  show(); statsShow = show;
+}
+// the menu's Light slider: the same multiplier as + and - in developer mode, 0.35-2.8 (in even steps of its log),
+// kept for the next visit
+{
+  const sl = $('vl'), so = $('vo'), set = (v) => { F[LITE] = 2 ** v; so.value = '×' + F[LITE].toFixed(2); };
+  let v0 = 0; try { v0 = clamp(+localStorage.abyssalLight || 0, -1.5, 1.5); } catch {}
+  sl.value = v0; set(v0);
+  sl.oninput = () => { set(+sl.value); keep('abyssalLight', sl.value); };
+  sl.onkeydown = (e) => e.stopPropagation();
+}
+$('q').querySelectorAll('button').forEach((b, i) => { if (i === 2 - LV) b.className = 'on'; else b.onclick = () => { keep('abyssal', 2 - i); location.replace(location.pathname + '?q=' + (2 - i)); }; });
+document.addEventListener('pointerlockchange', () => ui(!document.pointerLockElement && !stu));
+
+// draw the first frame and wait for the GPU to finish it (pipelines get compiled on first use) before the reveal
+lookAt(...POSES[0]);
+await say('Letting the light in…', 1, 400);
+render(); await Q.onSubmittedWorkDone();
+setTimeout(keep, 15e3, 'abyssalLoad', ''); // the load counts as survived after 15 s of frames
+ui(true);
+if (self.STUDIO) { render(); studioOn(true); }
+requestAnimationFrame((t) => { F[LAST] = t; requestAnimationFrame(frame); });
