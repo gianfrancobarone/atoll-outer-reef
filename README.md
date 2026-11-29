@@ -13,8 +13,8 @@ corals grown by an L-system). Out in the blue, where the sea is 100 m deep or mo
 with her calf), blue marlin and sardine bait balls come by. In the upper water drift crystal jellies that light up green
 when you come close, and down the slope, below 150 m, lanternfish and dragonfish make their own light.
 
-It is a fork of [Abyssal Garden](https://github.com/Noniv/abyssal-garden) by Noniv (MIT): the renderer, the light and the
-water started there; the world, its creatures and much of the look are new.
+It is a fork of [Abyssal Garden](https://github.com/Noniv/abyssal-garden) by Noniv (MIT): the manta and school of little fish, the renderer, the light and the
+water started there; the world, its other creatures and much of the look are new.
 
 ### Highlights
 
