@@ -8,7 +8,7 @@ of spurs and sand grooves, a wreck, and a wall that drops to the sand at 30 m. F
 ever into the dark, where only your torch shows anything. You can put your head out of the water too: sky, trade-wind
 clouds and sea, with the reef showing through the surface.
 
-The reef has its residents (blacktip reef sharks, manta rays, a patrolling grey reef shark, schools of fish, kelp and
+The reef has its residents (blacktip reef sharks, manta rays, a patrolling grey reef shark, schools of fish, seagrass and
 corals grown by an L-system). Out in the blue, where the sea is 100 m deep or more, humpback whales (sometimes a cow
 with her calf), blue marlin and sardine bait balls come by. In the upper water drift crystal jellies that light up green
 when you come close, and down the slope, below 150 m, lanternfish and dragonfish make their own light.
@@ -39,9 +39,9 @@ Nothing to install, and it works offline. It needs a browser with **WebGPU**. If
 
 ## What's down there
 
-- **Kelp forests** that sway in the current and sparkle with tiny gold and green specks
 - **Light rays** streaming down from a wavy surface, with caustics on the sea floor that change with depth: a fine, sharp, fast net in the shallows, broad slow soft bands deeper, fading out by about 30 m
-- **A sunken wooden ship**, a **giant stone whale tail**, rock arches, canyons and floating boulders
+- **A sunken wooden ship**, two rock arches (one on the lip of the wall, to swim through into the blue), a chimney and a
+  cavern in the wall, and rock pinnacles standing in the blue
 - **Manta rays and blacktip reef sharks**: 4-6 of them, a different mix every visit: 1 or 2 mantas and 3-5 blacktips (the grey reef shark not counted); the
   sharks (3.4-4.2 m, twice life size, which reads better on screen) swim fixed paths checked against the rock, each at one depth: the first circles over
   the reef and, one lap in three, swings into a wide figure-eight; the second circles the lagoon's edge, a third the same circle the other way 3 m under
@@ -54,7 +54,6 @@ Nothing to install, and it works offline. It needs a browser with **WebGPU**. If
   different: 10% either way in length and in girth), a small pale eye with an upright slit, a golden band behind it,
   no black on its first dorsal, and a broad black margin all along the back edge of its tail
 - **Schools of fish** with mirror-like scales that flash as they roll and catch the light, and drifting particles
-- **A purple grotto** with glowing magenta ground cover, coral and barrel sponges
 - **Humpback whales** (sometimes a cow with her calf, more often a lone adult of 12-16 m; a rotund body with a pleated
   white throat, head tubercles, long knobbed flippers hinged just outside the body, broad serrated flukes) and **blue marlin** (no two
   the same size or build), passing in the blue far from the reef: swim out until the sea is 100 m deep (about 300 m
@@ -88,7 +87,7 @@ Nothing to install, and it works offline. It needs a browser with **WebGPU**. If
 | Performance stats (a second line: the GPU time of each part of the frame, the CPU time, the detail level) | `H` |
 | Detail level | **Low**, **Medium** or **High** in the menu (reloads the page) |
 
-The seabed, cliffs and arches are solid: you glide along the rock instead of swimming into it, and you still fit through every tunnel and arch. Kelp, plants, corals, sponges, loose rocks, the floating boulders, the ship and the whale tail you can swim through.
+The seabed, cliffs and arches are solid: you glide along the rock instead of swimming into it, and you still fit through every tunnel and arch. Plants, corals, sponges, loose rocks and the ship you can swim through.
 
 **On a touchscreen:** hold one finger down to swim forward and slide it to steer. Put a second finger down to go faster. The `≡` button in the corner opens the menu, and the lamp button next to it switches the torch on and off. Phones always show the scene in landscape and start on Low or Medium detail. (Touch support is experimental.)
 
@@ -144,7 +143,7 @@ sharks and the sardines are put away.
 1. **Optimization analysis**: measure where the frame time goes (per pass and per draw, with the timestamp queries
    where the GPU has them), then plan cuts to the compute, for example:
    - level of detail for the big meshes (the new humpback is 34k vertices; a few coarser versions picked by distance)
-     and for the rocks, corals and kelp;
+     and for the rocks, corals and plants;
    - skipping what is out of view: culling per draw and per instance against the view frustum on the CPU, before the
      draw calls, not only in the vertex shaders;
    - drawing less far away: fewer and simpler instances with distance, the far reef as impostors, the fog used to hide
@@ -175,9 +174,9 @@ If loading crashes the tab, or the graphics driver gives up, the page starts aga
 
 ## How it works
 
-- The seabed is sculpted on your graphics card every time the page opens, then decorated with about two million kelp leaves and plants, tens of thousands of rocks, and thousands of sponges, corals and fish.
+- The seabed is sculpted on your graphics card every time the page opens, then decorated with about two million blades of seagrass and plants, tens of thousands of rocks, and thousands of sponges, corals and fish.
 - Everything is drawn with **WebGPU** directly. No game engine or 3D library is used.
-- The ship, whale tail, mantas, fish and corals are built from simple mathematical shapes.
+- The ship, the animals and the corals are built from simple mathematical shapes.
 - The sound is synthesized live with the Web Audio API.
 - It's built to run smoothly: about 180 fps at 2560×1440 on an RTX 5070 Ti. On slower hardware it aims for 60 fps by lowering first the resolution and then how far away plants and rocks are drawn, in small steps. The scene is already running, blurred, behind the start menu, so most of that tuning is done before you dive in. A low-end phone (Samsung Galaxy A16) reaches about 20 fps at 670×372 on Low.
 
@@ -197,11 +196,11 @@ This writes a new `index.html` next to this README. `npm run build:readable` wri
 
 | File | What's inside |
 |---|---|
-| [`source/src/world.js`](source/src/world.js) | The world layout: rock walls, arches, tunnels, kelp forests, sponge gardens, fish schools, mantas, the ship and the whale tail, and the meshes of the whale, the marlin, the blacktip shark and the dragonfish. **A good place to start.** |
+| [`source/src/world.js`](source/src/world.js) | The world layout: rock walls, arches, tunnels, seagrass and plants, sponges, fish schools, mantas, the ship, and the meshes of the whale, the marlin, the blacktip shark and the dragonfish. **A good place to start.** |
 | [`source/src/humpback.js`](source/src/humpback.js) | The humpback whale: its mesh (`buildHumpback`) and its skin, bump and flipper flap shader code (`HBK_WGSL`). |
 | [`source/src/dragonfish.js`](source/src/dragonfish.js) | The dragonfish: its mesh (`buildDragonfish`: fangs, see-through fins, barbel and lure) and its skin and lights (`DRG_WGSL`). |
 | [`source/src/jelly.js`](source/src/jelly.js) | The crystal jelly (High detail only): its mesh (`buildCrystalJelly`) and its see-through shader (`JLY_WGSL`); where they are is worked out in `main.js` (`jellies()`). |
-| [`source/src/shaders.js`](source/src/shaders.js) | The look: water and fog colors, lighting, how the light dies out with depth, the torch, kelp, rocks, the whales and the marlin, the water surface and light rays (WGSL shader code). How the whales and the marlin come by (`BIGS`) is here too |
+| [`source/src/shaders.js`](source/src/shaders.js) | The look: water and fog colors, lighting, how the light dies out with depth, the torch, plants, rocks, the whales and the marlin, the water surface and light rays (WGSL shader code). How the whales and the marlin come by (`BIGS`) is here too |
 | [`source/src/main.js`](source/src/main.js) | The renderer, the camera, the controls, the six viewpoints and the camera path the world is laid out around |
 | [`source/src/audio.js`](source/src/audio.js) | The soundscape |
 | [`source/src/quality.js`](source/src/quality.js) | The detail levels: which one a device starts on, and what is remembered between visits |
@@ -211,7 +210,7 @@ This writes a new `index.html` next to this README. `npm run build:readable` wri
 
 Some easy first tweaks:
 
-- **Water color:** `WCOL` (blue-green water) and `PCOL` (purple grotto) near the top of the shared scene code in `shaders.js`
+- **Water color:** `WCOL` (the reef's blue-green water) and `PCOL` (the open ocean's blue) near the top of the shared scene code in `shaders.js`
 - **Sunlight color:** `SUNC` right next to them
 - **Brightness and light rays:** `EXPO` and `RAYS` in `main.js`
 - **Swimming speed:** search for `26 : 7` in `main.js` (fast speed : normal speed)
