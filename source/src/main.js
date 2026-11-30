@@ -1238,7 +1238,7 @@ function jellies() {
   const CELL = 30, X0 = floor(F[CX] / CELL), Z0 = floor(F[CZ] / CELL);
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
     const X = X0 + dx, Z = Z0 + dz, hc = jh3(X * 1.13 + 41, 7.31 * 1.13 + 41, Z * 1.13 + 41, JH);
-    if (hc[0] >= 0.45) continue;
+    if (hc[0] >= 0.225) continue; // (a group in about 1 cell in 4.5)
     const hk = jh3(X * 2.17 + 9, 3.7 * 2.17 + 9, Z * 2.17 + 9, JK);
     const gn = hk[0] < 0.6 ? 1 : hk[0] < 0.9 ? 2 + (hk[1] * 1.99 | 0) : 15 + (hk[1] * 5.99 | 0), big = gn > 3;
     const cx = (X + 0.5 + (hc[2] - 0.5) * 0.5) * CELL, cy = mix(-26, -6, hc[1]), cz = (Z + 0.5 + (hk[2] - 0.5) * 0.5) * CELL;

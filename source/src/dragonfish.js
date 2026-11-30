@@ -193,7 +193,7 @@ fn drgSkin(o: vec3f, on: vec3f, part: i32, sd: f32) -> DrgSkin {
     let dB = ss(.002, .001, length(vec2f((fract(a + .5) - .5) / 46., (yr + .8) * B.y)));
     let dots = (dA + dB * .9) * ph * side;
     r.alb = mix(r.alb, vec3f(.10, .12, .14), dots);
-    r.emi = vec3f(.45, .75, 1.) * dots * 5. * pul;
+    r.emi = vec3f(.45, .75, 1.) * dots * 9. * pul;
     // mouth line
     r.alb *= 1. - .8 * ss(.0015, .0005, abs(o.y - drgMouthY(o.x))) * ss(.41, .425, o.x);
     // eye: black pupil in a dark, mirror-like iris that throws back a green glint
@@ -208,7 +208,7 @@ fn drgSkin(o: vec3f, on: vec3f, part: i32, sd: f32) -> DrgSkin {
     let q = length(vec2f((o.x - .434) / 1.6, o.y + .0065));
     let red = ss(.0062, .0042, q) * se; let core = ss(.0028, .0014, q) * se;
     r.alb = mix(r.alb, vec3f(.3, .05, .08), red);
-    r.emi += (vec3f(1., .12, .2) * red + vec3f(1., .75, .8) * core) * 6. * pul;
+    r.emi += (vec3f(1., .12, .2) * red + vec3f(1., .75, .8) * core) * 10. * pul;
   } else if (part == 3) {
     // fins: an almost clear membrane stretched over pale rays
     var u = 0.; var nr = 9.; var h = 0.;
@@ -234,7 +234,7 @@ fn drgSkin(o: vec3f, on: vec3f, part: i32, sd: f32) -> DrgSkin {
     // the lure: pink-red light with a white core
     let c = length(vec2f((o.x - .325) / .6, o.y + .33));
     r.alb = vec3f(.45, .25, .27); r.gloss = .7;
-    r.emi = mix(vec3f(1., .16, .25), vec3f(1., .85, .9), ss(.012, .004, c)) * 4. * pul;
+    r.emi = mix(vec3f(1., .16, .25), vec3f(1., .85, .9), ss(.012, .004, c)) * 8. * pul;
   } else {
     // teeth: glassy, faintly ivory fangs
     r.alb = vec3f(.8, .78, .72); r.gloss = .9; r.sv = .35; r.met = vec3f(.05);

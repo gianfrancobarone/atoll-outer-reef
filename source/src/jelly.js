@@ -90,7 +90,7 @@ function buildCrystalJelly(M, low) {
     const L = 0.35 + 0.6 * pow(rnd(), 0.7), out = 0.015 + 0.03 * rnd();
     const pts = [];
     for (let i = 0; i <= TN; i++) { const u = i / TN, rr = 0.488 + out * sin(u * PI * 0.8) - 0.03 * u; pts.push([rr * c, -0.006 - L * u, rr * s]); }
-    tube(pts, u => 0.0055 * (1 - 0.6 * u) + 0.001, 0.5);
+    tube(pts, u => 0.0028 * (1 - 0.6 * u) + 0.0006, 0.5); // (hair-thin: about 1 mm at the root on a 20 cm jelly)
     // marginal bulb at the base of the tentacle
     tube([[0.49 * c, 0.002, 0.49 * s], [0.492 * c, -0.006, 0.492 * s], [0.49 * c, -0.016, 0.49 * s]], u => 0.009 * sin(PI * (0.15 + 0.7 * u)) + 0.002, 0);
   }
@@ -122,12 +122,19 @@ struct JO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
   if (part == 2) {                                                // tentacles: follow the margin, trail and sway
     let u = clamp(-p.y / .95, 0., 1.);
     let sh = mix(1. - .15 * k, 1. - .05 * k, u);
-    l = vec3f(p.x * sh, p.y + .08 * k * u, p.z * sh);
-    l += vec3f(sin(t * .8 + a * 3. + u * 4. + seed * 9.), .3 * sin(t * .6 + a * 5. + u * 3.), cos(t * .7 + a * 2. + u * 3.5 + seed * 5.)) * .07 * pow(u, 1.4);
+    // each jelly its own tentacle length (0.6-1.6x) and its own pattern of long and short ones (0.6-1.4x each,
+    // from its seed and the tentacle's place round the margin), each slowly stretching and drawing in (+-15%)
+    let ti = floor((a / TAU + .5) * 72.); let hj = jlyH3(vec3f(seed * 97., ti, 5.));
+    let st = mix(.6, 1.6, fract(seed * 41.3 + .13)) * mix(.6, 1.4, hj.x) * (1. + .15 * sin(t * (.07 + .05 * hj.y) + hj.z * 30.));
+    l = vec3f(p.x * sh, p.y * st + .08 * k * u, p.z * sh);
+    l += vec3f(sin(t * .8 + a * 3. + u * 4. + seed * 9.), .3 * sin(t * .6 + a * 5. + u * 3.), cos(t * .7 + a * 2. + u * 3.5 + seed * 5.)) * .07 * pow(u, 1.4) * st;
   } else {                                                        // bell, velum, bulbs, mouth: the margin squeezes in
     let sh = 1. - .15 * k * (1. - clamp(p.y / .26, 0., 1.));
     l = vec3f(p.x * sh, p.y * (1. + .1 * k), p.z * sh);
   }
+  // every jelly its own shape: bell width and height each up to 20% more or less than the model, apart
+  let wx = 1. + .2 * (2. * fract(seed * 13.7 + .31) - 1.); let hy = 1. + .2 * (2. * fract(seed * 29.3 + .57) - 1.);
+  l = vec3f(l.x * wx, l.y * hy, l.z * wx); ln = normalize(vec3f(ln.x / wx, ln.y / hy, ln.z / wx));
   let tx = .18 * sin(t * .21 + seed * 7.); let tz = .18 * cos(t * .17 + seed * 4.);
   l = jlyRot(l, tx, tz); ln = jlyRot(ln, tx, tz);
   let w = C + l * S;
@@ -191,6 +198,7 @@ struct JO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
   let T = exp(-SIG.g * d) * ss(.2, .6, d0);
   c = c * T + fogIn(ro, rd, d, z, g.sun.xyz) * (1. - T);
   a *= mix(.25, 1., T) * ss(30., 22., d0);                            // gone before the edge of the placement area
+  if (part == 2) { a *= mix(.35, 1., ss(8., 2., d0)); }               // (the thin tentacles fade to a haze with distance)
   // (like glass, it lets most of what is behind it through: it hides only 35% of what its own light covers, so in
   // front of bright sand it is a faint glassy shape, never a darker disc)
   return vec4f(min((c * a + emi * exp(-SIG.g * d) * ss(30., 22., d0)) * kk, vec3f(20.)), a * .35);

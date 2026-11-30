@@ -1030,24 +1030,28 @@ fn place(o: ptr<function, BO>, P: vec3f, T: vec3f, l: vec3f, ln: vec3f, p: vec3f
   o.kn = vec2f(20. + f32(part), sd); o.lt = shadow1(o.wp);
   return o;
 }
-// Dragonfish: one may hunt in each 60 m cell of the dark water round the camera (27 cells), if the cell's lot says so
-// and the cell lies below 150 m and clear of the floor; instance 27 is the one called up in developer mode. It swims
-// slowly on a wide loop, rippling like an eel.
+// Dragonfish: they hunt near the floor. One may live in each 40 m square of the seabed round the camera (5 x 5,
+// instances 0-24), if the square's lot says so (2 in 5) and the floor there lies deeper than 154 m; it swims 2-3 m
+// above the floor, following it all round its loop (never more than 4 m up). Instance 27 is the one called up in
+// developer mode (25 and 26 are unused). It swims slowly on a wide loop, rippling like an eel.
 @vertex fn vsDragon(@builtin(instance_index) ii: u32, @location(0) p: vec3f, @location(1) n: vec4f) -> BO {
   var o: BO;
-  let off = vec3f(f32(ii % 3u), f32((ii / 3u) % 3u), f32(ii / 9u)) - 1.;
-  var c = floor(g.cam.xyz / 60.) + off; var C = vec3f(0.);
   let called = ii == 27u; var R = 9.;
+  if (!called && ii > 24u) { o.cp = vec4f(0., 0., 2., 1.); return o; }
+  let off = vec2f(f32(ii % 5u), f32(ii / 5u)) - 2.;
+  let c2 = floor(g.cam.xz / 40.) + off; var c = vec3f(c2.x, 0., c2.y); var C = vec3f(0.);
   if (called) { if (g.dv1.w <= 0.) { o.cp = vec4f(0., 0., 2., 1.); return o; } c = vec3f(71., 73., 79.); C = g.dv1.xyz; R = 1.2; }
   let hc = ah33(c * 1.37 + 23.);
   if (!called) {
-    C = (c + .5 + (hc - .5) * .5) * 60.;
-    if (ah31(c * 2.3 + 17.) > .3 || C.y > -150. || C.y < sandH(C.xz) + 6.) { o.cp = vec4f(0., 0., 2., 1.); return o; }
+    let cx = (c2 + .5 + (hc.xz - .5) * .5) * 40.;
+    C = vec3f(cx.x, 0., cx.y);
+    if (ah31(c * 2.3 + 17.) > .4 || sandH(cx) > -154.) { o.cp = vec4f(0., 0., 2., 1.); return o; }
   }
   let t = g.cam.w; let sz = .45 + .25 * hc.y; let dir = select(-1., 1., hc.z > .5);
   // .12 m/s round its loop (the called one turns on the spot, nearly still)
   let ta = t * .12 / R * dir + hc.x * TAU;
-  let P = C + vec3f(R * cos(ta), sin(t * .1 + hc.y * 9.) * .6, R * sin(ta));
+  var P = C + vec3f(R * cos(ta), sin(t * .1 + hc.y * 9.) * .6, R * sin(ta));
+  if (!called) { P.y = sandH(P.xz) + 2.5 + sin(t * .1 + hc.y * 9.) * .6; } // (2-3 m above the floor beneath it)
   let T = normalize(vec3f(-sin(ta), .0, cos(ta))) * dir;
   var l = p; var ln = n.xyz;
   bend(&l, &ln, t * 2.2 + hc.z * 20., 3, 1.);
