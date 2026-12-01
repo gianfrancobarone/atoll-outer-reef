@@ -49,7 +49,7 @@ const tVol = tex(NX / 2, NY / 2, 'rg8unorm', TU.TEXTURE_BINDING | TU.COPY_DST, {
 const tMap = tex(512, 512, 'rgba8unorm', TU.TEXTURE_BINDING | TU.COPY_DST);
 
 // the uniforms (struct G in shaders.js): 60 floats of camera, sun and settings, 8 of torch, 12 per big swimmer
-const SCO = 68 + BIGS.length * 12, DVO = SCO + 8, MTO = DVO + 8, UBN = MTO + 24, UB = new Float32Array(UBN), UBS = new Float32Array(UBN); // SCO: the sardine school
+const SCO = 68 + BIGS.length * 12, DVO = SCO + 8, MTO = DVO + 8, WKO = MTO + 24, UBN = WKO + 100, UB = new Float32Array(UBN), UBS = new Float32Array(UBN); // SCO: the sardine school
 const ubo = device.createBuffer({ size: UBN * 4, usage: BU.UNIFORM | BU.COPY_DST }), uboS = device.createBuffer({ size: UBN * 4, usage: BU.UNIFORM | BU.COPY_DST });
 const WT = new Float32Array(4), uboW = device.createBuffer({ size: 16, usage: BU.UNIFORM | BU.COPY_DST });
 
@@ -771,6 +771,7 @@ function sendAway() {
   JCALL.length = 0; // (and the jellies you called)
   for (let i = 0; i < BIGS.length; i++) if (BIGS[i][11] < 0) { SW[i * SWN] = 0; SW[i * SWN + 7] = F[TIME] + rr(BIGS[i][9], BIGS[i][10]); }
   SC[0] = 0; SC[9] = F[TIME] + 30; DV[3] = DV[7] = 0;
+  SFC.on = 0; wkReset(); // (and the blacktip called to the surface)
 }
 // developer mode: a lanternfish shoal (centre 14 m ahead) or a dragonfish (4 m ahead), at your depth, wherever you
 // are; they stay there until sent away. DV: shoal x, y, z, on, dragonfish x, y, z, on
@@ -969,7 +970,7 @@ function render() {
   // under water the light is UWL of what it is above, changing over the 30 cm the eye takes to cross the surface
   let uw = (cy + 0.15) / 0.3; uw = uw < 0 ? 0 : uw > 1 ? 1 : uw;
   m[56] = EXPO * (0.6 + 0.4 * ek) * (1 + 0.9 * ed) * (UWL + (1 - UWL) * uw) * F[LITE]; m[57] = RAYS; m[58] = det;
-  torchAim(); swimmers(); blacktips(); jellies(); if (stu) studioUB();
+  torchAim(); swimmers(); blacktips(); jellies(); if (stu) studioUB(); wakeUB();
   Q.writeBuffer(ubo, 0, UB);
   WT[0] = F[TIME]; Q.writeBuffer(uboW, 0, WT);
 
@@ -1103,6 +1104,44 @@ function floorBelow(x, y, z) {
 // Paths are points every 0.5 m (x, z): M, the round it keeps to (closed), X, the eight's way out and back (from M's
 // first point to M's point iX).
 const BT = []; let nShark = 0;
+// a blacktip at the surface: its back 12 cm under, so its first dorsal (its tip .166 of its length above its middle,
+// the back .071) stands out of the water. Rising to it and sinking from it takes RMP m of swimming each way.
+const SURFY = (L) => -0.12 - 0.071 * L, RMP = 24;
+// how far up (0 at its depth, 1 at the surface) d m into a surfacing stretch W m long
+const surfW = (d, W) => d <= 0 || d >= W ? 0 : sstep(0, RMP, d) * sstep(0, RMP, W - d);
+// how much of the fin is out of the water (0-1), its middle at y
+const finOut = (y, L) => clamp((y + 0.166 * L) / (0.095 * L), 0, 1);
+// how much of the tail's upper lobe is out (0-1): its tip .13 of the length above the middle
+const tailOut = (y, L) => clamp((y + 0.13 * L) / (0.08 * L), 0, 1);
+// The wake (shaders.js, wake()): two trails, the first dorsal fin's and the tail's, each where it cut the surface
+// over the last 2.2 s, recorded every .2 s (x, z, when, how much of it was out), newest first; where it is now goes
+// in front of them each frame
+const WKN = 11, wkMk = () => ({ H: new Float32Array(WKN * 4), n: 0, t: -1e9, x: 0, z: 0, s: 0, on: false }), WK = [wkMk(), wkMk()];
+const wkReset = () => { WK[0].n = WK[1].n = 0; };
+function wakeRec(j, x, z, s) {
+  const w = WK[j], H = w.H, t = F[TIME];
+  if (w.n && hypot(x - H[0], z - H[1]) > 3) w.n = 0; // (it jumped: start a new trail)
+  if (t - w.t >= 0.2 || !w.n) { H.copyWithin(4, 0, (WKN - 1) * 4); H[0] = x; H[1] = z; H[2] = t; H[3] = s; w.n = min(w.n + 1, WKN); w.t = t; }
+  w.x = x; w.z = z; w.s = s; w.on = true;
+}
+// a shark's fin and tail as the shaders bend them (bwave, curve): where its centreline at mx along it (its model's
+// x, -.5 tail to .5 snout) is, from its middle x, z, heading tx, tz (pitched: their length is cos of the pitch), length
+// L, tail's phase ph and bend K; recorded into trail j with s out of the water
+function wakeAt(j, x, z, tx, tz, L, ph, K, mx, s) {
+  const d = (0.003 + 0.042 * Math.pow(sstep(0.05, -0.5, mx), 2.1)) * sin(ph + mx * 3.8) + 0.5 * K * mx * mx, h = hypot(tx, tz) || 1;
+  wakeRec(j, x + (tx * mx + tz / h * d) * L, z + (tz * mx - tx / h * d) * L, s);
+}
+const sharkWake = (x, y, z, tx, tz, L, ph, K) => { wakeAt(0, x, z, tx, tz, L, ph, K, 0.09, finOut(y, L)); wakeAt(1, x, z, tx, tz, L, ph, K, -0.45, tailOut(y, L)); };
+function wakeUB() {
+  for (let j = 0; j < 2; j++) {
+    const w = WK[j], o = WKO + 4 + j * 48; let n = 0, any = w.s > 0;
+    if (w.on) {
+      UB[o] = w.x; UB[o + 1] = w.z; UB[o + 2] = F[TIME]; UB[o + 3] = w.s; n = 1;
+      for (let k = 0; k < w.n; k++) { for (let c = 0; c < 4; c++) UB[o + 4 + k * 4 + c] = w.H[k * 4 + c]; if (w.H[k * 4 + 3] > 0) any = true; n++; }
+    }
+    UB[WKO + j] = any && hypot(w.x - F[CX], w.z - F[CZ]) < 150 ? n : 0; w.on = false;
+  }
+}
 {
   const sdc = (x, y, z, tx, tz, th) => { const sx = -tz * 1.3, sz = tx * 1.3;
     return sdAt(x, y, z) < th && sdAt(x, y + 1, z) < th && sdAt(x, y - 1.2, z) < th && sdAt(x + sx, y, z + sz) < th && sdAt(x - sx, y, z - sz) < th; };
@@ -1161,7 +1200,7 @@ const BT = []; let nShark = 0;
       let fmax = -1e9; for (let j = 0; j < n; j += 4) { floorBelow(P[j * 2], -1.5, P[j * 2 + 1]); fmax = max(fmax, F[FLR]); }
       const y = shallow ? -3 : min(fmax + 3, -6);
       if (!shallow && fmax + 3 > -5) continue;
-      if (ok(P, n, y, 0, -0.95)) { add(P, null, 0, y, dir); BT[BT.length - 1].k = k; return true; }
+      if (ok(P, n, y, 0, -0.95)) { add(P, null, 0, y, dir); BT[BT.length - 1].k = k; BT[BT.length - 1].shallow = shallow; return true; }
     }
     return false;
   };
@@ -1172,8 +1211,33 @@ const BT = []; let nShark = 0;
     if (!done) done = reefPath(false) || reefPath(true);
     if (done) nShark++;
   }
+  // the 3rd (round the lagoon 3 m down): on one stretch of each lap, a third of it and where the water is clear right
+  // up to the surface, it rises until its fin cuts the surface, cruises so, its back just under, and sinks back again.
+  // sw: where the stretch starts (metres along its round), how long it is (with its ramps), the depth it cruises at
+  const b = BT[2];
+  if (b && b.shallow) {
+    const n = b.nM, M = b.M, yS = SURFY(b.L), clr = new Uint8Array(n);
+    for (let j = 0; j < n; j++) {
+      const x = M[j * 2], z = M[j * 2 + 1], jn = (j + 1) % n, tl = hypot(M[jn * 2] - x, M[jn * 2 + 1] - z) || 1, tx = (M[jn * 2] - x) / tl, tz = (M[jn * 2 + 1] - z) / tl;
+      clr[j] = sdc(x, yS, z, tx, tz, -0.95) && sdc(x, -1.8, z, tx, tz, -0.95) ? 1 : 0;
+    }
+    // the longest clear run round the loop
+    let best = 0, bs = 0;
+    for (let j0 = 0; j0 < n; j0++) if (clr[j0] && !clr[(j0 + n - 1) % n]) { let m = 0; while (m < n && clr[(j0 + m) % n]) m++; if (m > best) { best = m; bs = j0; } }
+    if (!best && clr[0]) best = n;
+    const room = best * 0.5 - 4, W = min(n * 0.5 / 3 + RMP, room);
+    if (W >= 2 * RMP + 20) b.sw = [bs * 0.5 + 2 + (room - W) / 2, W, yS];
+  }
 }
-const SHB = new Float32Array(max(nShark, 1) * 8); let nBT = 0; // (nBT: how many are in view this frame)
+const SHB = new Float32Array((nShark + 1) * 8); let nBT = 0; // (nBT: how many are in view this frame; one more for SFC)
+// developer mode, F: a blacktip called up to circle you at the surface (20 m round, its centre 24 m ahead, so it passes
+// 4 m in front of you), wherever you are. F again: the same, rising and sinking as the 3rd does round the lagoon;
+// again: gone (C sends it away too). on: 0 off, 1 at the surface all the way round, 2 rising and diving
+const SFC = { on: 0, x: 0, z: 0, a: 0, L: 3.8, ph: 0 };
+function callSurf() {
+  SFC.on = (SFC.on + 1) % 3; SFC.a = 0; wkReset();
+  if (SFC.on === 1) { const h = hypot(F[FX], F[FZ]) || 1; SFC.x = F[CX] + F[FX] / h * 24; SFC.z = F[CZ] + F[FZ] / h * 24; SFC.a = 20 * Math.atan2(F[CZ] - SFC.z, F[CX] - SFC.x); }
+}
 // where blacktip b is s points along (on X if onX, running on into M past X's end, and back into M before its start)
 function btAt(b, onX, s) {
   let P = b.M, n = b.nM;
@@ -1185,8 +1249,18 @@ function btAt(b, onX, s) {
 // as for the big fish
 function blacktips() {
   nBT = 0;
-  if (!nShark || stu) return;
+  if (stu) return;
   const dt = min(F[DT], 0.1);
+  if (SFC.on) {
+    // (the called one: round its circle at its own pace, as the studio's surface swim)
+    const R = 20, lap = TAU * R, W = lap / 3 + RMP, L = SFC.L, yS = SURFY(L), dy = yS + 3, sp = 0.7;
+    SFC.a = ((SFC.a + sp * dt) % lap + lap) % lap; SFC.ph = (SFC.ph + sp * dt / (L * 0.7) * TAU) % (TAU * 64);
+    const top = SFC.on === 1, a = SFC.a / R, w = top ? 1 : surfW(SFC.a, W), pit = top ? 0 : Math.atan(dy * (surfW(SFC.a + 0.5, W) - surfW(SFC.a - 0.5, W))), cq = cos(pit);
+    const x = SFC.x + R * cos(a), y = -3 + dy * w, z = SFC.z + R * sin(a), tx = -sin(a), tz = cos(a);
+    sharkWake(x, y, z, tx * cq, tz * cq, L, SFC.ph, -L / R);
+    const o = nBT++ * 8;
+    SHB[o] = x; SHB[o + 1] = y; SHB[o + 2] = z; SHB[o + 3] = L + 200; SHB[o + 4] = atan2(tz, tx); SHB[o + 5] = pit; SHB[o + 6] = SFC.ph; SHB[o + 7] = -L / R;
+  }
   for (let i = 0; i < nShark; i++) {
     // (its pace: its own, and a slow change of 5% either way over half a minute or so)
     const b = BT[i], sp = b.sp * (1 + 0.05 * sin(F[TIME] * 0.2 + b.vw)), ds = sp * dt / 0.5;
@@ -1205,9 +1279,17 @@ function blacktips() {
     b.K += (clamp(k, -0.5, 0.5) - b.K) * e;
     b.tx += (tx - b.tx) * e; b.tz += (tz - b.tz) * e;
     b.ph = (b.ph + sp * dt / (b.L * 0.7) * TAU) % (TAU * 64);
-    if (!inView(x, b.y, z, b.L * 0.75, 200)) continue;
+    // (on its surfacing stretch: up and down, pitched along the slope, and its fin's wake recorded)
+    let y = b.y, pit = 0;
+    if (b.sw) {
+      const lap = b.nM * 0.5, d = ((b.s * 0.5 - b.sw[0]) % lap + lap) % lap, W = b.sw[1], dy = b.sw[2] - b.y;
+      y += dy * surfW(d, W); pit = Math.atan(dy * (surfW(d + 0.5, W) - surfW(d - 0.5, W)));
+      if (!SFC.on) sharkWake(x, y, z, b.tx * cos(pit), b.tz * cos(pit), b.L, b.ph, b.K * b.L); // (the wake is drawn for one at a time: the called one first)
+      b.yNow = y;
+    }
+    if (!inView(x, y, z, b.L * 0.75, 200)) continue;
     const o = nBT++ * 8;
-    SHB[o] = x; SHB[o + 1] = b.y; SHB[o + 2] = z; SHB[o + 3] = b.L + 100 * i; SHB[o + 4] = atan2(b.tz, b.tx); SHB[o + 5] = 0; SHB[o + 6] = b.ph; SHB[o + 7] = b.K * b.L; // (o+3: the length, and which it is)
+    SHB[o] = x; SHB[o + 1] = y; SHB[o + 2] = z; SHB[o + 3] = b.L + 100 * i; SHB[o + 4] = atan2(b.tz, b.tx); SHB[o + 5] = pit; SHB[o + 6] = b.ph; SHB[o + 7] = b.K * b.L; // (o+3: the length, and which it is)
   }
   if (nBT) Q.writeBuffer(ibShark, 0, SHB, 0, nBT * 8);
 }
@@ -1307,9 +1389,15 @@ const STU = [ // name, kind, length, beats per body length swum, speed
   ['grey reef shark', 4, 5.5, 0.7, 1.4]];
 const STM = [WHALE, MARLIN, SHARK, DRAGON, SHARK];
 let stu = false, stK = 2, stYaw = 2.3, stPit = -0.12, stD = 4, stX = 0, stY = 0, stZ = 0, stSwim = true, stPh = 0, stDrag = false, stOff = 0;
-const studioPick = (k) => { stK = k; const L = STU[k][2]; stD = L * 1.5 + 0.8; F[DEVT] = 1; };
+// U: the surface swim (the blacktip only): round a 20 m circle at its own pace, on a stretch of each lap rising till
+// its fin cuts the surface, cruising so with its wake behind it, and sinking back to 3 m, as the 3rd blacktip does
+// round the lagoon. The camera turns round the shark as it goes. (stA: metres round the circle; stS*: where it is,
+// stT*: its heading, pitched)
+let stSurf = false, stTop = false, stA = 0, stSX = 0, stSY = 0, stSZ = 0, stTx = 1, stTy = 0, stTz = 0;
+const STR = 20;
+const studioPick = (k) => { if (k !== 2) stSurf = stTop = false; stK = k; const L = STU[k][2]; stD = L * 1.5 + 0.8; F[DEVT] = 1; };
 function studioOn(on) {
-  stu = on;
+  stu = on; stSurf = stTop = false; wkReset();
   if (on) {
     stX = 700; stY = -12; stZ = 0; stOff = 0;
     studioPick(stK);
@@ -1323,12 +1411,22 @@ function studioOn(on) {
 function studio(dt) {
   const s = STU[stK], L = s[2];
   stYaw += (kr - kl) * dt * 1.2; stPit += (kf - kb) * dt * 0.8; stPit = stPit < -1.45 ? -1.45 : stPit > 1.45 ? 1.45 : stPit;
-  stY += (ku - kd) * dt * (ks ? 12 : 3);
-  floorBelow(stX, stY, stZ); const lo = F[FLR] + L * 0.35 + 0.4, hi = -1 - L * 0.25; stY = stY < lo ? lo : stY > hi ? hi : stY;
+  stY += (ku - kd) * dt * (ks ? 12 : stY > -3 ? 0.5 : 3); // (slowly near the surface, for the waterline)
+  floorBelow(stX, stY, stZ); const lo = F[FLR] + L * 0.35 + 0.4, hi = L * 0.2; stY = stY < lo ? lo : stY > hi ? hi : stY; // (E takes it up through the surface and out of the water, to look at the waterline)
   if (stSwim) stPh = (stPh + s[4] * dt / (L * s[3]) * TAU) % (TAU * 64);
   const lim = max(8, L * 3); stOff += (kw - kbk) * dt * s[4] * (ks ? 3 : 1); stOff = stOff < -lim ? -lim : stOff > lim ? lim : stOff;
+  let tx = stX, ty = stY, tz = stZ;
+  if (stSurf) {
+    const lap = TAU * STR, W = lap / 3 + RMP, yS = SURFY(L), dy = yS + 3;
+    if (stSwim) stA = (stA + s[4] * dt) % lap;
+    const a = stA / STR, w = stTop ? 1 : surfW(stA, W), pit = stTop ? 0 : Math.atan(dy * (surfW(stA + 0.5, W) - surfW(stA - 0.5, W))), cq = cos(pit);
+    stSX = stX + STR * cos(a); stSY = -3 + dy * w; stSZ = stZ + STR * sin(a);
+    stTx = -sin(a) * cq; stTy = sin(pit); stTz = cos(a) * cq;
+    sharkWake(stSX, stSY, stSZ, stTx, stTz, L, stPh, -L / STR);
+    tx = stSX; ty = stSY; tz = stSZ;
+  } else if (stK === 2 || stK === 4) sharkWake(stX + stOff, stY, stZ, 1, 0, L, stPh, 0); // (a shark brought up to the surface leaves a wake as W / S swim it)
   const cp = cos(stPit);
-  lookAt(stX + cos(stYaw) * cp * stD, stY + sin(stPit) * stD, stZ + sin(stYaw) * cp * stD, stX, stY, stZ);
+  lookAt(tx + cos(stYaw) * cp * stD, ty + sin(stPit) * stD, tz + sin(stYaw) * cp * stD, tx, ty, tz);
   F[VX] = F[VY] = F[VZ] = 0;
 }
 // the creature in the first swimmer's place (head along +x), every other swimmer put away
@@ -1336,6 +1434,7 @@ function studioUB() {
   for (let i = 0; i < BIGS.length; i++) UB[68 + i * 12 + 3] = 0;
   const s = STU[stK];
   UB[68] = stX + stOff; UB[69] = stY; UB[70] = stZ; UB[71] = s[2]; UB[72] = 1; UB[73] = 0; UB[74] = 0; UB[75] = 0;
+  if (stSurf) { UB[68] = stSX; UB[69] = stSY; UB[70] = stSZ; UB[72] = stTx; UB[73] = stTy; UB[74] = stTz; UB[75] = -s[2] / STR; } // (the circle's bend)
   UB[76] = s[1]; UB[77] = stPh; UB[78] = 0.37; UB[79] = s[1] === 4 ? 1.2 : 1;
 }
 canvas.addEventListener('mousedown', (e) => { if (stu && e.button === 0) stDrag = true; });
@@ -1348,11 +1447,12 @@ let dev = false;
 const devPanel = () => {
   if (stu) {
     const s = STU[stK]; floorBelow(stX, stY, stZ);
-    dv.textContent = `STUDIO  ·  ${s[0]}, ${s[2]} m long  ·  ${(-stY).toFixed(1)} m down, the bottom ${(stY - F[FLR]).toFixed(1)} m below it  ·  ${stSwim ? 'swimming in place' : 'still'}\n`
+    const sf = stSurf ? `surface swim${stTop ? ', all the way round at the surface' : ''}: ${(-stSY).toFixed(2)} m down, fin ${(finOut(stSY, s[2]) * 100).toFixed(0)}% out, ${(stA % (TAU * STR)).toFixed(0)} of ${(TAU * STR).toFixed(0)} m round` : '';
+    dv.textContent = `STUDIO  ·  ${s[0]}, ${s[2]} m long  ·  ${stSurf ? sf : `${stY > 0 ? `${stY.toFixed(2)} m above the surface` : `${(-stY).toFixed(2)} m down`}, the bottom ${(stY - F[FLR]).toFixed(1)} m below it${stK === 2 || stK === 4 ? `, fin ${(finOut(stY, s[2]) * 100).toFixed(0)}% out` : ''}`}  ·  ${stSwim ? 'swimming' : 'still'}\n`
       + `light x${F[LITE].toFixed(2)}  ·  camera ${stD.toFixed(1)} m away\n\n`
       + `drag  turn round it     wheel  closer / farther     arrows  turn round it too\n`
-      + `Q / E  deeper / shallower (Shift: faster)     W / S  swim it forward / back (Shift: faster)     R  back to the middle\n`
-      + `Space  ${stSwim ? 'hold it still' : 'let it swim'}\n`
+      + `Q / E  deeper / shallower, up through the surface (Shift: faster)     W / S  swim it forward / back (Shift: faster)     R  back to the middle\n`
+      + `Space  ${stSwim ? 'hold it still' : 'let it swim'}     U  ${!stSurf ? 'surface swim (blacktip): round a circle with its fin out all the way' : stTop ? 'surface swim rising and diving, as in the lagoon' : 'back to swimming in place'}\n`
       + `1  humpback     2  marlin     3  blacktip     4  dragonfish     5  grey reef shark\n`
       + `+ / -  light     0  light back to normal     T  torch     I  leave the studio     Ctrl+D  hide this`;
     return;
@@ -1363,7 +1463,7 @@ const devPanel = () => {
     + `floor here   ${fl.toFixed(1)} m (${rock ? 'the reef' : 'sand'}), ${(fl - dp).toFixed(1)} m below you\n`
     + `from centre  ${hypot(F[CX], F[CZ]).toFixed(0)} m  ·  ${deepHere ? 'deep water: whales and marlin pass here' : 'too shallow for whales and marlin (they need 100 m)'}\n`
     + `light        x${F[LITE].toFixed(2)} (under water x${(UWL * F[LITE]).toFixed(2)} of the light above)\n`
-    + `on the reef  ${NMANTA} manta${NMANTA > 1 ? 's' : ''}, ${nShark} blacktip${nShark > 1 ? 's' : ''}${nShark < NSHARK ? ` (of ${NSHARK}: no room found for more)` : ''}\n`
+    + `on the reef  ${NMANTA} manta${NMANTA > 1 ? 's' : ''}, ${nShark} blacktip${nShark > 1 ? 's' : ''}${nShark < NSHARK ? ` (of ${NSHARK}: no room found for more)` : ''}${BT[2] && BT[2].sw ? `, the 3rd surfacing round the lagoon (fin ${(finOut(BT[2].yNow ?? BT[2].y, BT[2].L) * 100).toFixed(0)}% out)` : ''}\n`
     + `called deep  ${DV[3] ? `lanternfish ${hypot(DV[0] - F[CX], DV[1] - F[CY], DV[2] - F[CZ]).toFixed(0)} m away, ${(-DV[1]).toFixed(0)} m down` : 'no lanternfish'}  ·  ${DV[7] ? `dragonfish ${hypot(DV[4] - F[CX], DV[5] - F[CY], DV[6] - F[CZ]).toFixed(0)} m away, ${(-DV[5]).toFixed(0)} m down` : 'no dragonfish'}\n`
     + `sardines     ${SC[0] ? `${hypot(schoolX() - F[CX], schoolZ() - F[CZ]).toFixed(0)} m away, ${(-SC[5]).toFixed(0)} m down, ${SC[8] ? 'a marlin hunting round them' : 'no marlin'}` : 'none'}\n\n`;
   const names = ['humpback', 'her calf', 'marlin', 'grey reef'], nearReef = hypot(F[CX], F[CZ]) < 330;
@@ -1378,7 +1478,7 @@ const devPanel = () => {
     const dx = UB[o] - F[CX], dy = UB[o + 1] - F[CY], dz = UB[o + 2] - F[CZ], past = st !== 3 && F[TIME] - SW[L * SWN + 1] > 2 * SW[L * SWN + 9] / BIGS[L][3];
     s += `${sqrt(dx * dx + dy * dy + dz * dz).toFixed(0).padStart(4)} m away, ${(-UB[o + 1]).toFixed(1)} m down, ${UB[o + 3].toFixed(1)} m long, floor ${(-sandH(UB[o], UB[o + 2])).toFixed(0)} m  ·  ${st === 3 ? 'hunting round the sardines' : st === 2 ? 'called up' : 'its own pass'}${past ? ', diving away' : ''}\n`;
   }
-  dv.textContent = s + `\nZ  call the whales     X  call the marlin     G  call the grey reef shark     V  call the sardines     L  lanternfish     A  dragonfish     J  jellies (one, a few, a swarm)\nC  send them all away     + / -  light     0  light back to normal     T  torch     1-6  viewpoints     I  studio`;
+  dv.textContent = s + `\nZ  call the whales     X  call the marlin     G  call the grey reef shark     V  call the sardines     L  lanternfish     A  dragonfish     J  jellies (one, a few, a swarm)\nF  ${['a blacktip circling you at the surface, fin out', 'the blacktip rising and diving instead', 'the surface blacktip away'][SFC.on]}     C  send them all away     + / -  light     0  light back to normal     T  torch     1-6  viewpoints     I  studio`;
 };
 const devT = () => { dev = !dev; dv.style.display = dev ? 'block' : 'none'; F[DEVT] = 1; };
 
@@ -1456,6 +1556,9 @@ const key = (e, v) => {
       else if (stu && e.code >= 'Digit1' && e.code <= 'Digit5') studioPick(e.code.charCodeAt(5) - 49);
       else if (stu && e.code === 'Space') { stSwim = !stSwim; e.preventDefault(); }
       else if (stu && e.code === 'KeyR') stOff = 0;
+      else if (stu && e.code === 'KeyU') { // (U: fin out all the way round, then rising and diving, then off)
+        if (!stSurf) { studioPick(2); stSurf = stTop = true; } else if (stTop) stTop = false; else stSurf = false;
+        stA = 0; wkReset(); F[DEVT] = 1; }
       else if (e.code >= 'Digit1' && e.code <= 'Digit6') lookAt(...POSES[e.code.charCodeAt(5) - 49]);
       // developer mode only (+ and - by the character, wherever the keyboard puts them)
       else if (!dev) break;
@@ -1468,6 +1571,7 @@ const key = (e, v) => {
       else if (e.code === 'KeyV') newSchool(true);
       else if (e.code === 'KeyL') callDeep(false);
       else if (e.code === 'KeyA') callDeep(true);
+      else if (e.code === 'KeyF') callSurf();
       else if (e.code === 'KeyJ') callJellies();
       else if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') F[LITE] = min(F[LITE] * 1.25, 20);
       else if (e.key === '-' || e.code === 'NumpadSubtract') F[LITE] = max(F[LITE] / 1.25, 0.05);

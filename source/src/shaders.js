@@ -249,7 +249,7 @@ const S_G = /*wgsl*/`
 // sc0: the sardine school's centre and radius (0: none), sc1: its seed; dv0, dv1: a lanternfish shoal and a dragonfish
 // called up in developer mode (w > 0: there); mt: where the hunting marlin is and was 0.6, 1.2 ... 3 s ago (w: how
 // hard the sardines still shy from that spot)
-struct G { vp: mat4x4f, sm: mat4x4f, cam: vec4f, right: vec4f, up: vec4f, fwd: vec4f, sun: vec4f, res: vec4f, mis: vec4f, tp: vec4f, td: vec4f, bg: array<vec4f, ${BIGS.length * 3}>, sc0: vec4f, sc1: vec4f, dv0: vec4f, dv1: vec4f, mt: array<vec4f, 6> };
+struct G { vp: mat4x4f, sm: mat4x4f, cam: vec4f, right: vec4f, up: vec4f, fwd: vec4f, sun: vec4f, res: vec4f, mis: vec4f, tp: vec4f, td: vec4f, bg: array<vec4f, ${BIGS.length * 3}>, sc0: vec4f, sc1: vec4f, dv0: vec4f, dv1: vec4f, mt: array<vec4f, 6>, wk: array<vec4f, 25> };
 const SIG = vec3f(.058, .0235, .0195);
 const KD = vec3f(.056, .0245, .0170);
 const WCOL = vec3f(.16, .58, .90);
@@ -1363,7 +1363,23 @@ fn eyeBump(n: vec3f, wpx: vec3f, wpy: vec3f, ehx: f32, ehy: f32, esc: f32) -> ve
   c = c * (1. - .55 * sv) + sk * (sv + met) + emi;
   // the marlin's fins thin enough to let the water through: their outer parts, between the rays, partly see-through
   // (fa, as alpha to coverage: pipeline pBig)
-  return vec4f(fin(fog(c, i.wp, z)).rgb, fa);
+  var cf = fog(c, i.wp, z);
+  // out of the water (a blacktip's fin cutting the surface): lit by the open sky instead, wet and glossy, with a thin
+  // collar of foam where it leaves the water. (From under the water the surface, drawn after it, covers this part;
+  // from above, it covers the part under the water, which shows through it.)
+  if (i.wp.y > -.08) {
+    let wl = .012 * sin(i.wp.x * 9. + g.cam.w * 2.7) * sin(i.wp.z * 8. - g.cam.w * 2.1);
+    let air = ss(wl - .006, wl + .006, i.wp.y);
+    let skyA = mix(vec3f(.28, .38, .44), vec3f(.55, .75, 1.05), n.y * .5 + .5);
+    var cair = alb * (SUNC * sat(ndl) * .9 + skyA * .75);
+    cair += SUNC * pow(sat(dot(n, H)), 90.) * 1.2 + skyA * pow(1. - sat(dot(n, V)), 4.) * .45; // (wet: a sharp glint)
+    // (the water running off it: a wet band just over the waterline, darker and glossier)
+    cair *= 1. - .25 * ss(.12, .0, i.wp.y - wl);
+    let fo = ss(.045, .0, abs(i.wp.y - wl - .012)) * (.65 + .35 * sin(i.wp.x * 37. + i.wp.z * 29. + g.cam.w * 11.));
+    cair = mix(cair, vec3f(1.25, 1.3, 1.35) * (.55 + .45 * sat(ndl + .5)), fo * .85);
+    cf = mix(cf, cair, air);
+  }
+  return vec4f(fin(cf).rgb, fa);
 }
 
 // ---- sardines: one great school in open water at a time (main.js runs it; g.sc0 centre and radius, g.sc1.x seed).
@@ -1518,6 +1534,49 @@ fn sky(rd: vec3f) -> vec3f {
   c = mix(c, mix(mix(vec3f(.52, .60, .76), vec3f(1.6, 1.57, 1.52), lit), hz, .3), b2.x * .95);
   return c;
 }
+// The wake of a blacktip cutting the surface (main.js, wakeRec): two trails, its first dorsal fin's and its tail's.
+// g.wk[0].x, .y: how many points each has; the fin's from g.wk[1], the tail's from g.wk[13]: where it is now, then
+// where it was every .2 s before (x, z, when, how much of it was out of the water). Each found from the nearest point
+// of its path: how long ago it passed there (a) and how far off it p lies (d). Two arms of foam spread from it at
+// about 20 degrees either side (at .7 m/s: .25 m a second), a churned scar down the middle, a splash round it, all
+// gone in about 2 s, and small ripples running out from the arms. sc: its size (the tail's trail is smaller).
+// Returns (foam, the ripples' slope x, z).
+fn trail(p: vec2f, b: i32, n: i32, sc: f32) -> vec3f {
+  if (n < 2 || distance(p, g.wk[b].xy) > 5.) { return vec3f(0.); }
+  let t = g.cam.w;
+  var bd = 1e9; var bh = 0.; var bk = b; var bq = vec2f(0.);
+  for (var k = b; k < b + n - 1; k++) {
+    let A = g.wk[k].xy; let e = g.wk[k + 1].xy - A;
+    let h = clamp(dot(p - A, e) / max(dot(e, e), 1e-6), 0., 1.);
+    let q = A + e * h; let d = distance(p, q);
+    if (d < bd) { bd = d; bh = h; bk = k; bq = q; }
+  }
+  let a = t - mix(g.wk[bk].z, g.wk[bk + 1].z, bh);
+  let s = mix(g.wk[bk].w, g.wk[bk + 1].w, bh);
+  // (past the oldest point the arms would curl round it and close the V into a loop: there they stop instead, open,
+  // and they have faded out by the time the trail runs out anyway)
+  var cap = 1.;
+  let last = b + n - 2;
+  if (bk == last && bh > .999) {
+    let e = g.wk[last + 1].xy - g.wk[last].xy; let el = length(e);
+    if (el > 1e-4) { cap = ss(.12, 0., dot(p - g.wk[last + 1].xy, e / el)); }
+  }
+  let w = (.1 + .25 * a) * sc; let x = bd - w; let fade = exp(-a * 1.5) * ss(2.2, 1.2, a) * cap;
+  let arm = ss((.07 + .05 * a) * sc, 0., abs(x)) * fade;
+  let scar = ss(w * .75, 0., bd) * exp(-a * 2.75) * .55 * cap;
+  let nz = textureSampleLevel(tD, sR, p * .8 + t * .02, 0.).a;
+  var foam = max(arm, scar) * s * (.45 + nz);
+  // the splash where it cuts the water: a ring of white round it, churning
+  let df = distance(p, g.wk[b].xy);
+  foam += ss(.34 * sc, .1 * sc, df) * ss(.0, .06 * sc, df) * g.wk[b].w * (.75 + .25 * sin(t * 13. + df * 40. / sc));
+  let dir = (p - bq) / max(bd, 1e-4);
+  let rip = cos(x * 30. / sc - a * 7.) * ss(.6 * sc, 0., abs(x)) * fade * s;
+  return vec3f(sat(foam), dir * rip * .35);
+}
+fn wake(p: vec2f) -> vec3f {
+  let f = trail(p, 1, i32(g.wk[0].x), 1.); let tl = trail(p, 13, i32(g.wk[0].y), .5);
+  return vec3f(max(f.x, tl.x), f.yz + tl.yz);
+}
 // the sea seen from above: sky mirrored at grazing angles, the water's own colour below you (turquoise over the reef)
 // The surface seen from above: the sky it reflects (and the sun's glint) in rgb, and in a how much of what is under it
 // shows through (blended over it: rgb + under * a). Looking down, most of it; towards the horizon, a mirror.
@@ -1541,8 +1600,14 @@ fn seaTop(wp: vec3f, V: vec3f, d: f32, s: vec2f) -> vec4f {
   let v = i.wp - g.cam.xyz; let d = length(v); let V = v / d;
   let fl = ss(260., 60., d);
   let s0 = textureSample(tW, sR, i.wp.xz / 13.).ba + textureSample(tW, sR, i.wp.zx / 4.7 + .2).ba * .7 + textureSample(tW, sR, i.wp.xz / 37. + .6).ba * .8;
-  if (g.cam.y > 0.) { let st = seaTop(i.wp, V, d, s0 * ss(500., 20., d)); return vec4f(fin(st.rgb).rgb, st.a); }
-  let s = s0 * fl;
+  let wk = wake(i.wp.xz);
+  if (g.cam.y > 0.) {
+    let st = seaTop(i.wp, V, d, s0 * ss(500., 20., d) + wk.yz);
+    // (the foam: white in the sun, hiding what is under it)
+    let fc = vec3f(1.2, 1.25, 1.3) * (.6 + .4 * g.sun.y);
+    return vec4f(fin(mix(st.rgb, fc, wk.x * .9)).rgb, st.a * (1. - wk.x * .9));
+  }
+  let s = s0 * fl + wk.yz;
   let n = normalize(vec3f(-s.x * .8, -1., -s.y * .8));
   let ci = sat(dot(V, -n));
   let k = 1. - 1.769 * (1. - ci * ci);
@@ -1560,7 +1625,9 @@ fn seaTop(wp: vec3f, V: vec3f, d: f32, s: vec2f) -> vec4f {
   // and darker with the waves (not a picture of the floor: only its colour)
   let wv = sat(.6 + 1.4 * (s.x * .6 - s.y * .8));
   let refl = mix(fogIn(i.wp, R, 300., z, g.sun.xyz) * 1.15, vec3f(.6, .7, .76) * (.45 + .75 * wv), .65);
-  let c = mix(refl, sky, win);
+  var c = mix(refl, sky, win);
+  // (the wake's foam from below: the light coming through the bubbles, bright and white)
+  c = mix(c, vec3f(1.5, 1.65, 1.75), wk.x * .7);
   return vec4f(fin(fog(c, i.wp, z)).rgb, 0.); // (from below: nothing shows through)
 }
 // behind everything: where no terrain is drawn (it stops at ~240 m) the water looks as it does at that distance
