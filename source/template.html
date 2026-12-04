@@ -43,7 +43,7 @@ h1 {
 p { margin: 0; }
 #a { display: grid; width: 27em; max-width: 100%; }
 #a > * { grid-area: 1/1; transition: opacity .8s, visibility .8s; }
-#s, #w, #q, #st, #k, #h { font-size: .8em; letter-spacing: .12em; text-transform: uppercase; }
+#s, #w, #q, #st, #sn, #k, #h { font-size: .8em; letter-spacing: .12em; text-transform: uppercase; }
 #w { margin-top: 1.2em; color: #7ff3ff; text-wrap: balance; }
 
 /* loading bar */
@@ -83,15 +83,15 @@ button:active, a:active { transform: translateY(.1em); filter: brightness(.9); }
 svg { width: 1.5em; height: 1.5em; fill: currentColor; }
 
 /* dark plates under the dive button: detail level, list of controls, touch hint */
-#q, #st, #k, #h { padding: 1em 1.6em; border-radius: .7em; background: #03131cb3; }
+#q, #st, #sn, #k, #h { padding: 1em 1.6em; border-radius: .7em; background: #03131cb3; }
 
 /* detail level: three buttons in a row, the current one lit */
 #st[hidden] { display: none; }
-#q, #st { display: flex; align-items: center; gap: .4em; padding: .4em; }
-#q span, #st span { flex: 1; color: #7ff3ff; }
-#q button, #st button { flex: 1.2; padding: .7em 0; background: none; box-shadow: none; color: #e8fbff; }
-#q button:hover, #st button:hover { background: #7ff3ff33; }
-#q .on, #st .on { background: linear-gradient(#9ff6ff, #19c3d6); box-shadow: inset 0 -.2em #0003; color: #03222d; pointer-events: none; }
+#q, #st, #sn { display: flex; align-items: center; gap: .4em; padding: .4em; }
+#q span, #st span, #sn span { flex: 1; color: #7ff3ff; }
+#q button, #st button, #sn button { flex: 1.2; padding: .7em 0; background: none; box-shadow: none; color: #e8fbff; }
+#q button:hover, #st button:hover, #sn button:hover { background: #7ff3ff33; }
+#q .on, #st .on, #sn .on { background: linear-gradient(#9ff6ff, #19c3d6); box-shadow: inset 0 -.2em #0003; color: #03222d; pointer-events: none; }
 
 /* light: a slider (brighter or darker, for the screen it is seen on), the multiplier beside it */
 #v {
@@ -133,6 +133,14 @@ svg { width: 1.5em; height: 1.5em; fill: currentColor; }
   position: absolute; top: 1em; left: 1.2em; margin: 0; font: .8em/1.6 ui-monospace, Consolas, monospace;
   white-space: pre-wrap; text-shadow: 0 1px 4px #000; pointer-events: none;
 }
+/* snorkel mode: the mask's rubber frame round the glass, and a little dive computer (depth, the bottom below) */
+#mk { position: absolute; inset: 0; width: 100%; height: 100%; display: none; pointer-events: none; }
+#dc {
+  position: absolute; left: 50%; bottom: 2.2%; transform: translateX(-50%); margin: 0; display: none; pointer-events: none;
+  padding: .35em .8em; border-radius: .5em; background: #02121acc; box-shadow: inset 0 0 0 1px #7ff3ff66;
+  font: .82em/1.45 ui-monospace, Consolas, monospace; color: #bff8ff; white-space: pre; text-align: center;
+}
+.g #mk.on, .g #dc.on { display: block; }
 /* developer mode (Ctrl+D) */
 #dv {
   position: absolute; left: 1.2em; bottom: 1em; margin: 0; padding: .7em .9em; display: none; pointer-events: none;
@@ -151,6 +159,7 @@ svg { width: 1.5em; height: 1.5em; fill: currentColor; }
       <button id=d>Dive in</button>
       <p id=q><span>Detail</span><button>Low</button><button>Medium</button><button>High</button></p>
       <p id=st hidden><span>Stats</span><button>Off</button><button>On</button><button>Detailed</button></p>
+      <p id=sn><span>Mode</span><button>Free swim</button><button>Snorkel</button></p>
       <label id=v><span>Light</span><input id=vl type=range min=-1.5 max=1.5 step=.05 value=0 aria-label=Light><output id=vo>×1.00</output></label>
       <div id=k>
         <p>
@@ -174,6 +183,15 @@ svg { width: 1.5em; height: 1.5em; fill: currentColor; }
     <a href=https://github.com/gianfrancobarone/atoll-outer-reef target=_blank rel=noopener><svg viewBox="0 0 16 16"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg>GitHub</a>
   </p>
 </div>
+<svg id=mk viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden=true>
+  <defs><filter id=mkb x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="18"/></filter>
+    <path id=mkw d="M30 450C30 120 230 25 520 30C660 33 740 55 800 70C860 55 940 33 1080 30C1370 25 1570 120 1570 450C1570 760 1420 875 1160 880C1020 882 950 850 905 790C870 745 730 745 695 790C650 850 580 882 440 880C180 875 30 760 30 450Z"/></defs>
+  <use href=#mkw fill=none stroke="#000" stroke-width="70" opacity=".5" filter="url(#mkb)"/>
+  <path fill="#0a0e11" fill-rule=evenodd d="M-900-900H2500V1800H-900ZM30 450C30 120 230 25 520 30C660 33 740 55 800 70C860 55 940 33 1080 30C1370 25 1570 120 1570 450C1570 760 1420 875 1160 880C1020 882 950 850 905 790C870 745 730 745 695 790C650 850 580 882 440 880C180 875 30 760 30 450Z"/>
+  <use href=#mkw fill=none stroke="#9fe9ff" stroke-width="3" opacity=".18"/>
+  <path d="M170 140C270 80 380 62 500 64" fill=none stroke="#fff" stroke-width="5" stroke-linecap=round opacity=".08"/>
+</svg>
+<pre id=dc></pre>
 <button id=o aria-label=Menu>≡</button>
 <button id=t aria-label=Torch><svg viewBox="0 0 24 24"><path d="M3 9h9l5-3h3v12h-3l-5-3H3zm2 2v2h6v-2z"/></svg></button>
 <pre id=i></pre>

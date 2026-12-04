@@ -47,9 +47,10 @@ const tWater = tex(WATER, WATER, HDR, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING,
 const tDetail = tex(1024, 1024, 'rgba8unorm', TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING, { mips: 11 });
 const tVol = tex(NX / 2, NY / 2, 'rg8unorm', TU.TEXTURE_BINDING | TU.COPY_DST, { d: NZ / 2 });
 const tMap = tex(512, 512, 'rgba8unorm', TU.TEXTURE_BINDING | TU.COPY_DST);
+const tCloud = tex(CLW, CLH, HDR, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING);
 
 // the uniforms (struct G in shaders.js): 60 floats of camera, sun and settings, 8 of torch, 12 per big swimmer
-const SCO = 68 + BIGS.length * 12, DVO = SCO + 8, MTO = DVO + 8, WKO = MTO + 24, UBN = WKO + 100, UB = new Float32Array(UBN), UBS = new Float32Array(UBN); // SCO: the sardine school
+const SCO = 68 + BIGS.length * 12, DVO = SCO + 8, MTO = DVO + 8, WKO = MTO + 24, SPO = WKO + 196, BTO = SPO + 768, UBN = BTO + 48, UB = new Float32Array(UBN), UBS = new Float32Array(UBN); // SCO: the sardine school
 const ubo = device.createBuffer({ size: UBN * 4, usage: BU.UNIFORM | BU.COPY_DST }), uboS = device.createBuffer({ size: UBN * 4, usage: BU.UNIFORM | BU.COPY_DST });
 const WT = new Float32Array(4), uboW = device.createBuffer({ size: 16, usage: BU.UNIFORM | BU.COPY_DST });
 
@@ -59,11 +60,11 @@ const bgl0 = device.createBindGroupLayout({ entries: [
   { binding: 1, visibility: VF, sampler: {} }, { binding: 2, visibility: VF, sampler: {} }, { binding: 3, visibility: VF, sampler: { type: 'comparison' } },
   { binding: 4, visibility: VF, texture: { sampleType: 'depth' } },
   { binding: 5, visibility: VF, texture: {} }, { binding: 6, visibility: VF, texture: {} },
-  { binding: 7, visibility: VF, texture: { viewDimension: '3d' } }, { binding: 8, visibility: VF, texture: {} }] });
+  { binding: 7, visibility: VF, texture: { viewDimension: '3d' } }, { binding: 8, visibility: VF, texture: {} }, { binding: 9, visibility: VF, texture: {} }] });
 const mkBG0 = (u, sh) => device.createBindGroup({ layout: bgl0, entries: [
   { binding: 0, resource: { buffer: u } }, { binding: 1, resource: sRep }, { binding: 2, resource: sClamp }, { binding: 3, resource: sCmp },
   { binding: 4, resource: sh.createView() }, { binding: 5, resource: tWater.createView() }, { binding: 6, resource: tDetail.createView() },
-  { binding: 7, resource: tVol.createView() }, { binding: 8, resource: tMap.createView() }] });
+  { binding: 7, resource: tVol.createView() }, { binding: 8, resource: tMap.createView() }, { binding: 9, resource: tCloud.createView() }] });
 const bg0 = mkBG0(ubo, tShadow), bg0s = mkBG0(uboS, tDummy);
 const pl0 = device.createPipelineLayout({ bindGroupLayouts: [bgl0] });
 
@@ -117,6 +118,13 @@ const pSard = scenePipe(mAnim, 'vsSard', 'fsFish', [vbSolid]), pLantern = sceneP
 // much shows through; from below, 0: none), drawn last)
 // the crystal jellies (High only): see-through, blended over what is behind them (premultiplied), no depth written
 const pJelly = LV ? null : scenePipe(mod(S_B + JLY_WGSL), 'vsJelly', 'fsJelly', [vbSolid, ibAnim], { blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } });
+// the dolphins (dolphin.js): their own shader, after the surface's (it uses its sky); 3 x vec4 per dolphin
+const ibDlp = { arrayStride: 48, stepMode: 'instance', attributes: [A(2, 0, 'float32x4'), A(3, 16, 'float32x4'), A(4, 32, 'float32x4')] };
+const pDolphin = LV ? null : scenePipe(mod(W_SURF + DLP_WGSL), 'vsDolphin', 'fsDolphin', [vbSolid, ibDlp]);
+// the splashes' particles (splash.js): premultiplied blending; (only the dolphins leap, so High only)
+const ibDrag = { arrayStride: 48, stepMode: 'instance', attributes: [A(0, 0, 'float32x4'), A(1, 16, 'float32x4'), A(2, 32, 'float32x4')] };
+const pDrag = LV ? null : scenePipe(mod(S_B + splPartWGSL()), 'vsDrag', 'fsSpl', [ibDrag], { strip: true, blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } }, constants: { SPL_KEEP: [1, 0.6, 0.35][LV] } });
+const pSpl = LV ? null : scenePipe(mod(S_B + splPartWGSL()), 'vsSpl', 'fsSpl', [], { strip: true, blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } }, constants: { SPL_KEEP: [1, 0.6, 0.35][LV] } });
 const pSurf = scenePipe(mSurf, 'vs', 'fs', [], { strip: true, blend: { color: { srcFactor: 'one', dstFactor: 'src-alpha' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } } }), pBack = scenePipe(mSurf, 'vsB', 'fsB', [], { strip: true });
 const pBub = scenePipe(mSpr, 'vsBub', 'fsBub', [ibBub], { strip: true, blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } });
 const ADD = { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } };
@@ -242,9 +250,10 @@ const FLY = new Float32Array([
 const FLYN = FLY.length / 6, FLYT = 60, LUTN = 1024, flyLUT = new Float32Array(LUTN + 1);
 const flyPts = [];
 // per-frame float state lives in one preallocated array, so the frame loop allocates no heap numbers
-const F = new Float64Array(40), P6 = new Float64Array(6);
-const CX = 0, CY = 1, CZ = 2, YAW = 3, PIT = 4, FX = 5, FY = 6, FZ = 7, RX = 8, RZ = 9, UX = 10, UY = 11, UZ = 12, VX = 13, VY = 14, VZ = 15, TIME = 16, FLT = 17, LAST = 18, GPU = 19, HUDT = 20, SPL = 21, MX = 22, MY = 23, MZ = 24,
-  TOR = 25, TORI = 26, TDX = 27, TDY = 28, TDZ = 29, DT = 30, WHD = 31, WHP = 32, BX = 33, BY = 34, BZ = 35, LITE = 36, DEVT = 37, FLR = 38;
+const F = new Float64Array(44), P6 = new Float64Array(6);
+const CX = 0, CY = 1, CZ = 2, YAW = 3, PIT = 4, FX = 5, FY = 6, FZ = 7, RX = 8, RZ = 9, UX = 10, UY = 11, UZ = 12, VX = 13, VY = 14, VZ = 15, TIME = 16, FLT = 17, LAST = 18, GPU = 19, HUDT = 20, SPLN = 21, MX = 22, MY = 23, MZ = 24,
+  TOR = 25, TORI = 26, TDX = 27, TDY = 28, TDZ = 29, DT = 30, WHD = 31, WHP = 32, BX = 33, BY = 34, BZ = 35, LITE = 36, DEVT = 37, FLR = 38,
+  DLD = 40, DLPN = 41, DLS = 42, DLA = 43; // (the dolphins for audio.js: nearest one's distance and side, the pod's state, charges so far)
 F[LITE] = 1; // developer mode: light (exposure) multiplier
 // aim the camera from P6 = position + look-at point
 function aim() {
@@ -253,9 +262,9 @@ function aim() {
   F[YAW] = atan2(dx, -dz); F[PIT] = atan2(dy, sqrt(dx * dx + dz * dz));
 }
 const lookAt = (x, y, z, tx, ty, tz) => { P6[0] = x; P6[1] = y; P6[2] = z; P6[3] = tx; P6[4] = ty; P6[5] = tz; aim(); };
-// camera spline (Catmull-Rom over position + look-at) at parameter F[SPL]
+// camera spline (Catmull-Rom over position + look-at) at parameter F[SPLN]
 function flyRaw() {
-  const s = F[SPL]; let i = floor(s) | 0; if (i > FLYN - 2) i = FLYN - 2;
+  const s = F[SPLN]; let i = floor(s) | 0; if (i > FLYN - 2) i = FLYN - 2;
   const u = s - i, i0 = (i > 0 ? i - 1 : 0) * 6, i1 = i * 6, i2 = (i + 1) * 6, i3 = (i + 2 < FLYN ? i + 2 : FLYN - 1) * 6;
   for (let o = 0; o < 6; o++) {
     const a = FLY[i0 + o], b = FLY[i1 + o], c = FLY[i2 + o], d = FLY[i3 + o];
@@ -265,14 +274,14 @@ function flyRaw() {
 }
 { // arc-length table: flyLUT[k] = spline parameter at fraction k/LUTN of the total path length
   const M = 4096, len = new Float32Array(M + 1); let px = 0, py = 0, pz = 0;
-  for (let k = 0; k <= M; k++) { F[SPL] = k / M * (FLYN - 1); flyRaw(); if (k) len[k] = len[k - 1] + hypot(F[CX] - px, F[CY] - py, F[CZ] - pz); px = F[CX]; py = F[CY]; pz = F[CZ]; }
+  for (let k = 0; k <= M; k++) { F[SPLN] = k / M * (FLYN - 1); flyRaw(); if (k) len[k] = len[k - 1] + hypot(F[CX] - px, F[CY] - py, F[CZ] - pz); px = F[CX]; py = F[CY]; pz = F[CZ]; }
   for (let k = 0, j = 0; k <= LUTN; k++) { const d = k / LUTN * len[M]; while (j < M - 1 && len[j + 1] < d) j++; flyLUT[k] = (j + (d - len[j]) / max(len[j + 1] - len[j], 1e-6)) / M * (FLYN - 1); }
 }
 // camera on the scripted path at time F[FLT]
 function flyAt() {
   let s = F[FLT] / FLYT; s = s < 0 ? 0 : s > 1 ? 1 : s; s = s * s * (3 - 2 * s) * 0.25 + s * 0.75;
   s *= LUTN; let k = floor(s) | 0; if (k > LUTN - 1) k = LUTN - 1;
-  F[SPL] = flyLUT[k] + (flyLUT[k + 1] - flyLUT[k]) * (s - k); flyRaw();
+  F[SPLN] = flyLUT[k] + (flyLUT[k + 1] - flyLUT[k]) * (s - k); flyRaw();
 }
 for (let t = 0; t <= FLYT; t += 0.1) { F[FLT] = t; flyAt(); flyPts.push([F[CX], F[CY], F[CZ]]); }
 
@@ -306,6 +315,8 @@ const PROPV = PROPM.map((m) => m > 27 && m < 48 ? 63 + (m - 28) / 2 : -1);
 // 73: the crystal jelly (High only)
 const JELLY = LV ? null : buildCrystalJelly(Mesh, false).build();
 if (JELLY) meshes.push(JELLY);
+// then the spinner dolphin (Medium and Low: its lighter mesh)
+const DOLPHIN = LV ? null : buildSpinnerDolphin(Mesh, false).build(); if (DOLPHIN) meshes.push(DOLPHIN); // (High only)
 let nV = 0, nI = 0;
 for (const m of meshes) { m.v0 = nV; m.i0 = nI; nV += m.nv; nI += m.ib.length; }
 const allV = new Uint8Array(nV * 16), allI = new Uint32Array(nI);
@@ -325,7 +336,16 @@ const MV = new Float32Array(Wd.mantas.length + 8), FV = new Float32Array(Wd.fish
 Q.writeTexture({ texture: tVol }, Wd.volD, { bytesPerRow: NX, rowsPerImage: NY / 2 }, [NX / 2, NY / 2, NZ / 2]);
 Q.writeTexture({ texture: tMap }, Wd.gm, { bytesPerRow: 2048 }, [512, 512]);
 
-// ---------------------------------------------------------------- one-time bakes: detail texture, shadow map
+// ---------------------------------------------------------------- one-time bakes: clouds, detail texture, shadow map
+{ // (the clouds, raymarched once: in bands, each its own submission, so no one piece of GPU work runs long)
+  const m = mod(W_CLOUD), p = device.createRenderPipeline({ layout: 'auto', vertex: { module: m, entryPoint: 'vs' }, fragment: { module: m, entryPoint: 'fs', targets: [{ format: HDR }] } });
+  const ub = device.createBuffer({ size: 16, usage: BU.UNIFORM | BU.COPY_DST }); Q.writeBuffer(ub, 0, new Float32Array([...SUN, 0]));
+  const bg = device.createBindGroup({ layout: p.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: ub } }] });
+  for (let y = 0, n = 8; y < n; y++) {
+    const e = device.createCommandEncoder(), r = e.beginRenderPass({ colorAttachments: [colorAtt(tCloud.createView(), y === 0)] });
+    r.setPipeline(p); r.setBindGroup(0, bg); r.setScissorRect(0, y * CLH / n, CLW, CLH / n); r.draw(3); r.end(); Q.submit([e.finish()]);
+  }
+}
 {
   const m = mod(W_DETAIL), p = device.createRenderPipeline({ layout: 'auto', vertex: { module: m, entryPoint: 'vs' }, fragment: { module: m, entryPoint: 'fs', targets: [{ format: 'rgba8unorm' }] } });
   const e = device.createCommandEncoder();
@@ -772,6 +792,8 @@ function sendAway() {
   for (let i = 0; i < BIGS.length; i++) if (BIGS[i][11] < 0) { SW[i * SWN] = 0; SW[i * SWN + 7] = F[TIME] + rr(BIGS[i][9], BIGS[i][10]); }
   SC[0] = 0; SC[9] = F[TIME] + 30; DV[3] = DV[7] = 0;
   SFC.on = 0; wkReset(); // (and the blacktip called to the surface)
+  DP.st = 0; DP.next = F[TIME] + 60; // (and the dolphins)
+  SOLO.on = false;
 }
 // developer mode: a lanternfish shoal (centre 14 m ahead) or a dragonfish (4 m ahead), at your depth, wherever you
 // are; they stay there until sent away. DV: shoal x, y, z, on, dragonfish x, y, z, on
@@ -814,14 +836,15 @@ function school() {
   if (SW[o] === 3) hunt(t, F[DT]);
   // the trail the sardines shy from: where the hunting marlin was, kept every 0.1 s for 3.2 s and read back in between
   // samples (so the points the sardines shy from glide along with it, never jump): now, 0.6, 1.2 ... 3 s ago
-  const on = SW[o] === 3 && SC[0] ? 1 : 0;
+  // (or a dolphin charging through them: DAT, the leader of the charge)
+  const dh = DAT[3] && SC[0], on = (SW[o] === 3 && SC[0]) || dh ? 1 : 0, HX = dh ? DAT[0] : HT[0], HY = dh ? DAT[1] : HT[1], HZ = dh ? DAT[2] : HT[2];
   if ((TRT += F[DT]) >= 0.1) {
     TRT -= 0.1; if (TRT > 0.1) TRT = 0; TRI = (TRI + 1) % 33;
-    TR[TRI * 4] = HT[0]; TR[TRI * 4 + 1] = HT[1]; TR[TRI * 4 + 2] = HT[2]; TR[TRI * 4 + 3] = on;
+    TR[TRI * 4] = HX; TR[TRI * 4 + 1] = HY; TR[TRI * 4 + 2] = HZ; TR[TRI * 4 + 3] = on;
   }
   for (let k = 0; k < 6; k++) {
     const u = MTO + k * 4, wk = 1 - k / 6.5;
-    if (k === 0) { UB[u] = HT[0]; UB[u + 1] = HT[1]; UB[u + 2] = HT[2]; UB[u + 3] = on; continue; }
+    if (k === 0) { UB[u] = HX; UB[u + 1] = HY; UB[u + 2] = HZ; UB[u + 3] = on; continue; }
     // age k x 0.6 s: between samples j and j + 1 back from the newest (taken TRT s ago)
     const a = (k * 0.6 - TRT) / 0.1, j = floor(a), f = a - j, q0 = ((TRI - j) % 33 + 33) % 33, q1 = ((TRI - j - 1) % 33 + 33) % 33;
     // (a sample from before the hunt began counts for nothing, its position neither)
@@ -894,7 +917,7 @@ function swimmers() {
       // the marlin keeps to itself: no pass begins until the other one's is over and out of sight (the marlin hunting
       // round the sardines doesn't count: the whales keep 80 m off the school), and no marlin comes by while one hunts.
       // The grey reef shark keeps to its own round, by the reef, and waits for nobody
-      let busy = i === MARLIN_I && SC[0] && SC[8];
+      let busy = i === MARLIN_I && (SC[0] && SC[8] || DP.st === 2 || DP.st === 3);
       for (let j = 0; j < BIGS.length; j++) if (j !== i && BIGS[j][11] < 0 && (BIGS[j][1] === 4) === (b[1] === 4) && (SW[j * SWN] === 1 || SW[j * SWN] === 2)) busy = true;
       if (!SW[i * SWN] && t >= SW[i * SWN + 7] && (busy || !newPass(i, t))) SW[i * SWN + 7] = t + 2;
     }
@@ -970,7 +993,8 @@ function render() {
   // under water the light is UWL of what it is above, changing over the 30 cm the eye takes to cross the surface
   let uw = (cy + 0.15) / 0.3; uw = uw < 0 ? 0 : uw > 1 ? 1 : uw;
   m[56] = EXPO * (0.6 + 0.4 * ek) * (1 + 0.9 * ed) * (UWL + (1 - UWL) * uw) * F[LITE]; m[57] = RAYS; m[58] = det;
-  torchAim(); swimmers(); blacktips(); jellies(); if (stu) studioUB(); wakeUB();
+  torchAim(); swimmers(); blacktips(); jellies(); dolphins(); if (stu) studioUB(); wakeUB();
+  SPL.upload(UB, SPO, F[TIME], F[CX], F[CY], F[CZ]); // (the live splashes)
   Q.writeBuffer(ubo, 0, UB);
   WT[0] = F[TIME]; Q.writeBuffer(uboW, 0, WT);
 
@@ -1033,6 +1057,7 @@ function render() {
     const k = BIGS[i][1], m = k === 4 ? SHARK : k ? MARLIN : WHALE; r.drawIndexed(m.ib.length, 1, m.i0, m.v0, i);
   }
   if (nBT && !stu) { r.setPipeline(pShark); r.setVertexBuffer(1, ibShark); r.drawIndexed(SHARK.ib.length, nBT, SHARK.i0, SHARK.v0, 0); }
+  if (nD) { r.setPipeline(pDolphin); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, ibDolph); r.setIndexBuffer(ibMesh, 'uint32'); r.drawIndexed(DOLPHIN.ib.length, nD, DOLPHIN.i0, DOLPHIN.v0, 0); }
   if (!stu && UB[SCO + 3] > 0 && inView(UB[SCO], UB[SCO + 1], UB[SCO + 2], 30, 200)) { r.setPipeline(pSard); r.drawIndexed(FISH.ib.length, NSARD, FISH.i0, FISH.v0, 0); }
   // the deep ones below 150 m, lanternfish and dragonfish (cells round the camera, in the shaders)
   // (one more cell / instance: the ones called up in developer mode)
@@ -1055,6 +1080,9 @@ function render() {
   r.setPipeline(pGl); r.setVertexBuffer(0, ibGl); r.draw(4, nGl);
   r.setPipeline(pSnow); r.setVertexBuffer(0, ibSnowB); r.draw(4, nSnow);
   if (!surfFirst) { r.setPipeline(pSurf); r.draw(4); }
+  // the splashes' particles, last (only while one is alive)
+  if (pSpl && SPL.n) { r.setPipeline(pSpl); r.draw(4, SPL.MAX * SPL.NP); }
+  if (pDrag && SPL.dn) { r.setPipeline(pDrag); r.setVertexBuffer(0, vbDrag); r.draw(4, SPL.dn); } // (the water shed by leaping bodies)
   r.end();
   // light shafts
   r = e.beginRenderPass(passRays); r.setPipeline(pRays); r.setBindGroup(0, bgRays); r.draw(3); r.end();
@@ -1116,8 +1144,9 @@ const tailOut = (y, L) => clamp((y + 0.13 * L) / (0.08 * L), 0, 1);
 // The wake (shaders.js, wake()): two trails, the first dorsal fin's and the tail's, each where it cut the surface
 // over the last 2.2 s, recorded every .2 s (x, z, when, how much of it was out), newest first; where it is now goes
 // in front of them each frame
-const WKN = 11, wkMk = () => ({ H: new Float32Array(WKN * 4), n: 0, t: -1e9, x: 0, z: 0, s: 0, on: false }), WK = [wkMk(), wkMk()];
-const wkReset = () => { WK[0].n = WK[1].n = 0; };
+// (trails 2 and 3: the two breathing dolphins nearest you, dolphins())
+const WKN = 11, wkMk = () => ({ H: new Float32Array(WKN * 4), n: 0, t: -1e9, x: 0, z: 0, s: 0, on: false }), WK = [wkMk(), wkMk(), wkMk(), wkMk()];
+const wkReset = () => { for (const w of WK) w.n = 0; };
 function wakeRec(j, x, z, s) {
   const w = WK[j], H = w.H, t = F[TIME];
   if (w.n && hypot(x - H[0], z - H[1]) > 3) w.n = 0; // (it jumped: start a new trail)
@@ -1133,7 +1162,7 @@ function wakeAt(j, x, z, tx, tz, L, ph, K, mx, s) {
 }
 const sharkWake = (x, y, z, tx, tz, L, ph, K) => { wakeAt(0, x, z, tx, tz, L, ph, K, 0.09, finOut(y, L)); wakeAt(1, x, z, tx, tz, L, ph, K, -0.45, tailOut(y, L)); };
 function wakeUB() {
-  for (let j = 0; j < 2; j++) {
+  for (let j = 0; j < 4; j++) {
     const w = WK[j], o = WKO + 4 + j * 48; let n = 0, any = w.s > 0;
     if (w.on) {
       UB[o] = w.x; UB[o + 1] = w.z; UB[o + 2] = F[TIME]; UB[o + 3] = w.s; n = 1;
@@ -1211,6 +1240,13 @@ function wakeUB() {
     if (!done) done = reefPath(false) || reefPath(true);
     if (done) nShark++;
   }
+  // their paces, all different: the range 0.6-1.3 m/s cut into as many equal bands as there are sharks, and the
+  // bands dealt out at random, one each (a pace somewhere in its band); each also changes its pace by up to 15% either
+  // way, over its own 40-120 s, and every 1-3 min puts on a short sprint (blacktips()). (bt: when the next one is due)
+  {
+    const n = BT.length, order = BT.map((_, k) => k).sort(() => rnd() - 0.5);
+    BT.forEach((b, k) => { b.sp = 0.6 + (order[k] + rr(0.1, 0.9)) * 0.7 / n; b.wf = TAU / rr(40, 120); b.bt = rr(60, 180); b.b0 = -1e9; });
+  }
   // the 3rd (round the lagoon 3 m down): on one stretch of each lap, a third of it and where the water is clear right
   // up to the surface, it rises until its fin cuts the surface, cruises so, its back just under, and sinks back again.
   // sw: where the stretch starts (metres along its round), how long it is (with its ramps), the depth it cruises at
@@ -1247,8 +1283,11 @@ function btAt(b, onX, s) {
 }
 // every frame: each along its path at its pace (a beat for every 0.7 body lengths swum), its heading eased, its bend
 // as for the big fish
+// (their shadows on the sand and the reef, shaders.js mantaSh(): up to 6, each (x, y, z, length), (heading x, z); 0: none)
+let nBSh = 0;
+const btShadow = (x, y, z, L, tx, tz) => { if (nBSh >= 6) return; const o = BTO + nBSh++ * 8; UB[o] = x; UB[o + 1] = y; UB[o + 2] = z; UB[o + 3] = L; const h = hypot(tx, tz) || 1; UB[o + 4] = tx / h; UB[o + 5] = tz / h; };
 function blacktips() {
-  nBT = 0;
+  nBT = 0; nBSh = 0; UB.fill(0, BTO, BTO + 48);
   if (stu) return;
   const dt = min(F[DT], 0.1);
   if (SFC.on) {
@@ -1259,11 +1298,16 @@ function blacktips() {
     const x = SFC.x + R * cos(a), y = -3 + dy * w, z = SFC.z + R * sin(a), tx = -sin(a), tz = cos(a);
     sharkWake(x, y, z, tx * cq, tz * cq, L, SFC.ph, -L / R);
     const o = nBT++ * 8;
+    btShadow(x, y, z, L, tx, tz);
     SHB[o] = x; SHB[o + 1] = y; SHB[o + 2] = z; SHB[o + 3] = L + 200; SHB[o + 4] = atan2(tz, tx); SHB[o + 5] = pit; SHB[o + 6] = SFC.ph; SHB[o + 7] = -L / R;
   }
   for (let i = 0; i < nShark; i++) {
-    // (its pace: its own, and a slow change of 5% either way over half a minute or so)
-    const b = BT[i], sp = b.sp * (1 + 0.05 * sin(F[TIME] * 0.2 + b.vw)), ds = sp * dt / 0.5;
+    // (its pace: its own, changing slowly by up to 15% either way; and now and then a sprint of 3-6 s at 1.8-2.2 m/s,
+    // up in 1 s and down in 1.5, its tail beating faster with it; never with its fin out at the surface)
+    const b = BT[i], t = F[TIME];
+    if (t >= b.bt) { if (!(b.yNow > b.y + 0.3)) { b.b0 = t; b.bd = rr(3, 6); b.bv = rr(1.8, 2.2); } b.bt = t + rr(60, 180); }
+    const u = t - b.b0, kk = u < b.bd ? sstep(0, 1, u) * sstep(b.bd, b.bd - 1.5, u) : 0;
+    const sp = mix(b.sp * (1 + 0.15 * sin(t * b.wf + b.vw)), b.bv || 0, kk), ds = sp * dt / 0.5;
     if (b.onX) { b.s += ds; if (b.s >= b.nX - 1) { b.s = b.iX + b.s - (b.nX - 1); b.onX = false; } }
     else {
       const s1 = b.s + ds;
@@ -1287,6 +1331,7 @@ function blacktips() {
       if (!SFC.on) sharkWake(x, y, z, b.tx * cos(pit), b.tz * cos(pit), b.L, b.ph, b.K * b.L); // (the wake is drawn for one at a time: the called one first)
       b.yNow = y;
     }
+    if (hypot(x - F[CX], z - F[CZ]) < 120) btShadow(x, y, z, b.L, b.tx, b.tz); // (its shadow, if near you: even out of view)
     if (!inView(x, y, z, b.L * 0.75, 200)) continue;
     const o = nBT++ * 8;
     SHB[o] = x; SHB[o + 1] = y; SHB[o + 2] = z; SHB[o + 3] = b.L + 100 * i; SHB[o + 4] = atan2(b.tz, b.tx); SHB[o + 5] = pit; SHB[o + 6] = b.ph; SHB[o + 7] = b.K * b.L; // (o+3: the length, and which it is)
@@ -1351,7 +1396,11 @@ function callJellies() {
 T.wp = T.wn = 0;
 // Moves the camera by F[MX..MZ] in steps shorter than its radius CR (so it can't pass through thin rock), pushing it
 // back out after each step and dropping velocity into the rock, so it slides along.
-const CR = 0.5, HEAD = 0.8;
+const CR = 0.5, HEAD = 0.8, SKY = 30;
+// snorkel mode (the menu's Mode switch, kept for the next visit): the mask round the view, your breathing through a
+// regulator under the water (audio.js), a little dive computer (depth, the bottom below), no Shift / second finger to go faster, and
+// your head no more than HEAD out of the water; free swim can rise to SKY, 30 m up in the air
+let snork = false;
 function collide() {
   collideReef();
   // the sand floor, and the rocks lying on it
@@ -1384,6 +1433,427 @@ function collideReef() {
 // every side: the camera turns round it (drag, wheel, arrows), Q / E take it all deeper or shallower, W / S swim it
 // forward and back past the camera (R: back to the middle). It stands in open water, 700 m off the reef and 12 m down,
 // with nothing but blue behind it (no sardines come there while the studio is open).
+// ---- the dolphins ----
+// A pod of spinner dolphins (dolphin.js: their mesh, shader and swim / jump maths; here, where they go). DP.st:
+//  0 none: none about (the next pass begins at DP.next);
+//  1 patrol: a pass round the atoll, like the grey reef shark's but 50 m further out (over the slope) and near the
+//    surface (2-3.5 m down), at an easy 1.5 m/s: it begins 200-240 m back along the ring from you, out of sight, and goes
+//    on 200-240 m past you; a dolphin rises to breathe every 40-100 s (a gentle arc till its blowhole is out), and now and then one leaps (about one a minute);
+//  2 arriving: at a sardine school with no marlin, the first time you come within 60 m of it, half the time the pod
+//    comes for it (from out of sight, 150 m off, if it was far), fast (4.5 m/s), near the surface, leaping all the way;
+//  3 hunting: round the school, 13-19 m out at its depth; every 5-9 s one dolphin charges through it, or two side by side, or
+//    two or three at once from different sides (never a calf; the sardines shy from the first, as from the marlin);
+//    after 15-30 charges (each dolphin's counting) they leave:
+//  4 leaving: back to the ring round the atoll at an easy 2.3 m/s, leaping (each first building up speed), then on
+//    along it as a patrol, out of sight. (High detail only.)
+// The pod moves as one: a centre goes along (DP x, y, z, heading hx, hz, speed v), each dolphin keeps its own place
+// round it (an ellipse about 10 m long and 5 m across; the places drift slowly), steering for it with limited turns,
+// faster when behind, slower when ahead, and keeping 2 m from the others; the calves keep at their mother's side.
+const NDL = LV ? 0 : 10 + (rnd() * 7 | 0), NCALF = 2; // (High only)
+const DOL = [];
+for (let i = 0; i < NDL; i++) {
+  const calf = i >= NDL - NCALF;
+  let su = 0, sw = 0;
+  for (let k = 0; k < 40; k++) { // (a place in the ellipse, 1.8 m or more from the others')
+    su = rr(-5, 5); sw = rr(-2.5, 2.5); if ((su * su) / 25 + (sw * sw) / 6.25 > 1) continue;
+    if (DOL.every((d) => d.calf || hypot(d.su - su, d.sw - sw) > 1.8)) break;
+  }
+  DOL.push({ calf, cs: i % 2 ? 1 : -1, mom: calf ? (rnd() * (NDL - NCALF)) | 0 : -1, L: calf ? rr(0.85, 1) : rr(1.8, 2.1), seed: rnd(), su, sw, sy: rr(-0.7, 0.7), wph: rr(0, TAU),
+    x: 0, y: -3, z: 0, hx: 1, hz: 0, v: 1.5, vy: 0, turn: 0, pit: 0, kv: 0, ph: rr(0, TAU), br: 0, bs: -1, prep: 0, prepT: 0,
+    J: null, jt: 0, jx: 0, jy: 0, jz: 0, jhx: 1, jhz: 0, jNext: 0, att: 0, at: 0, aim: 0, ang: 0, rr: 16 });
+}
+const DP = { st: 0, next: 40, x: 0, y: -3.5, z: 0, hx: 1, hz: 0, v: 1.5, a: 0, rP: 200, dir: 1, s: 0, sEnd: 0, wph: 0,
+  atk: 0, atkN: 5, nextAtk: 0, school: -1, jumpT: 0, pend: [], jType: 0 };
+const DLI = new Float32Array((NDL + 1) * 12); let nD = 0; // (one more: the developer's lone dolphin, SOLO)
+const ibDolph = buf(DLI, BU.VERTEX);
+const vbDrag = device.createBuffer({ size: SPL.dbuf.byteLength, usage: BU.VERTEX | BU.COPY_DST });
+const DAT = [0, 0, 0, 0]; // (the leading attacker, for the sardines: x, y, z, on)
+const DWK = [{ d: null, until: 0 }, { d: null, until: 0 }]; // (the breathing dolphins with a wake trail)
+// is the water clear at (x, y, z) for a dolphin (1.2 m from the rock, and 1.5 m below)?
+const dlpClear = (x, y, z) => abs(x) < 148 && abs(z) < 148 ? sdAt(x, min(y, -1), z) < -1.2 && sdAt(x, min(y, -1) - 1.5, z) < -1.2 : sandH(x, z) < y - 2.5;
+// the pod placed round its centre, as it is
+function dlpPlace() {
+  const nx = -DP.hz, nz = DP.hx;
+  for (const d of DOL) {
+    d.x = DP.x + DP.hx * d.su + nx * d.sw; d.z = DP.z + DP.hz * d.su + nz * d.sw; d.y = DP.y + d.sy;
+    d.hx = DP.hx; d.hz = DP.hz; d.v = DP.v; d.vy = 0; d.J = null; d.att = 0; d.br = F[TIME] + rr(10, 90);
+    d.bs = -1; d.prep = 0; d.ttx = undefined; d.turn = 0; d.pit = 0; d.kvs = d.khs = 0;
+  }
+}
+// a pass round the atoll: from LA m back along the ring through where you are (called: 30 m), on for LB past you
+function dlpPass(called) {
+  const cx = F[CX], cz = F[CZ], rcam = hypot(cx, cz);
+  if (!called && rcam > 380) return false;
+  DP.rP = called ? clamp(rcam, 40, 320) : clamp(rcam + rr(-20, 20), 120, 220) + 50;
+  DP.dir = rnd() < 0.5 ? 1 : -1;
+  const LA = called ? 30 : rr(200, 240);
+  DP.a = atan2(cz, cx) - DP.dir * LA / DP.rP; DP.s = 0; DP.sEnd = LA + (called ? 260 : rr(200, 240)); DP.wph = rr(0, TAU);
+  DP.st = 1; DP.v = 1.5; DP.y = -2.8;
+  DP.x = cos(DP.a) * DP.rP; DP.z = sin(DP.a) * DP.rP; DP.hx = -sin(DP.a) * DP.dir; DP.hz = cos(DP.a) * DP.dir;
+  dlpPlace(); DP.jumpT = F[TIME] + rr(20, 80);
+  return true;
+}
+// to the sardines (from out of sight, 150 m off on the atoll's side, if the pod is not near; called: 60 m off)
+function dlpHuntStart(called) {
+  const sx = schoolX(), sz = schoolZ();
+  if (!DP.st || hypot(DP.x - sx, DP.z - sz) > 250 || called) {
+    let ux = -sx, uz = -sz; const ul = hypot(ux, uz) || 1; ux /= ul; uz /= ul;
+    if (called) { const h = hypot(F[FX], F[FZ]) || 1; ux = -F[FX] / h; uz = -F[FZ] / h; } // (called: from ahead of you, past the school)
+    const D = called ? 60 : 150;
+    DP.x = sx + ux * D; DP.z = sz + uz * D; DP.hx = -ux; DP.hz = -uz; DP.y = -2.5; DP.v = 4.5; dlpPlace();
+  }
+  DP.st = 2; DP.v = 4.5; DP.atk = 0; DP.atkN = 15 + (rnd() * 16 | 0); // (15-30 charges) DP.jumpT = F[TIME] + rr(0.5, 2);
+}
+// a leap: type 0-3 (leap, porpoising, spin leap, tail-over-head), each a little different
+const DJT = ['arc', 'porpoise', 'spin', 'flip'];
+// falling back in: how quickly it slows under the water, from its own path over the next 0.8 s (tau of an exponential
+// braking that covers the same distance), for the splash's bubbles
+// the splashes of a leap, each the moment it really begins: coming out, as the first part of the body breaks the surface;
+// falling back, as the first part touches it again once the whole body has been out. d.sa: 0 under, 1 coming out, 2 all
+// the way out. (Its velocity from the pose a moment later; its roll, for how it lands: head first, on its flank, belly or
+// back)
+function dlpSurf(d, p, I) {
+  // (how far the body reaches above / below its middle: a thin snout and tail at its ends, its full girth only near its middle)
+  const fy = Math.abs(I.fwd[1]), ey = max(fy * d.L * 0.5, fy * d.L * 0.2 + 0.07 * d.L * Math.sqrt(max(1 - fy * fy, 0))), top = I.pos[1] + ey, bot = I.pos[1] - ey;
+  const st = d.sa | 0, out = st === 0 && top > 0.03 && p.y > -d.L, inn = st === 2 && bot < -0.03;   // (3 cm in: really touching)
+  if (st === 1 && bot > 0) d.sa = 2;
+  if (!out && !inn) return;
+  const q = d.J.pose(d.jt + 0.02), u = (q.x - p.x) / 0.02, vy = (q.y - p.y) / 0.02;
+  if (out && vy <= 0) return;
+  d.sa = out ? 1 : 0;
+  // (falling in: how far its middle still goes along its path to the surface, less how far its head runs ahead of its
+  // middle along that path: the bubbles are left as its front half goes in)
+  const v = hypot(u, vy), lead = (I.pos[1] / max(-vy, 0.1)) * v - 0.7 * d.L * 0.5 * abs((I.fwd[0] * d.jhx + I.fwd[2] * d.jhz) * u + I.fwd[1] * vy) / v;
+  SPL.dolphin(I.pos, [d.jhx * u, vy, d.jhz * u], I.fwd, d.L, out, I.roll, d, out ? 0 : dlpBrake(d, v), true, lead, dlpContact(d, out));
+}
+// where the body really meets the surface, from now (its first touch) until it is all the way through (in: all under;
+// out: all above), on the leap's own path: where its axis crosses the surface (or its middle, lying flat), clamped to
+// the body. A dive along its own axis meets it in one spot; a flat or slanted one sweeps a line. For the foam: born
+// there, where and when the body gets there
+function dlpContact(d, out) {
+  const L = d.L, at = (tt) => {
+    const p = d.J.pose(tt), I = DLP.place(p, [d.jx, d.jy, d.jz], [d.jhx, d.jhz]), fy = I.fwd[1];
+    const ey = max(abs(fy) * L * 0.5, abs(fy) * L * 0.2 + 0.07 * L * Math.sqrt(max(1 - fy * fy, 0)));
+    const s = abs(fy) > 0.05 ? clamp(-I.pos[1] / (fy * L), -0.5, 0.5) : 0;
+    return { x: I.pos[0] + I.fwd[0] * s * L, z: I.pos[2] + I.fwd[2] * s * L, top: I.pos[1] + ey, bot: I.pos[1] - ey };
+  };
+  const a = at(d.jt); let b = a, ts = 0;
+  for (let k = 1; k <= 160; k++) {
+    const tt = d.jt + k * 0.005; if (tt > d.J.dur) break;
+    const c = at(tt); if (out ? c.bot > 0 : c.top < 0) break;
+    b = c; ts = k * 0.005;
+  }
+  return { p0: [a.x, a.z], p1: [b.x, b.z], ts, w: 0.08 * L };
+}
+function dlpBrake(d, v0) {
+  let D = 0, prev = d.J.pose(d.jt), T = 0;
+  for (let k = 1; k <= 40; k++) { const tt = d.jt + k * 0.02; if (tt > d.J.dur) break; const q = d.J.pose(tt); D += hypot(q.x - prev.x, q.y - prev.y); prev = q; T = k * 0.02; }
+  if (T < 0.1 || D >= v0 * T * 0.98) return 99;
+  let lo = 0.02, hi = 50;
+  for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (v0 * m * (1 - exp(-T / m)) < D) lo = m; else hi = m; }
+  return (lo + hi) / 2;
+}
+function dlpJump(d, ty) {
+  const spins = [1, 2, 2, 3, 3, 3, 4, 4, 5, 6, 7][(rnd() * 11) | 0], hops = 2 + (rnd() * 4 | 0);
+  const J = DLP.jump(DJT[ty], { depth: max(0.8, -d.y), speed: max(d.v, 2.5), L: d.L, spins, hops, vk: rr(0.93, 1.07) });
+  // (only with clear water all the way, and a little past)
+  for (let s = 2; s < J.dist + 4; s += 2) if (!dlpClear(d.x + d.hx * s, d.y, d.z + d.hz * s)) return false;
+  d.J = J; d.jt = 0; d.sa = 0; d.jx = d.x; d.jy = d.y; d.jz = d.z; d.jhx = d.hx; d.jhz = d.hz;
+  return true;
+}
+// a breath (on patrol): one gentle arc, up till the top of its head, with the blowhole on it (5.6% of its length above
+// its middle), just breaks the surface (2 cm), and straight on down again to where it was, with no swimming along the
+// top; up at no more than 18 degrees, down at no more than 12 (cosine ramps: their steepest slope is pi / 2 times the
+// rise over their length). d.bs: metres along it (-1: not breathing)
+const BRP = 0;
+function breathStart(d, t) {
+  d.by0 = d.y; d.bya = 0.02 - 0.056 * d.L; const h = max(d.bya - d.y, 0.2);
+  d.bU = PI / 2 * h / Math.tan(18 * PI / 180); d.bD = PI / 2 * h / Math.tan(12 * PI / 180); d.bs = 0; d.br = t + rr(40, 100);
+}
+function breathY(d) {
+  const s = d.bs, w = s < d.bU ? (1 - cos(PI * s / d.bU)) / 2 : s < d.bU + BRP ? 1 : (1 + cos(PI * min(1, (s - d.bU - BRP) / d.bD))) / 2;
+  return d.by0 + (d.bya - d.by0) * w;
+}
+const dlpCan = (d, t, go) => !d.calf && !d.J && !d.att && (go || !d.prep) && d.bs < 0 && t >= d.jNext && d.y > -4 && d.y < -0.5;
+const dlpType = () => { const r = rnd(); return r < 0.32 ? 0 : r < 0.57 ? 1 : r < 0.97 ? 2 : 3; }; // (32% leap, 25% porpoising, 40% spin, 3% tail-over-head)
+// one of the pod leaps (and, three times in ten, one or two of its nearest join in, a moment later, the same way):
+// first it builds up speed for 2 s (and they with it), then goes, if the water ahead is clear
+function dlpLeap(t, ty) {
+  const c = DOL.filter((d) => dlpCan(d, t));
+  if (!c.length) return false;
+  const d = c[(rnd() * c.length) | 0];
+  if (ty < 0) ty = dlpType();
+  d.prep = t + 2; d.prepT = ty; // (first 2 s building up speed: see dolphins())
+  if (rnd() < 0.3) {
+    const nb = c.filter((e) => e !== d).sort((a, b) => hypot(a.x - d.x, a.z - d.z) - hypot(b.x - d.x, b.z - d.z)).slice(0, rnd() < 0.5 ? 1 : 2);
+    for (const e of nb) if (hypot(e.x - d.x, e.z - d.z) < 6) { e.prep = d.prep + rr(0.1, 0.4); e.prepT = ty; }
+  }
+  return true;
+}
+function dolphins() {
+  nD = 0; DAT[3] = 0; F[DLD] = 1e9; F[DLS] = DP.st;
+  if (!NDL) return;
+  const t = F[TIME], dt = min(F[DT], 0.1);
+  if (stu) { if (stDol && SOLO.on) soloStep(t, dt); } // (the studio's dolphin alone)
+  else { if (SOLO.on) soloStep(t, dt); dolphinsPod(t, dt); }
+  if (nD) Q.writeBuffer(ibDolph, 0, DLI, 0, nD * 12);
+  SPL.step(t, dt); if (SPL.dn) Q.writeBuffer(vbDrag, 0, SPL.dbuf, 0, SPL.dn * SPL.DST);
+}
+function dolphinsPod(t, dt) {
+  // the sardines: half the time the pod comes for a school with no marlin, the first time you are within 60 m of it
+  if (SC[0] && !SC[8] && DP.school !== SC[6] && DP.st < 2 && hypot(schoolX() - F[CX], schoolZ() - F[CZ]) < 60) {
+    DP.school = SC[6]; if (rnd() < 0.5) dlpHuntStart(false);
+  }
+  if ((DP.st === 2 || DP.st === 3) && !SC[0]) DP.st = 4; // (the school gone: they leave)
+  if (!DP.st) { if (t >= DP.next && !dlpPass(false)) DP.next = t + 20; if (!DP.st) return; }
+  // ---- the pod's centre ----
+  const sx = schoolX(), sz = schoolZ();
+  if (DP.st === 1) {
+    DP.v += (1.5 - DP.v) * (1 - exp(-dt * 0.3));
+    DP.s += DP.v * dt; DP.a += DP.dir * DP.v * dt / DP.rP;
+    const r = DP.rP + 8 * sin(DP.s / 60 + DP.wph);
+    const nx = cos(DP.a) * r, nz = sin(DP.a) * r, hl = hypot(nx - DP.x, nz - DP.z);
+    if (hl > 1e-4) { DP.hx = (nx - DP.x) / hl; DP.hz = (nz - DP.z) / hl; }
+    DP.x = nx; DP.z = nz; DP.y = -2.8;
+    if (DP.s >= DP.sEnd) { DP.st = 0; DP.next = t + rr(60, 150); return; }
+  } else if (DP.st === 2) {
+    const dx = sx - DP.x, dz = sz - DP.z, dl = hypot(dx, dz) || 1;
+    DP.hx = dx / dl; DP.hz = dz / dl; DP.x += DP.hx * DP.v * dt; DP.z += DP.hz * DP.v * dt;
+    DP.y = dl > 45 ? -2.5 : SC[5];
+    if (dl < 22) {
+      DP.st = 3; DP.nextAtk = t + rr(3, 6); DP.dir = rnd() < 0.5 ? 1 : -1;
+      for (const d of DOL) { d.ang = atan2(d.z - sz, d.x - sx); d.rr = 16 + d.sw * 1.2; }
+    }
+  } else if (DP.st === 3) {
+    DP.x = sx; DP.z = sz; DP.y = SC[5];
+    const busy = DOL.some((d) => d.att);
+    if (DP.atk >= DP.atkN && !busy) {
+      DP.st = 4; DP.v = 2.3; DP.jumpT = t + rr(1, 3); // (an easy pace back: only a dolphin about to leap goes fast)
+      let ux = sx, uz = sz; const ul = hypot(ux, uz) || 1; DP.hx = -ux / ul; DP.hz = -uz / ul;
+    } else if (t >= DP.nextAtk && DP.atk < DP.atkN) {
+      // a charge (each charging dolphin counts one): a grown-up alone (45%), two side by side (25%), or two or three
+      // together from different sides of the circle (30%), each a little off the middle and in depth, not to collide
+      const c = DOL.filter((d) => !d.calf && !d.J && !d.att && !d.prep);
+      if (c.length) {
+        const a = c[(rnd() * c.length) | 0], aim = rr(2, 4) * (rnd() < 0.5 ? 1 : -1), r = rnd();
+        a.att = 1; a.at = 0; a.aim = aim; a.wing = null; a.ady = 0; DP.atk++; F[DLA]++; for (const e of DOL) e.lead = e === a; // (the sardines shy from a)
+        if (r >= 0.45 && r < 0.7 && c.length > 1) {
+          const b = c.filter((e) => e !== a).sort((p, q) => hypot(p.x - a.x, p.z - a.z) - hypot(q.x - a.x, q.z - a.z))[0];
+          b.att = 1; b.at = 0; b.aim = aim; b.wing = a; b.ady = 0; DP.atk++; F[DLA]++;
+        } else if (r >= 0.7) {
+          const team = [a], n = rnd() < 0.5 ? 2 : 3, ang = (d) => atan2(d.z - sz, d.x - sx);
+          while (team.length < n) {
+            let best = null, bd = 0.9; // (at least 0.9 rad, about 50 degrees, from the others round the circle)
+            for (const e of c) if (!team.includes(e)) { const m = min(...team.map((f) => abs(wrapA(ang(e) - ang(f))))); if (m > bd) { bd = m; best = e; } }
+            if (!best) break;
+            const k = team.length; best.att = 1; best.at = 0; best.wing = null; best.aim = (k % 2 ? -1 : 1) * rr(1, 2.5); best.ady = k % 2 ? 0.9 : -0.9; team.push(best); DP.atk++; F[DLA]++;
+          }
+        }
+      }
+      DP.nextAtk = t + rr(5, 9);
+    }
+  } else if (DP.st === 4) {
+    // back to the ring round the atoll (200 m from its centre), then on along it as a patrol
+    const r0 = hypot(DP.x, DP.z) || 1, rT = 200, tx = DP.x / r0 * rT, tz = DP.z / r0 * rT, dx = tx - DP.x, dz = tz - DP.z, dl = hypot(dx, dz);
+    if (dl < 15 || r0 < rT) {
+      DP.st = 1; DP.rP = max(r0, 150); DP.a = atan2(DP.z, DP.x); DP.dir = rnd() < 0.5 ? 1 : -1; DP.s = 0; DP.sEnd = rr(200, 260); DP.wph = rr(0, TAU);
+      DP.jumpT = t + rr(20, 60);
+    } else { DP.hx = dx / dl; DP.hz = dz / dl; DP.x += DP.hx * DP.v * dt; DP.z += DP.hz * DP.v * dt; DP.y = -2.5; }
+  }
+  // ---- leaps: now and then on patrol, often arriving and leaving ----
+  if (t >= DP.jumpT) {
+    const lively = DP.st === 2 || DP.st === 4;
+    if (DP.st !== 3) dlpLeap(t, -1);
+    DP.jumpT = t + (lively ? rr(2, 5) : rr(40, 90));
+  }
+  // ---- each dolphin ----
+  const pnx = -DP.hz, pnz = DP.hx;
+  for (let i = 0; i < NDL; i++) {
+    const d = DOL[i];
+    let amp, kv = 0, kh = 0, roll = 0, fx, fy, fz, x, y, z;
+    // (about to leap: it has been building up speed for 2 s; now it goes, if the water ahead is clear)
+    if (d.prep && t >= d.prep) { d.prep = 0; if (dlpCan(d, t, true)) dlpJump(d, d.prepT); }
+    if (d.J) {
+      // in a leap: its pose from DLP (its own path, straight on), then back to swimming where it ends, carrying on from
+      // its last pose (no kick in the bends)
+      d.jt += dt; const p = d.J.pose(d.jt), I = DLP.place(p, [d.jx, d.jy, d.jz], [d.jhx, d.jhz]);
+      // (a splash as it leaves the water and as it falls back in: its velocity from the pose a moment later, its roll for
+      // how it lands - head first, on its flank, on its belly or back)
+      dlpSurf(d, p, I); SPL.body(d, I.pos, I.fwd, I.roll, d.L, t, dt);
+      d.ph += p.rate * dt; amp = p.amp; kv = p.kv;
+      [x, y, z] = I.pos; [fx, fy, fz] = I.fwd; roll = I.roll;
+      if (d.jt >= d.J.dur) {
+        d.x = x; d.y = y; d.z = z; d.hx = d.jhx; d.hz = d.jhz; d.vy = 0; d.pit = 0; d.turn = 0; d.kvs = p.kv; d.khs = 0;
+        d.ttx = x + d.hx * 5; d.tty = y; d.ttz = z + d.hz * 5; d.J = null; d.jNext = t + rr(3, 7);
+      }
+    } else {
+      // where it wants to be
+      let tx, ty, tz, vw, tm = 0.9, fast = false;
+      const dr = 0.8 * sin(t * 0.05 + d.wph), dw = 0.6 * sin(t * 0.07 + d.wph * 1.7);
+      if (DP.st === 3 || (d.att && DP.st >= 3)) {
+        if (d.att === 1) {
+          // the charge: through the school, a little off its middle, at 7.5 m/s (a wingman 1.8 m to the leader's side)
+          d.at += dt; fast = true;
+          if (d.wing) { tx = d.wing.x - d.wing.hz * 1.8 - d.wing.hx * 0.8; tz = d.wing.z + d.wing.hx * 1.8 - d.wing.hz * 0.8; ty = d.wing.y; vw = 7.8; }
+          else { const ax = sx - d.hz * d.aim, az = sz + d.hx * d.aim; ty = SC[5] + (d.ady || 0); vw = 7.5; if (d.at < 0.3) { const l = hypot(ax - d.x, az - d.z) || 1; d.cx = (ax - d.x) / l; d.cz = (az - d.z) / l; } tx = d.x + d.cx * 10; tz = d.z + d.cz * 10; }
+          tm = 1.3;
+          const rs = hypot(d.x - sx, d.z - sz), away = (d.x - sx) * d.hx + (d.z - sz) * d.hz > 0;
+          if ((d.at > 1.5 && rs > d.rr + 4 && away) || d.at > 10) { d.att = 2; d.at = 0; } // (out past the circle, then round)
+        } else {
+          // circling the school (and after a charge, back to its place in the circle at 4 m/s)
+          d.ang += DP.dir * 2.4 * dt / d.rr;
+          const a2 = d.ang + DP.dir * 0.3;
+          const rl = d.rr + (d.att === 2 ? 4 : 0); // (coming back from a charge: along an outer lane, 4 m out, then in)
+          tx = sx + cos(a2) * rl; tz = sz + sin(a2) * rl; ty = SC[5] + d.sy * 1.5 + (d.att === 2 ? 1.5 : 0); vw = 2.4;
+          if (d.att === 2) { vw = 4; d.at += dt; if (hypot(d.x - (sx + cos(d.ang) * rl), d.z - (sz + sin(d.ang) * rl)) < 3 || d.at > 15) d.att = 0; }
+          if (d.calf && !DOL[d.mom].att) { const m = DOL[d.mom]; tx = m.x - m.hz * 0.9 * d.cs - m.hx * 0.6; tz = m.z + m.hx * 0.9 * d.cs - m.hz * 0.6; ty = m.y; vw = min(m.v, 3); } // (with its mother off on a charge, it keeps circling)
+        }
+      } else {
+        // its place round the pod's centre (aiming a little ahead of it, so it never circles its own place)
+        const su = d.su + dr, sw = d.sw + dw;
+        if (d.calf) { const m = DOL[d.mom]; tx = m.x - m.hz * 0.9 * d.cs - m.hx * 0.6; tz = m.z + m.hx * 0.9 * d.cs - m.hz * 0.6; ty = m.y + 0.2; }
+        else { tx = DP.x + DP.hx * su + pnx * sw; tz = DP.z + DP.hz * su + pnz * sw; ty = DP.y + d.sy; }
+        const ahead = (tx - d.x) * DP.hx + (tz - d.z) * DP.hz;
+        vw = DP.v * (1 + clamp(ahead * 0.12, -0.4, 0.6));
+        if (d.calf) vw = min(vw, max(DP.v * 1.1, 1.6)); // (a calf never sprints to catch up)
+        tx += DP.hx * 5; tz += DP.hz * 5;
+      }
+      // getting ready to leap: up to 4.8 m/s, a couple of metres under the surface
+      if (d.prep) { vw = max(vw, 4.8); ty = max(ty, -2.2); fast = true; }
+      // keeping 2.2 m from the others (1.4 in a charge; a calf close by its mother), pushed away more the closer they
+      // are, smoothly, and a little up or down by how far apart they already are in depth
+      for (const e of DOL) {
+        if (e === d || e.J) continue; const ex = d.x - e.x, ez = d.z - e.z, el = hypot(ex, ez);
+        const sp = d.calf && e === DOL[d.mom] ? 0.8 : d.att === 1 || e.att === 1 ? 1.4 : 2.2;
+        if (el < sp && el > 1e-3) { const f = (1 - el / sp) ** 2 * 8; tx += ex / el * f; tz += ez / el * f; ty += clamp(d.y - e.y, -1, 1) * f * 0.3; }
+      }
+      // (the target followed smoothly, about a second behind: a quarter of a second in a charge)
+      if (d.ttx === undefined) { d.ttx = tx; d.tty = ty; d.ttz = tz; }
+      const kt = 1 - exp(-dt / (fast ? 0.25 : 0.9));
+      d.ttx += (tx - d.ttx) * kt; d.tty += (ty - d.tty) * kt; d.ttz += (tz - d.ttz) * kt;
+      // steering: a turn in proportion to how far off it is, the rate of turn itself changing gently (so the body
+      // bends smoothly), and with the target behind it, round the way it is already turning
+      const cur = atan2(d.hz, d.hx); let err = wrapA(atan2(d.ttz - d.z, d.ttx - d.x) - cur);
+      if (abs(err) > 2.4 && abs(d.turn) > 0.02) err = Math.sign(d.turn) * abs(err);
+      const tw = clamp(err * 1.2, -tm, tm), tacc = fast ? 3 : 1.2;
+      d.turn += clamp(tw - d.turn, -tacc * dt, tacc * dt);
+      const na = cur + d.turn * dt; d.hx = cos(na); d.hz = sin(na);
+      d.v += (clamp(vw, 0.4, 8) - d.v) * (1 - exp(-dt * (fast ? 1.6 : 0.8)));
+      d.x += d.hx * d.v * dt; d.z += d.hz * d.v * dt;
+      // up and down: on a breath, along its arc (BRE); otherwise easing to its depth, never steeper than 10 degrees
+      // up or down, the climb rate itself changing gently
+      if (d.bs >= 0) {
+        const b0 = breathY(d); d.bs += d.v * dt; const b = breathY(d);
+        d.vy = (b - b0) / max(dt, 1e-4); d.y = b; // (its climb from the arc itself, so its pitch follows the arc exactly)
+        if (d.bs >= d.bU + BRP + d.bD) d.bs = -1;
+      } else {
+        if (DP.st === 1 && t >= d.br && !d.prep && !d.att) breathStart(d, t);
+        const vyw = clamp((d.tty - d.y) * 0.4, -0.176 * d.v, 0.176 * d.v);
+        d.vy += clamp(vyw - d.vy, -0.25 * dt, 0.25 * dt);
+        d.y = min(d.y + d.vy * dt, -0.15);
+      }
+      // the body's bends from its smoothed turning and climbing, never changing faster than 1.5 a second
+      const pit = Math.atan2(d.vy, d.v), dpit = (pit - (d.pit ?? pit)) / max(dt, 1e-4); d.pit = pit;
+      const kvw = clamp(dpit * d.L / max(d.v, 0.5) * 0.5, -0.3, 0.3), khw = clamp(d.turn * d.L / max(d.v, 0.3), -1.2, 1.2);
+      d.kvs = d.kvs ?? 0; d.khs = d.khs ?? 0;
+      d.kvs += clamp((kvw - d.kvs) * (1 - exp(-dt * 3)), -1.5 * dt, 1.5 * dt);
+      d.khs += clamp((khw - d.khs) * (1 - exp(-dt * 3)), -1.5 * dt, 1.5 * dt);
+      kv = d.kvs; kh = d.khs;
+      d.ph += DLP.beat(d.v, d.calf ? max(d.L, 1.5) : d.L) * dt; amp = DLP.amp(d.v, d.L); // (a calf's beat no faster than a small adult's)
+      x = d.x; y = d.y; z = d.z; const cp = cos(pit); fx = d.hx * cp; fy = sin(pit); fz = d.hz * cp;
+    }
+    d.kvo = kv; d.kho = kh; // (for the tests)
+    if (d.att === 1 && d.lead) { DAT[0] = x; DAT[1] = y; DAT[2] = z; DAT[3] = 1; }
+    if (!inView(x, y, z, d.L, 120)) continue;
+    DLP.pack(DLI, nD++, [x, y, z], [fx, fy, fz], roll, d.ph, amp, kv, kh, d.L, d.seed);
+  }
+  // (and two that still come within 1.2 m of each other, crossing, are eased apart, aside and in depth: they never
+  // pass through each other; not in a leap, nor a calf by its mother)
+  for (let i = 0; i < NDL; i++) for (let j = i + 1; j < NDL; j++) {
+    const a = DOL[i], b = DOL[j]; if (a.J || b.J || DOL[a.mom] === b || DOL[b.mom] === a) continue;
+    const ex = b.x - a.x, ez = b.z - a.z, ey = b.y - a.y, el = hypot(ex, ez, ey * 2);
+    if (el >= 1.2 || el < 1e-4) continue;
+    const k = (1.2 - el) * 0.5 * min(1, dt * 8) / el;
+    a.x -= ex * k; a.z -= ez * k; b.x += ex * k; b.z += ez * k;
+    if (a.bs < 0 && b.bs < 0) { const sy = (ey >= 0 ? 1 : -1) * (1.2 - el) * 0.25 * min(1, dt * 8); a.y = min(a.y - sy, -0.15); b.y = min(b.y + sy, -0.15); }
+  }
+  // (the two dolphins nearest you breathing: their backs and fins breaking the surface leave a little wake, trails 2
+  // and 3; each keeps its trail until it has faded, 2.5 s after the dolphin is under again)
+  for (let j = 0; j < 2; j++) { const w = DWK[j]; if (w.d && (t > w.until || w.d.J)) w.d = null; }
+  const out = (d) => clamp((d.y + 0.19 * d.L) / (0.12 * d.L), 0, 1);
+  for (const d of DOL) {
+    if (d.J || d.bs < 0 || out(d) <= 0 || DWK.some((w) => w.d === d)) continue;
+    const free = DWK.find((w) => !w.d) || (DWK[0].d.bs < 0 ? DWK[0] : DWK[1].d.bs < 0 ? DWK[1] : null);
+    if (!free || hypot(d.x - F[CX], d.z - F[CZ]) > 80) continue;
+    free.d = d; WK[2 + DWK.indexOf(free)].n = 0;
+  }
+  for (let j = 0; j < 2; j++) {
+    const w = DWK[j], d = w.d; if (!d) continue;
+    const s = out(d); if (s > 0) w.until = t + 2.5;
+    wakeRec(2 + j, d.x + d.hx * 0.05 * d.L, d.z + d.hz * 0.05 * d.L, s);
+  }
+  // (for the sound: the nearest dolphin, how far and to which side)
+  for (const d of DOL) { const dx = d.x - F[CX], dz = d.z - F[CZ], dd = hypot(dx, d.y - F[CY], dz); if (dd < F[DLD]) { F[DLD] = dd; F[DLPN] = (dx * F[RX] + dz * F[RZ]) / max(dd, 1); } }
+  F[DLS] = DP.st;
+}
+// developer mode: B a pass right by you; N a sardine school ahead with no marlin, and the pod coming for it at once;
+// O a lone dolphin of its own, leaping each kind in turn (SOLO, below)
+function callDolphins() { if (NDL) dlpPass(true); }
+function callDolphinHunt() { if (!NDL) return; newSchool(true); SC[8] = 0; SW[MARLIN_I * SWN] = 0; DP.school = SC[6]; dlpHuntStart(true); } // (no marlin with this one)
+// O: one dolphin of its own (not of the pod), round a 22 m circle about where you are, 2.5 m down at 3 m/s, leaping
+// every few seconds, each leap the next kind in turn (leap, porpoising, spin leap, tail-over-head), each first building
+// up speed; O again: gone. (It leaps only where the water ahead is clear: best in the open ocean)
+const SOLO = { on: false, d: null, cx: 0, cz: 0, dir: 1, type: 0, p: [0, 0, 0], man: false, line: false, hold: false }; // (hold: swimming on the spot, Space in the studio) // (man: leaps only when told; line: straight on, not round: both the studio's)
+function dolphinLeap(cx = F[CX], cz = F[CZ]) {
+  if (!NDL) return;
+  if (SOLO.on && cx === F[CX]) { SOLO.on = false; return; }
+  const h = hypot(F[FX], F[FZ]) || 1, fx = F[FX] / h, fz = F[FZ] / h, R = 22;
+  SOLO.cx = cx; SOLO.cz = cz; SOLO.dir = 1; SOLO.type = 0; SOLO.on = true; SOLO.man = false; SOLO.line = false; SOLO.hold = false;
+  // (it starts on the circle straight ahead of you, swimming across your view)
+  SOLO.d = { L: 2, seed: rnd(), calf: false, x: cx + fx * R, y: -2.5, z: cz + fz * R, hx: -fz, hz: fx, v: 3, vy: 0, turn: 0, pit: 0, kvs: 0, khs: 0,
+    ph: 0, J: null, jt: 0, jNext: F[TIME] + 2, prep: 0, prepT: 0, bs: -1, att: 0, sa: false };
+}
+function soloStep(t, dt) {
+  const d = SOLO.d;
+  let x, y, z, fx, fy, fz, roll = 0, amp, kv = 0, kh = 0;
+  if (d.prep && t >= d.prep) { d.prep = 0; if (dlpJump(d, SOLO.type)) { if (!SOLO.man) SOLO.type = (SOLO.type + 1) % 4; } else d.jNext = t + 2; }
+  if (d.J) {
+    d.jt += dt; const p0 = d.J.pose(d.jt);
+    // (held: the leap goes on, up, round and down, but no further forward; let go, on from where it is: hofs, the
+    // distance it has been held back)
+    if (d.jpx == null) { d.jpx = p0.x; d.hofs = 0; }
+    if (SOLO.hold) d.hofs += p0.x - d.jpx; d.jpx = p0.x;
+    const p = d.hofs ? { ...p0, x: p0.x - d.hofs } : p0, I = DLP.place(p, [d.jx, d.jy, d.jz], [d.jhx, d.jhz]);
+    dlpSurf(d, p0, I); SPL.body(d, I.pos, I.fwd, I.roll, d.L, t, dt);
+    d.ph += p.rate * dt; amp = p.amp; kv = p.kv;
+    [x, y, z] = I.pos; [fx, fy, fz] = I.fwd; roll = I.roll;
+    if (d.jt >= d.J.dur) { d.jpx = null; d.x = x; d.y = y; d.z = z; d.hx = d.jhx; d.hz = d.jhz; d.vy = 0; d.pit = 0; d.turn = 0; d.kvs = p.kv; d.khs = 0; d.J = null; d.jNext = SOLO.man ? 1e9 : t + rr(2.5, 4); }
+  } else {
+    // round the circle (aiming a little ahead on it), faster while getting ready to leap
+    if (!d.prep && t >= d.jNext) { d.prep = t + 2; d.prepT = SOLO.type; }
+    // (the studio's: straight on along +x, out to sea; 150 m on, between leaps, back to where it began, which the
+    // camera following it does not show)
+    if (SOLO.line && !d.prep && !SPL.dn && d.x - SOLO.cx > 150) d.x -= 150;
+    const a = atan2(d.z - SOLO.cz, d.x - SOLO.cx) + SOLO.dir * 0.35, tx = SOLO.line ? d.x + 30 : SOLO.cx + cos(a) * 22, tz = SOLO.line ? SOLO.cz : SOLO.cz + sin(a) * 22;
+    const vw = d.prep ? 4.8 : 3, tm = 0.9;
+    const cur = atan2(d.hz, d.hx), err = wrapA(atan2(tz - d.z, tx - d.x) - cur), tw = clamp(err * 1.2, -tm, tm);
+    d.turn += clamp(tw - d.turn, -1.2 * dt, 1.2 * dt);
+    const na = cur + d.turn * dt; d.hx = cos(na); d.hz = sin(na);
+    d.v += (vw - d.v) * (1 - exp(-dt * 1.6));
+    // (held: it swims on the spot, its tail and body as at its pace, going nowhere; so the camera following it stays)
+    if (!SOLO.hold) { d.x += d.hx * d.v * dt; d.z += d.hz * d.v * dt; }
+    const vyw = clamp((-2.5 - d.y) * 0.4, -0.176 * d.v, 0.176 * d.v);
+    d.vy += clamp(vyw - d.vy, -0.25 * dt, 0.25 * dt); d.y = min(d.y + d.vy * dt, -0.15);
+    const pit = Math.atan2(d.vy, d.v), dpit = (pit - d.pit) / max(dt, 1e-4); d.pit = pit;
+    d.kvs += clamp((clamp(dpit * d.L / max(d.v, 0.5) * 0.5, -0.3, 0.3) - d.kvs) * (1 - exp(-dt * 3)), -1.5 * dt, 1.5 * dt);
+    d.khs += clamp((clamp(d.turn * d.L / max(d.v, 0.3), -1.2, 1.2) - d.khs) * (1 - exp(-dt * 3)), -1.5 * dt, 1.5 * dt);
+    kv = d.kvs; kh = d.khs; d.ph += DLP.beat(d.v, d.L) * dt; amp = DLP.amp(d.v, d.L);
+    x = d.x; y = d.y; z = d.z; const cp = cos(pit); fx = d.hx * cp; fy = sin(pit); fz = d.hz * cp;
+  }
+  SOLO.p[0] = x; SOLO.p[1] = y; SOLO.p[2] = z;
+  if (inView(x, y, z, d.L, 150)) DLP.pack(DLI, nD++, [x, y, z], [fx, fy, fz], roll, d.ph, amp, kv, kh, d.L, d.seed);
+}
+const dlpState = () => !NDL ? 'none (High detail only)' : DP.st ? `${['', 'on patrol round the atoll', 'coming for the sardines', `hunting the sardines (${DP.atk} of ${DP.atkN} charges)`, 'leaving the sardines'][DP.st]}, ${hypot(DP.x - F[CX], DP.z - F[CZ]).toFixed(0)} m away` : `none about (the next pass in ${max(0, DP.next - F[TIME]).toFixed(0)} s)`;
 const STU = [ // name, kind, length, beats per body length swum, speed
   ['humpback', 0, 13, 0.7, 2.4], ['blue marlin', 1, 3.4, 0.9, 3.5], ['blacktip reef shark', 2, 3.8, 0.7, 0.7], ['dragonfish', 3, 0.55, 0.45, 0.25],
   ['grey reef shark', 4, 5.5, 0.7, 1.4]];
@@ -1393,11 +1863,17 @@ let stu = false, stK = 2, stYaw = 2.3, stPit = -0.12, stD = 4, stX = 0, stY = 0,
 // its fin cuts the surface, cruising so with its wake behind it, and sinking back to 3 m, as the 3rd blacktip does
 // round the lagoon. The camera turns round the shark as it goes. (stA: metres round the circle; stS*: where it is,
 // stT*: its heading, pitched)
-let stSurf = false, stTop = false, stA = 0, stSX = 0, stSY = 0, stSZ = 0, stTx = 1, stTy = 0, stTz = 0;
+// 6: the dolphin (High detail only): O's lone dolphin, but swimming straight on from the studio's spot near the surface,
+// leaping each kind in turn, with the camera following it (stDol)
+let stDol = false, stSurf = false, stTop = false, stA = 0, stSX = 0, stSY = 0, stSZ = 0, stTx = 1, stTy = 0, stTz = 0;
 const STR = 20;
-const studioPick = (k) => { if (k !== 2) stSurf = stTop = false; stK = k; const L = STU[k][2]; stD = L * 1.5 + 0.8; F[DEVT] = 1; };
+const studioPick = (k) => {
+  if (k === 5) { if (!NDL) return; stSurf = stTop = false; stDol = true; dolphinLeap(stX, stZ); SOLO.man = true; SOLO.line = true; Object.assign(SOLO.d, { x: stX - 20, z: stZ, hx: 1, hz: 0, jNext: 1e9 }); stD = 12; stPit = 0.12; wkReset(); F[DEVT] = 1; return; }
+  if (stDol) { stDol = false; SOLO.on = false; }
+  if (k !== 2) stSurf = stTop = false; stK = k; const L = STU[k][2]; stD = L * 1.5 + 0.8; F[DEVT] = 1;
+};
 function studioOn(on) {
-  stu = on; stSurf = stTop = false; wkReset();
+  stu = on; stSurf = stTop = false; if (stDol) { stDol = false; SOLO.on = false; } wkReset();
   if (on) {
     stX = 700; stY = -12; stZ = 0; stOff = 0;
     studioPick(stK);
@@ -1413,18 +1889,20 @@ function studio(dt) {
   stYaw += (kr - kl) * dt * 1.2; stPit += (kf - kb) * dt * 0.8; stPit = stPit < -1.45 ? -1.45 : stPit > 1.45 ? 1.45 : stPit;
   stY += (ku - kd) * dt * (ks ? 12 : stY > -3 ? 0.5 : 3); // (slowly near the surface, for the waterline)
   floorBelow(stX, stY, stZ); const lo = F[FLR] + L * 0.35 + 0.4, hi = L * 0.2; stY = stY < lo ? lo : stY > hi ? hi : stY; // (E takes it up through the surface and out of the water, to look at the waterline)
-  if (stSwim) stPh = (stPh + s[4] * dt / (L * s[3]) * TAU) % (TAU * 64);
-  const lim = max(8, L * 3); stOff += (kw - kbk) * dt * s[4] * (ks ? 3 : 1); stOff = stOff < -lim ? -lim : stOff > lim ? lim : stOff;
+  const ds = F[DT]; // (the creature's own motion on the game's clock: slowed by Y)
+  if (stSwim) stPh = (stPh + s[4] * ds / (L * s[3]) * TAU) % (TAU * 64);
+  const lim = max(8, L * 3); stOff += (kw - kbk) * ds * s[4] * (ks ? 3 : 1); stOff = stOff < -lim ? -lim : stOff > lim ? lim : stOff;
   let tx = stX, ty = stY, tz = stZ;
   if (stSurf) {
     const lap = TAU * STR, W = lap / 3 + RMP, yS = SURFY(L), dy = yS + 3;
-    if (stSwim) stA = (stA + s[4] * dt) % lap;
+    if (stSwim) stA = (stA + s[4] * ds) % lap;
     const a = stA / STR, w = stTop ? 1 : surfW(stA, W), pit = stTop ? 0 : Math.atan(dy * (surfW(stA + 0.5, W) - surfW(stA - 0.5, W))), cq = cos(pit);
     stSX = stX + STR * cos(a); stSY = -3 + dy * w; stSZ = stZ + STR * sin(a);
     stTx = -sin(a) * cq; stTy = sin(pit); stTz = cos(a) * cq;
     sharkWake(stSX, stSY, stSZ, stTx, stTz, L, stPh, -L / STR);
     tx = stSX; ty = stSY; tz = stSZ;
-  } else if (stK === 2 || stK === 4) sharkWake(stX + stOff, stY, stZ, 1, 0, L, stPh, 0); // (a shark brought up to the surface leaves a wake as W / S swim it)
+  } else if (stDol) { tx = SOLO.p[0]; ty = SOLO.p[1]; tz = SOLO.p[2]; } // (following the dolphin)
+  else if (stK === 2 || stK === 4) sharkWake(stX + stOff, stY, stZ, 1, 0, L, stPh, 0); // (a shark brought up to the surface leaves a wake as W / S swim it)
   const cp = cos(stPit);
   lookAt(tx + cos(stYaw) * cp * stD, ty + sin(stPit) * stD, tz + sin(stYaw) * cp * stD, tx, ty, tz);
   F[VX] = F[VY] = F[VZ] = 0;
@@ -1436,6 +1914,7 @@ function studioUB() {
   UB[68] = stX + stOff; UB[69] = stY; UB[70] = stZ; UB[71] = s[2]; UB[72] = 1; UB[73] = 0; UB[74] = 0; UB[75] = 0;
   if (stSurf) { UB[68] = stSX; UB[69] = stSY; UB[70] = stSZ; UB[72] = stTx; UB[73] = stTy; UB[74] = stTz; UB[75] = -s[2] / STR; } // (the circle's bend)
   UB[76] = s[1]; UB[77] = stPh; UB[78] = 0.37; UB[79] = s[1] === 4 ? 1.2 : 1;
+  if (stDol) UB[71] = 0; // (the dolphin alone)
 }
 canvas.addEventListener('mousedown', (e) => { if (stu && e.button === 0) stDrag = true; });
 addEventListener('mouseup', (e) => { if (e.button === 0) stDrag = false; });
@@ -1443,17 +1922,27 @@ addEventListener('mousemove', (e) => { if (stu && stDrag) { stYaw += e.movementX
 canvas.addEventListener('wheel', (e) => { if (!stu) return; e.preventDefault(); const L = STU[stK][2]; stD *= exp(e.deltaY * 0.001); stD = stD < L * 0.35 ? L * 0.35 : stD > L * 10 ? L * 10 : stD; }, { passive: false });
 
 // ---------------------------------------------------------------- developer mode (Ctrl+D)
-let dev = false;
+let dev = false, TSC = 1;
 const devPanel = () => {
   if (stu) {
     const s = STU[stK]; floorBelow(stX, stY, stZ);
     const sf = stSurf ? `surface swim${stTop ? ', all the way round at the surface' : ''}: ${(-stSY).toFixed(2)} m down, fin ${(finOut(stSY, s[2]) * 100).toFixed(0)}% out, ${(stA % (TAU * STR)).toFixed(0)} of ${(TAU * STR).toFixed(0)} m round` : '';
-    dv.textContent = `STUDIO  ·  ${s[0]}, ${s[2]} m long  ·  ${stSurf ? sf : `${stY > 0 ? `${stY.toFixed(2)} m above the surface` : `${(-stY).toFixed(2)} m down`}, the bottom ${(stY - F[FLR]).toFixed(1)} m below it${stK === 2 || stK === 4 ? `, fin ${(finOut(stY, s[2]) * 100).toFixed(0)}% out` : ''}`}  ·  ${stSwim ? 'swimming' : 'still'}\n`
+    const spd = TSC === 1 ? '' : `  ·  SLOW MOTION 1/${1 / TSC}`, JN = ['leap', 'porpoising', 'spin leap', 'tail-over-head'];
+    if (stDol) dv.textContent = `STUDIO  ·  spinner dolphin, 2 m long  ·  ${SOLO.d && SOLO.d.J ? `leaping: ${JN[SOLO.type]}` : SOLO.d && SOLO.d.prep ? `speeding up for: ${JN[SOLO.type]}` : (SOLO.hold ? 'held, swimming on the spot' : 'swimming on') + (SOLO.man ? ', waiting for you' : `, next: ${JN[SOLO.type]}`)}  ·  ${(-SOLO.p[1]).toFixed(2)} m down${spd}\n`
+      + `light x${F[LITE].toFixed(2)}  ·  camera ${stD.toFixed(1)} m away\n\n`
+      + `drag  turn round it     wheel  closer / farther     arrows  turn round it too\n`
+      + `Z  leap     X  porpoising     C  spin leap     V  tail-over-head     N  ${SOLO.man ? 'leap each kind in turn by itself' : 'leap only when told'}     Space  ${SOLO.hold ? 'swim on again' : 'stop here (swimming on the spot)'}\n`
+      + `Y  slow motion: 1/2, 1/4, 1/8, normal     J / K / L  splash sounds: dive in / big landing / breaking out (Shift: heard under the water)\n`
+      + `1  humpback     2  marlin     3  blacktip     4  dragonfish     5  grey reef shark     6  dolphin\n`
+      + `+ / -  light     0  light back to normal     T  torch     I  leave the studio     Ctrl+D  hide this`;
+    if (stDol) return;
+    dv.textContent = `STUDIO  ·  ${s[0]}, ${s[2]} m long  ·  ${stSurf ? sf : `${stY > 0 ? `${stY.toFixed(2)} m above the surface` : `${(-stY).toFixed(2)} m down`}, the bottom ${(stY - F[FLR]).toFixed(1)} m below it${stK === 2 || stK === 4 ? `, fin ${(finOut(stY, s[2]) * 100).toFixed(0)}% out` : ''}`}  ·  ${stSwim ? 'swimming' : 'still'}${spd}\n`
       + `light x${F[LITE].toFixed(2)}  ·  camera ${stD.toFixed(1)} m away\n\n`
       + `drag  turn round it     wheel  closer / farther     arrows  turn round it too\n`
       + `Q / E  deeper / shallower, up through the surface (Shift: faster)     W / S  swim it forward / back (Shift: faster)     R  back to the middle\n`
+      + `J / K / L  splash sounds: dive in / big landing / breaking out (Shift: heard under the water)     Y  slow motion: 1/2, 1/4, 1/8, normal\n`
       + `Space  ${stSwim ? 'hold it still' : 'let it swim'}     U  ${!stSurf ? 'surface swim (blacktip): round a circle with its fin out all the way' : stTop ? 'surface swim rising and diving, as in the lagoon' : 'back to swimming in place'}\n`
-      + `1  humpback     2  marlin     3  blacktip     4  dragonfish     5  grey reef shark\n`
+      + `1  humpback     2  marlin     3  blacktip     4  dragonfish     5  grey reef shark     6  dolphin${NDL ? ', leaping' : ' (High detail only)'}\n`
       + `+ / -  light     0  light back to normal     T  torch     I  leave the studio     Ctrl+D  hide this`;
     return;
   }
@@ -1465,7 +1954,8 @@ const devPanel = () => {
     + `light        x${F[LITE].toFixed(2)} (under water x${(UWL * F[LITE]).toFixed(2)} of the light above)\n`
     + `on the reef  ${NMANTA} manta${NMANTA > 1 ? 's' : ''}, ${nShark} blacktip${nShark > 1 ? 's' : ''}${nShark < NSHARK ? ` (of ${NSHARK}: no room found for more)` : ''}${BT[2] && BT[2].sw ? `, the 3rd surfacing round the lagoon (fin ${(finOut(BT[2].yNow ?? BT[2].y, BT[2].L) * 100).toFixed(0)}% out)` : ''}\n`
     + `called deep  ${DV[3] ? `lanternfish ${hypot(DV[0] - F[CX], DV[1] - F[CY], DV[2] - F[CZ]).toFixed(0)} m away, ${(-DV[1]).toFixed(0)} m down` : 'no lanternfish'}  ·  ${DV[7] ? `dragonfish ${hypot(DV[4] - F[CX], DV[5] - F[CY], DV[6] - F[CZ]).toFixed(0)} m away, ${(-DV[5]).toFixed(0)} m down` : 'no dragonfish'}\n`
-    + `sardines     ${SC[0] ? `${hypot(schoolX() - F[CX], schoolZ() - F[CZ]).toFixed(0)} m away, ${(-SC[5]).toFixed(0)} m down, ${SC[8] ? 'a marlin hunting round them' : 'no marlin'}` : 'none'}\n\n`;
+    + `sardines     ${SC[0] ? `${hypot(schoolX() - F[CX], schoolZ() - F[CZ]).toFixed(0)} m away, ${(-SC[5]).toFixed(0)} m down, ${SC[8] ? 'a marlin hunting round them' : 'no marlin'}` : 'none'}\n`
+    + `dolphins     pod of ${NDL} (${NCALF} calf${NCALF > 1 ? 'ves' : ''}): ${dlpState()}\n\n`;
   const names = ['humpback', 'her calf', 'marlin', 'grey reef'], nearReef = hypot(F[CX], F[CZ]) < 330;
   for (let i = 0; i < BIGS.length; i++) {
     const o = 68 + i * 12, b = BIGS[i], L = b[11] < 0 ? i : b[11], st = SW[L * SWN];
@@ -1478,7 +1968,7 @@ const devPanel = () => {
     const dx = UB[o] - F[CX], dy = UB[o + 1] - F[CY], dz = UB[o + 2] - F[CZ], past = st !== 3 && F[TIME] - SW[L * SWN + 1] > 2 * SW[L * SWN + 9] / BIGS[L][3];
     s += `${sqrt(dx * dx + dy * dy + dz * dz).toFixed(0).padStart(4)} m away, ${(-UB[o + 1]).toFixed(1)} m down, ${UB[o + 3].toFixed(1)} m long, floor ${(-sandH(UB[o], UB[o + 2])).toFixed(0)} m  ·  ${st === 3 ? 'hunting round the sardines' : st === 2 ? 'called up' : 'its own pass'}${past ? ', diving away' : ''}\n`;
   }
-  dv.textContent = s + `\nZ  call the whales     X  call the marlin     G  call the grey reef shark     V  call the sardines     L  lanternfish     A  dragonfish     J  jellies (one, a few, a swarm)\nF  ${['a blacktip circling you at the surface, fin out', 'the blacktip rising and diving instead', 'the surface blacktip away'][SFC.on]}     C  send them all away     + / -  light     0  light back to normal     T  torch     1-6  viewpoints     I  studio`;
+  dv.textContent = s + `\nZ  call the whales     X  call the marlin     G  call the grey reef shark     V  call the sardines     L  lanternfish     A  dragonfish     J  jellies (one, a few, a swarm)\nF  ${['a blacktip circling you at the surface, fin out', 'the blacktip rising and diving instead', 'the surface blacktip away'][SFC.on]}\nB  dolphins passing by     N  dolphins hunting sardines     O  a lone dolphin circling you, leaping each kind in turn (O again: gone)     C  send them all away     Y  slow motion (${TSC === 1 ? 'off' : `1/${1 / TSC}`})     + / -  light     0  light back to normal     T  torch     1-6  viewpoints     I  studio`;
 };
 const devT = () => { dev = !dev; dv.style.display = dev ? 'block' : 'none'; F[DEVT] = 1; };
 
@@ -1504,7 +1994,7 @@ function frame(now) {
     if (was !== pix + det) keep('abyssal', [LV, pix < top ? pix | 0 : '', det]); // nothing kept at full resolution
     dynN = dynT = dynG = dynGN = 0; resize();
   }
-  F[TIME] += dt; F[DT] = dt;
+  F[TIME] += dt * TSC; F[DT] = dt * TSC; // (Y: everything but you and the camera at 1/2, 1/4 or 1/8 speed, to watch it closely)
   {
     // touch: holding the finger away from where it went down keeps turning, like a joystick
     if (tId >= 0) {
@@ -1517,10 +2007,12 @@ function frame(now) {
     const ax = lkx * kq, ay = lky * kq; lkx -= ax; lky -= ay; l2x += ax; l2y += ay;
     const dyw = l2x * kq, dpt = l2y * kq; l2x -= dyw; l2y -= dpt;
     const yaw = F[YAW] + dyw; let pitch = F[PIT] - dpt; pitch = pitch < -1.55 ? -1.55 : pitch > 1.55 ? 1.55 : pitch;
-    const sp = ks || tN > 1 ? 26 : 7, k = 1 - exp(-dt * 4.5), mf = tId >= 0 ? 0.7 : kf - kb, mr = kr - kl, mu = ku - kd, cp = cos(pitch), sy = sin(yaw), cw = cos(yaw);
+    const sp = !snork && (ks || tN > 1) ? 26 : 7, k = 1 - exp(-dt * 4.5), mf = tId >= 0 ? 0.7 : kf - kb, mr = kr - kl, mu = ku - kd, cp = cos(pitch), sy = sin(yaw), cw = cos(yaw);
     const vx = F[VX] + ((sy * cp * mf + cw * mr) * sp - F[VX]) * k, vy = F[VY] + ((sin(pitch) * mf + mu) * sp - F[VY]) * k, vz = F[VZ] + ((-cw * cp * mf + sy * mr) * sp - F[VZ]) * k;
     const x = F[CX] + vx * dt, z = F[CZ] + vz * dt; let y = F[CY] + vy * dt;
-    if (y > HEAD) { y = HEAD; } // no walls around the sea: the sand below, and above it you can put your head out of the water
+    // no walls around the sea: the sand below; above, snorkelling, your head out of the water, swimming free, up to 30 m
+    // into the air (switching to the snorkel up there: you come down, quickly)
+    if (snork ? y > HEAD : y > SKY) { y = snork ? max(HEAD, F[CY] - 12 * dt) : SKY; }
 
     F[YAW] = yaw; F[PIT] = pitch; F[VX] = vx; F[VY] = vy; F[VZ] = vz; F[MX] = x - F[CX]; F[MY] = y - F[CY]; F[MZ] = z - F[CZ];
     collide();
@@ -1528,6 +2020,8 @@ function frame(now) {
   if (stu) studio(dt);
   const c0 = performance.now(); render(); CPU[0] += performance.now() - c0; CPU[1]++;
   if (dev && (F[DEVT] += dtr / 1000) > 0.25) { F[DEVT] = 0; devPanel(); }
+  // (the snorkel's dive computer, 4 times a second: how deep you are, and the bottom below you)
+  if (snork && (dcT += dtr / 1000) > 0.25) { dcT = 0; floorBelow(F[CX], F[CY], F[CZ]); dcEl.textContent = `DEPTH ${max(0, -F[CY]).toFixed(1)} m    BOTTOM ${max(0, -F[FLR]).toFixed(1)} m`; }
   if (hud) {
     hN++; if (dtr > hMax) hMax = dtr; if (dtr < hMin) hMin = dtr; if (dtr > hPer * 1.5) { hLate++; hTot++; }
     F[HUDT] += dtr / 1000;
@@ -1553,9 +2047,19 @@ const key = (e, v) => {
       else if (e.code === 'KeyM') mute();
       else if (e.code === 'KeyT') torchT();
       else if (e.code === 'Escape') ui(true);
-      else if (stu && e.code >= 'Digit1' && e.code <= 'Digit5') studioPick(e.code.charCodeAt(5) - 49);
+      else if (stu && e.code >= 'Digit1' && e.code <= 'Digit6') studioPick(e.code.charCodeAt(5) - 49);
+      // (the studio's dolphin: Z X C V a leap of that kind, after a short burst of speed, if it is not already at one; N
+      // leaping each kind in turn by itself, or only when told)
+      else if (stu && stDol && SOLO.on && ['KeyZ', 'KeyX', 'KeyC', 'KeyV'].includes(e.code)) {
+        const d = SOLO.d; if (!d.J && !d.prep) { SOLO.type = ['KeyZ', 'KeyX', 'KeyC', 'KeyV'].indexOf(e.code); d.prep = F[TIME] + 1.2; d.prepT = SOLO.type; } F[DEVT] = 1; }
+      else if (stu && stDol && SOLO.on && e.code === 'KeyN') { SOLO.man = !SOLO.man; SOLO.d.jNext = SOLO.man ? 1e9 : F[TIME] + 1; F[DEVT] = 1; }
+      else if ((stu || dev) && e.code === 'KeyY') { TSC = TSC === 1 ? 0.5 : TSC === 0.5 ? 0.25 : TSC === 0.25 ? 0.125 : 1; F[DEVT] = 1; }
+      else if (stu && stDol && SOLO.on && e.code === 'Space') { SOLO.hold = !SOLO.hold; F[DEVT] = 1; e.preventDefault(); }
       else if (stu && e.code === 'Space') { stSwim = !stSwim; e.preventDefault(); }
       else if (stu && e.code === 'KeyR') stOff = 0;
+      // (the splash sounds, to listen to: J a dive in, K a big landing on the flank, L breaking out of the water; as heard
+      // above the water, with Shift from under it)
+      else if (stu && (e.code === 'KeyJ' || e.code === 'KeyK' || e.code === 'KeyL')) { sound(); if (SPL.snd) SPL.snd(e.code !== 'KeyL', 1, e.code === 'KeyK' ? 0.9 : 0, ks); }
       else if (stu && e.code === 'KeyU') { // (U: fin out all the way round, then rising and diving, then off)
         if (!stSurf) { studioPick(2); stSurf = stTop = true; } else if (stTop) stTop = false; else stSurf = false;
         stA = 0; wkReset(); F[DEVT] = 1; }
@@ -1572,6 +2076,9 @@ const key = (e, v) => {
       else if (e.code === 'KeyL') callDeep(false);
       else if (e.code === 'KeyA') callDeep(true);
       else if (e.code === 'KeyF') callSurf();
+      else if (e.code === 'KeyB') callDolphins();
+      else if (e.code === 'KeyN') callDolphinHunt();
+      else if (e.code === 'KeyO') dolphinLeap();
       else if (e.code === 'KeyJ') callJellies();
       else if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') F[LITE] = min(F[LITE] * 1.25, 20);
       else if (e.key === '-' || e.code === 'NumpadSubtract') F[LITE] = max(F[LITE] / 1.25, 0.05);
@@ -1630,6 +2137,17 @@ bDive.onclick = go; $('o').onclick = () => ui(true); $('t').onclick = () => { so
   const bs = $('st').querySelectorAll('button'), show = () => bs.forEach((b, k) => { b.className = k === (hud ? (SPLIT ? 2 : 1) : 0) ? 'on' : ''; });
   bs.forEach((b, k) => { b.onclick = () => { hud = k > 0; SPLIT = k === 2; hTot = 0; hPer = 1e9; info.textContent = ''; TS2.fill(0); TSN2[0] = 0; show(); }; });
   show(); statsShow = show;
+}
+// the menu's Mode switch: free swim (as it was) or snorkel
+let dcT = 0; const dcEl = $('dc');
+{
+  const bs = $('sn').querySelectorAll('button'), set = (on) => {
+    snork = on; bs.forEach((b, k) => { b.className = k === (on ? 1 : 0) ? 'on' : ''; });
+    $('mk').classList.toggle('on', on); dcEl.classList.toggle('on', on); dcT = 1;
+  };
+  let s0 = false; try { s0 = localStorage.atollSnorkel === '1'; } catch {}
+  set(s0);
+  bs.forEach((b, k) => { b.onclick = () => { set(k === 1); keep('atollSnorkel', k ? '1' : '0'); }; });
 }
 // the menu's Light slider: the same multiplier as + and - in developer mode, 0.35-2.8 (in even steps of its log),
 // kept for the next visit

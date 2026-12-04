@@ -1,0 +1,585 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Atoll: Outer reef · sound tuner</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+html,body{margin:0;background:#03131c;color:#e8fbff;font:14px/1.4 system-ui,sans-serif}
+header{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 14px;background:#021018f2;border-bottom:1px solid #7ff3ff33}
+h1{font-size:16px;margin:0 12px 0 0}
+button{font:600 13px system-ui;color:#e8fbff;background:#06303d;border:0;box-shadow:inset 0 0 0 1px #7ff3ff88;border-radius:7px;padding:6px 11px;cursor:pointer}
+button:hover{background:#0a4a5c} button.on{background:#19c3d6;color:#03222d;box-shadow:none} button.play{background:#0d5a3a}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(430px,1fr));gap:12px;padding:12px}
+section{background:#04202b;border:1px solid #7ff3ff2a;border-radius:10px;padding:10px 12px}
+h2{font-size:14px;margin:0 0 4px;display:flex;justify-content:space-between;gap:6px;align-items:center}
+.note{color:#9cc9d4;font-size:12px;margin:0 0 8px}
+.btns{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+label{display:grid;grid-template-columns:190px 1fr 74px 22px;gap:8px;align-items:center;font-size:12.5px;padding:2px 0}
+label.ch span{color:#ffd27a} input[type=range]{width:100%}
+input[type=number]{width:70px;background:#021018;color:#e8fbff;border:1px solid #7ff3ff44;border-radius:4px;font:12px ui-monospace,monospace}
+label button{padding:0 5px;font-size:11px}
+#msg{color:#9cf0a8;font-size:12.5px}
+</style></head><body>
+<header><h1>Sound tuner</h1>
+<button id=start>▶ Start sound</button>
+<button id=uw>Listening: above the water</button>
+<button id=rep>Repeat: off</button>
+<button id=cpc>Copy changed values</button><button id=cpa>Copy all values</button><button id=rsa>Reset all</button>
+<span id=msg>Click Start, then play any sound. Changed values show in yellow.</span></header>
+<main id=m></main>
+<script>
+// (what the game would set: here nothing else plays by itself)
+const F = new Float64Array(64), CX = 0, CY = 1, CZ = 2, WHD = 31, WHP = 32, DLD = 40, DLPN = 41, DLS = 42, DLA = 43;
+F[CY] = -5; F[WHD] = 1e9; F[DLD] = 1e9; let snork = false, menu = false; const SPL = {};
+// ============================================================================
+// math + procedural helpers (load-time only unless noted)
+// ============================================================================
+const { sin, cos, sqrt, min, max, abs, floor, PI, pow, atan2, hypot, exp, round } = Math;
+const TAU = PI * 2;
+let _seed = 20261110;
+const rnd = () => {
+  _seed = (_seed + 0x6D2B79F5) | 0;
+  let t = Math.imul(_seed ^ (_seed >>> 15), 1 | _seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+const rr = (a, b) => a + (b - a) * rnd();
+// each generator system starts its own random stream, so the systems stay independent
+const rseed = (s) => { _seed = (20261110 + Math.imul(s, 7919)) | 0; };
+const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
+const mix = (a, b, t) => a + (b - a) * t;
+const sstep = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
+
+const ihash = (x, y, z) => {
+  let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(z, 1274126177)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+};
+const vnoise = (x, y, z) => {
+  const ix = floor(x), iy = floor(y), iz = floor(z);
+  let fx = x - ix, fy = y - iy, fz = z - iz;
+  fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy); fz = fz * fz * (3 - 2 * fz);
+  const a = mix(mix(ihash(ix, iy, iz), ihash(ix + 1, iy, iz), fx), mix(ihash(ix, iy + 1, iz), ihash(ix + 1, iy + 1, iz), fx), fy);
+  const b = mix(mix(ihash(ix, iy, iz + 1), ihash(ix + 1, iy, iz + 1), fx), mix(ihash(ix, iy + 1, iz + 1), ihash(ix + 1, iy + 1, iz + 1), fx), fy);
+  return mix(a, b, fz);
+};
+const fbm = (x, y, z, o = 4) => {
+  let a = 0.5, s = 0;
+  for (let i = 0; i < o; i++) { s += a * vnoise(x, y, z); x = x * 2.03 + 17.1; y = y * 2.03 + 31.7; z = z * 2.03 + 5.3; a *= 0.5; }
+  return s / (1 - 2 * a);
+};
+
+// quaternion helpers (return plain arrays; load-time only)
+const qAxis = (x, y, z, a) => { const l = hypot(x, y, z) || 1, s = sin(a / 2) / l; return [x * s, y * s, z * s, cos(a / 2)]; };
+const qMul = (a, b) => [
+  a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+  a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+  a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+  a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
+const qRand = () => { const q = [rr(-1, 1), rr(-1, 1), rr(-1, 1), rr(-1, 1)]; const l = hypot(...q) || 1; return q.map((v) => v / l); };
+// shortest rotation taking +Y to n
+const qFromY = (nx, ny, nz) => {
+  if (ny < -0.9999) return [1, 0, 0, 0];
+  const q = [nz, 0, -nx, 1 + ny]; const l = hypot(...q); return q.map((v) => v / l);
+};
+
+// world grid
+const NX = 512, NY = 80, NZ = 512, VS = 0.75, OX = -192, OY = -56, OZ = -192;
+const CELLS = 16, CELLW = 24; // culling grid over XZ
+const NCHUNK = 7; // 3 small + 3 large rock chunk meshes + pebbles
+
+// ---------------------------------------------------------------- naive surface nets
+// D: scalar field (>0 inside), dims nx,ny,nz. Returns grid-space positions + triangle indices.
+function surfaceNets(D, nx, ny, nz) {
+  let pos = new Float32Array(1 << 20), nv = 0;
+  let idx = new Uint32Array(1 << 21), ni = 0;
+  const sl = nx * ny;
+  let cur = new Int32Array(sl), prev = new Int32Array(sl);
+  for (let z = 0; z < nz - 1; z++) {
+    for (let y = 0; y < ny - 1; y++) {
+      let i0 = nx * (y + ny * z);
+      for (let x = 0; x < nx - 1; x++, i0++) {
+        const d0 = D[i0], d1 = D[i0 + 1], d2 = D[i0 + nx], d3 = D[i0 + nx + 1];
+        const d4 = D[i0 + sl], d5 = D[i0 + sl + 1], d6 = D[i0 + sl + nx], d7 = D[i0 + sl + nx + 1];
+        const m = (d0 > 0) | ((d1 > 0) << 1) | ((d2 > 0) << 2) | ((d3 > 0) << 3) | ((d4 > 0) << 4) | ((d5 > 0) << 5) | ((d6 > 0) << 6) | ((d7 > 0) << 7);
+        if (m === 0 || m === 255) continue;
+        let sx = 0, sy = 0, sz = 0, n = 0, t;
+        if ((d0 > 0) !== (d1 > 0)) { t = d0 / (d0 - d1); sx += t; n++; }
+        if ((d2 > 0) !== (d3 > 0)) { t = d2 / (d2 - d3); sx += t; sy += 1; n++; }
+        if ((d4 > 0) !== (d5 > 0)) { t = d4 / (d4 - d5); sx += t; sz += 1; n++; }
+        if ((d6 > 0) !== (d7 > 0)) { t = d6 / (d6 - d7); sx += t; sy += 1; sz += 1; n++; }
+        if ((d0 > 0) !== (d2 > 0)) { t = d0 / (d0 - d2); sy += t; n++; }
+        if ((d1 > 0) !== (d3 > 0)) { t = d1 / (d1 - d3); sy += t; sx += 1; n++; }
+        if ((d4 > 0) !== (d6 > 0)) { t = d4 / (d4 - d6); sy += t; sz += 1; n++; }
+        if ((d5 > 0) !== (d7 > 0)) { t = d5 / (d5 - d7); sy += t; sx += 1; sz += 1; n++; }
+        if ((d0 > 0) !== (d4 > 0)) { t = d0 / (d0 - d4); sz += t; n++; }
+        if ((d1 > 0) !== (d5 > 0)) { t = d1 / (d1 - d5); sz += t; sx += 1; n++; }
+        if ((d2 > 0) !== (d6 > 0)) { t = d2 / (d2 - d6); sz += t; sy += 1; n++; }
+        if ((d3 > 0) !== (d7 > 0)) { t = d3 / (d3 - d7); sz += t; sx += 1; sy += 1; n++; }
+        if (nv * 3 + 3 > pos.length) { const p2 = new Float32Array(pos.length * 2); p2.set(pos); pos = p2; }
+        const vi = nv++;
+        pos[vi * 3] = x + sx / n; pos[vi * 3 + 1] = y + sy / n; pos[vi * 3 + 2] = z + sz / n;
+        const ci = x + nx * y;
+        cur[ci] = vi;
+        if (ni + 18 > idx.length) { const i2 = new Uint32Array(idx.length * 2); i2.set(idx); idx = i2; }
+        const s0 = d0 > 0;
+        let a, b, c, d;
+        if ((d1 > 0) !== s0 && y > 0 && z > 0) {
+          a = vi; b = cur[ci - nx]; c = prev[ci - nx]; d = prev[ci];
+          if (s0) { idx[ni++] = a; idx[ni++] = b; idx[ni++] = c; idx[ni++] = a; idx[ni++] = c; idx[ni++] = d; }
+          else { idx[ni++] = a; idx[ni++] = c; idx[ni++] = b; idx[ni++] = a; idx[ni++] = d; idx[ni++] = c; }
+        }
+        if ((d2 > 0) !== s0 && x > 0 && z > 0) {
+          a = vi; b = prev[ci]; c = prev[ci - 1]; d = cur[ci - 1];
+          if (s0) { idx[ni++] = a; idx[ni++] = b; idx[ni++] = c; idx[ni++] = a; idx[ni++] = c; idx[ni++] = d; }
+          else { idx[ni++] = a; idx[ni++] = c; idx[ni++] = b; idx[ni++] = a; idx[ni++] = d; idx[ni++] = c; }
+        }
+        if ((d4 > 0) !== s0 && x > 0 && y > 0) {
+          a = vi; b = cur[ci - 1]; c = cur[ci - 1 - nx]; d = cur[ci - nx];
+          if (s0) { idx[ni++] = a; idx[ni++] = b; idx[ni++] = c; idx[ni++] = a; idx[ni++] = c; idx[ni++] = d; }
+          else { idx[ni++] = a; idx[ni++] = c; idx[ni++] = b; idx[ni++] = a; idx[ni++] = d; idx[ni++] = c; }
+        }
+      }
+    }
+    const tmp = cur; cur = prev; prev = tmp;
+  }
+  return { pos: pos.subarray(0, nv * 3), idx: idx.subarray(0, ni), nv, ni };
+}
+
+// trilinear sampler factory over a scalar grid (grid coords)
+const sampler3 = (D, nx, ny, nz) => (x, y, z) => {
+  x = clamp(x, 0, nx - 1.001); y = clamp(y, 0, ny - 1.001); z = clamp(z, 0, nz - 1.001);
+  const ix = x | 0, iy = y | 0, iz = z | 0, fx = x - ix, fy = y - iy, fz = z - iz;
+  const i = ix + nx * (iy + ny * iz), sl = nx * ny;
+  const a = mix(mix(D[i], D[i + 1], fx), mix(D[i + nx], D[i + nx + 1], fx), fy);
+  const b = mix(mix(D[i + sl], D[i + sl + 1], fx), mix(D[i + sl + nx], D[i + sl + nx + 1], fx), fy);
+  return mix(a, b, fz);
+};
+
+// ---------------------------------------------------------------- mesh builder (solid vertex format: f32x3 pos, snorm8x4 normal+aux)
+class Mesh {
+  constructor() { this.p = []; this.i = []; this.aux = []; }
+  v(x, y, z, aux = 1) { this.p.push(x, y, z); this.aux.push(aux); return this.p.length / 3 - 1; }
+  tri(a, b, c) { this.i.push(a, b, c); }
+  quad(a, b, c, d) { this.i.push(a, b, c, a, c, d); }
+  // box-section sweep along a polyline; faces get their own vertices (hard edges)
+  sweep(pts, w, h, upFn, caps = true) {
+    const rings = [];
+    for (let k = 0; k < pts.length; k++) {
+      const p = pts[k], a = pts[max(k - 1, 0)], b = pts[min(k + 1, pts.length - 1)];
+      let tx = b[0] - a[0], ty = b[1] - a[1], tz = b[2] - a[2]; const tl = hypot(tx, ty, tz) || 1; tx /= tl; ty /= tl; tz /= tl;
+      const u0 = upFn ? upFn(p, k) : [0, 1, 0];
+      let sx = u0[1] * tz - u0[2] * ty, sy = u0[2] * tx - u0[0] * tz, sz = u0[0] * ty - u0[1] * tx; const sl = hypot(sx, sy, sz) || 1; sx /= sl; sy /= sl; sz /= sl;
+      const ux = ty * sz - tz * sy, uy = tz * sx - tx * sz, uz = tx * sy - ty * sx;
+      const ww = typeof w === 'function' ? w(k) : w, hh = typeof h === 'function' ? h(k) : h;
+      const c = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([e, f]) => [p[0] + sx * e * ww / 2 + ux * f * hh / 2, p[1] + sy * e * ww / 2 + uy * f * hh / 2, p[2] + sz * e * ww / 2 + uz * f * hh / 2]);
+      const r = [];
+      for (let s = 0; s < 4; s++) { r.push(this.v(...c[s]), this.v(...c[(s + 1) % 4])); }
+      rings.push(r);
+      if (caps && (k === 0 || k === pts.length - 1)) {
+        const q = c.map((cc) => this.v(...cc));
+        if (k === 0) this.quad(q[0], q[1], q[2], q[3]); else this.quad(q[3], q[2], q[1], q[0]);
+      }
+    }
+    for (let k = 0; k < rings.length - 1; k++) for (let s = 0; s < 4; s++) {
+      const a = rings[k][s * 2], b = rings[k][s * 2 + 1], c = rings[k + 1][s * 2 + 1], d = rings[k + 1][s * 2];
+      this.quad(a, d, c, b);
+    }
+  }
+  // round tube along polyline with radius function
+  tube(pts, rad, sides = 6, capEnd = true, auxFn = null) {
+    const rings = [];
+    let ux = 0.31, uy = 0.9, uz = 0.3;
+    for (let k = 0; k < pts.length; k++) {
+      const p = pts[k], a = pts[max(k - 1, 0)], b = pts[min(k + 1, pts.length - 1)];
+      let tx = b[0] - a[0], ty = b[1] - a[1], tz = b[2] - a[2]; const tl = hypot(tx, ty, tz) || 1; tx /= tl; ty /= tl; tz /= tl;
+      let sx = uy * tz - uz * ty, sy = uz * tx - ux * tz, sz = ux * ty - uy * tx; const sl = hypot(sx, sy, sz) || 1; sx /= sl; sy /= sl; sz /= sl;
+      ux = ty * sz - tz * sy; uy = tz * sx - tx * sz; uz = tx * sy - ty * sx;
+      const r = typeof rad === 'function' ? rad(k) : rad, ring = [];
+      for (let s = 0; s < sides; s++) { const an = s / sides * TAU; ring.push(this.v(p[0] + (sx * cos(an) + ux * sin(an)) * r, p[1] + (sy * cos(an) + uy * sin(an)) * r, p[2] + (sz * cos(an) + uz * sin(an)) * r, auxFn ? auxFn(k) : min(1, 0.35 + 0.65 * k / (pts.length - 1)))); }
+      rings.push(ring);
+    }
+    for (let k = 0; k < rings.length - 1; k++) for (let s = 0; s < sides; s++) {
+      const s2 = (s + 1) % sides; this.quad(rings[k][s], rings[k][s2], rings[k + 1][s2], rings[k + 1][s]);
+    }
+    if (capEnd) { const e = pts[pts.length - 1], c = this.v(e[0], e[1], e[2], auxFn ? auxFn(pts.length - 1) : 1); const r = rings[rings.length - 1]; for (let s = 0; s < sides; s++) this.tri(r[s], r[(s + 1) % sides], c); }
+  }
+  // returns {vb: ArrayBuffer, ib: Uint32Array}; normals area-weighted; aux -> normal.w
+  build(nrmFn) {
+    const n = this.p.length / 3, P = this.p, I = this.i, N = new Float32Array(n * 3);
+    for (let t = 0; t < I.length; t += 3) {
+      const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
+      const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      for (const k of [a, b, c]) { N[k] += nx; N[k + 1] += ny; N[k + 2] += nz; }
+    }
+    const vb = new ArrayBuffer(n * 16), f = new Float32Array(vb), s = new Int8Array(vb);
+    for (let k = 0; k < n; k++) {
+      let nx = N[k * 3], ny = N[k * 3 + 1], nz = N[k * 3 + 2];
+      if (nrmFn) { const q = nrmFn(P[k * 3], P[k * 3 + 1], P[k * 3 + 2], nx, ny, nz); nx = q[0]; ny = q[1]; nz = q[2]; }
+      const l = hypot(nx, ny, nz) || 1;
+      f[k * 4] = P[k * 3]; f[k * 4 + 1] = P[k * 3 + 1]; f[k * 4 + 2] = P[k * 3 + 2];
+      s[k * 16 + 12] = round(nx / l * 127); s[k * 16 + 13] = round(ny / l * 127); s[k * 16 + 14] = round(nz / l * 127); s[k * 16 + 15] = round(clamp(this.aux[k], -1, 1) * 127);
+    }
+    return { vb, ib: new Uint32Array(I), nv: n };
+  }
+}
+
+// icosphere with shared vertices
+function icosphere(sub, fn) {
+  const m = new Mesh(), t = (1 + sqrt(5)) / 2;
+  let V = [[-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t], [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1]].map((v) => { const l = hypot(...v); return v.map((c) => c / l); });
+  let F = [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8], [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]];
+  for (let s = 0; s < sub; s++) {
+    const cache = new Map(), F2 = [];
+    const mid = (a, b) => {
+      const key = a < b ? a * 65536 + b : b * 65536 + a;
+      let r = cache.get(key);
+      if (r === undefined) { const p = [0, 1, 2].map((k) => V[a][k] + V[b][k]); const l = hypot(...p); V.push(p.map((c) => c / l)); r = V.length - 1; cache.set(key, r); }
+      return r;
+    };
+    for (const [a, b, c] of F) { const ab = mid(a, b), bc = mid(b, c), ca = mid(c, a); F2.push([a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]); }
+    F = F2;
+  }
+  for (const v of V) { const p = fn ? fn(v[0], v[1], v[2]) : v; m.v(p[0], p[1], p[2]); }
+  for (const f of F) m.tri(f[0], f[1], f[2]);
+  return m;
+}
+
+// ============================================================================
+// audio: procedural underwater ambience (no sample files)
+// ============================================================================
+// A fixed Web Audio graph, built on the first click / key / touch and driven by a 10 Hz timer, not the frame loop.
+// Kept spare: a splash as you go through the surface, a little low bubbling while you are under, whale calls (only with
+// a humpback within 400 m, from her side), dolphins whistling and clicking (within 150 m; both barely heard above the
+// water), the dolphins' splashes, in snorkel mode your breathing through a regulator, and the click of the torch.
+//
+// SNDP: every sound's settings, [value, lowest, highest, what it is] - the game uses the values; the sound tuner page
+// (tools/mktuner.mjs) makes a slider of each, to find them by ear. Times in seconds, frequencies in Hz.
+const SNDP = {
+  splashSmall: { // a dolphin diving back in (a leap, a porpoising hop)
+    time: [1.75, 0.25, 4, 'all its times x'], pitch: [1.08, 0.25, 4, 'all its frequencies x'], vol: [0.681, 0, 3, 'level x'],
+    slapVol: [0.69, 0, 3, 'slap: level'], slapAtt: [0.041, 0.001, 0.1, 'slap: attack'], slapDecay: [0.098, 0.01, 1, 'slap: fade'],
+    slapLo: [89.8, 50, 3000, 'slap: lowest (cut below)'], slapHi: [2945, 500, 12000, 'slap: highest (cut above)'],
+    thumpVol: [0.174, 0, 1.5, 'thud: level'], thumpDelay: [0.046, 0, 0.5, 'thud: after the slap'], thumpDecay: [0.14, 0.01, 1.5, 'thud: fade'], thumpHi: [200, 40, 1000, 'thud: highest'],
+    rainVol: [0.251, 0, 1.5, 'rain back: level'], rainLen: [0.792, 0.5, 8, 'rain back: length'], rainF: [1400, 200, 6000, 'rain back: centre'], rainLowF: [600, 100, 3000, 'rain back: lower band centre'], rainLow: [0.6, 0, 2, 'rain back: lower band level'],
+    patN: [16, 0, 200, 'patter: drops'], patDelay: [0.28, 0, 1, 'patter: starts after'], patSpan: [0.7, 0.1, 6, 'patter: lasts'], patLo: [800, 100, 10000, 'patter: lowest'], patHi: [2600, 100, 12000, 'patter: highest'], patVol: [0.21, 0, 1, 'patter: level'],
+    bubN: [22, 0, 150, 'bubbles: how many'], bubDelay: [0.22, 0, 1, 'bubbles: start after'], bubSpan: [0.6, 0.1, 5, 'bubbles: last'], bubLo: [350, 50, 5000, 'bubbles: lowest'], bubHi: [1100, 50, 6000, 'bubbles: highest'],
+    bubRise: [1.35, 1, 3, 'bubbles: pitch rise x'], bubVol: [0.065, 0, 0.5, 'bubbles: level'], bubDecay: [0.025, 0.005, 0.2, 'bubbles: ring'],
+    wet: [0.25, 0, 1.5, 'reverb'],
+  },
+  splashBig: { // a dolphin landing flat (on its side after a spin, on its back after a tail-over-head)
+    time: [1, 0.25, 4, 'all its times x'], pitch: [1, 0.25, 4, 'all its frequencies x'], vol: [1, 0, 3, 'level x'],
+    slapVol: [1.3, 0, 3, 'slap: level'], slapAtt: [0.012, 0.001, 0.1, 'slap: attack'], slapDecay: [0.18, 0.01, 1, 'slap: fade'],
+    slapLo: [267, 50, 3000, 'slap: lowest (cut below)'], slapHi: [3240, 500, 12000, 'slap: highest (cut above)'],
+    thumpVol: [0.3, 0, 1.5, 'thud: level'], thumpDelay: [0.01, 0, 0.5, 'thud: after the slap'], thumpDecay: [0.3, 0.01, 1.5, 'thud: fade'], thumpHi: [200, 40, 1000, 'thud: highest'],
+    rainVol: [0.42, 0, 1.5, 'rain back: level'], rainLen: [2.18, 0.5, 8, 'rain back: length'], rainF: [1400, 200, 6000, 'rain back: centre'], rainLowF: [600, 100, 3000, 'rain back: lower band centre'], rainLow: [0.6, 0, 2, 'rain back: lower band level'],
+    patN: [70, 0, 200, 'patter: drops'], patDelay: [0.28, 0, 1, 'patter: starts after'], patSpan: [3.1, 0.1, 6, 'patter: lasts'], patLo: [800, 100, 10000, 'patter: lowest'], patHi: [2600, 100, 12000, 'patter: highest'], patVol: [0.21, 0, 1, 'patter: level'],
+    bubN: [34, 0, 150, 'bubbles: how many'], bubDelay: [0.22, 0, 1, 'bubbles: start after'], bubSpan: [1.9, 0.1, 5, 'bubbles: last'], bubLo: [350, 50, 5000, 'bubbles: lowest'], bubHi: [1100, 50, 6000, 'bubbles: highest'],
+    bubRise: [1.35, 1, 3, 'bubbles: pitch rise x'], bubVol: [0.065, 0, 0.5, 'bubbles: level'], bubDecay: [0.025, 0.005, 0.2, 'bubbles: ring'],
+    wet: [0.25, 0, 1.5, 'reverb'],
+  },
+  splashExit: { // a dolphin breaking out of the water into a leap
+    time: [0.497, 0.25, 4, 'all its times x'], pitch: [0.351, 0.25, 4, 'all its frequencies x'], vol: [0.753, 0, 3, 'level x'],
+    slapVol: [0.297, 0, 3, 'slap: level'], slapAtt: [0.002, 0.001, 0.1, 'slap: attack'], slapDecay: [0.01, 0.01, 1, 'slap: fade'],
+    slapLo: [456, 50, 3000, 'slap: lowest (cut below)'], slapHi: [566, 500, 12000, 'slap: highest (cut above)'],
+    thumpVol: [1.19, 0, 1.5, 'thud: level'], thumpDelay: [0, 0, 0.5, 'thud: after the slap'], thumpDecay: [0.14, 0.01, 1.5, 'thud: fade'], thumpHi: [200, 40, 1000, 'thud: highest'],
+    rainVol: [0.188, 0, 1.5, 'rain back: level'], rainLen: [2.94, 0.5, 8, 'rain back: length'], rainF: [1307, 200, 6000, 'rain back: centre'], rainLowF: [600, 100, 3000, 'rain back: lower band centre'], rainLow: [0.6, 0, 2, 'rain back: lower band level'],
+    patN: [26, 0, 200, 'patter: drops'], patDelay: [0.394, 0, 1, 'patter: starts after'], patSpan: [0.8, 0.1, 6, 'patter: lasts'], patLo: [800, 100, 10000, 'patter: lowest'], patHi: [2600, 100, 12000, 'patter: highest'], patVol: [0.21, 0, 1, 'patter: level'],
+    bubN: [4.5, 0, 150, 'bubbles: how many'], bubDelay: [0.1, 0, 1, 'bubbles: start after'], bubSpan: [0.6, 0.1, 5, 'bubbles: last'], bubLo: [350, 50, 5000, 'bubbles: lowest'], bubHi: [1100, 50, 6000, 'bubbles: highest'],
+    bubRise: [1.35, 1, 3, 'bubbles: pitch rise x'], bubVol: [0.065, 0, 0.5, 'bubbles: level'], bubDecay: [0.025, 0.005, 0.2, 'bubbles: ring'],
+    wet: [0.21, 0, 1.5, 'reverb'],
+  },
+  splashUnder: { // the dolphins' splashes heard from under the water
+    cut: [900, 100, 8000, 'highest heard (cut above)'], gain: [0.6, 0, 2, 'level x'], wet: [0.5, 0, 1.5, 'reverb'], lowBoost: [1.6, 0, 4, 'thud and bubbles x'],
+  },
+  crossing: { // your own splash going through the surface (down: going under; up: coming out)
+    rate: [0.308, 0.1, 2, 'noise speed'], glide: [3.97, 0.2, 5, 'pitch glide time'],
+    downF0: [27.1, 20, 2000, 'going under: from'], downF1: [38, 20, 2000, 'going under: to'], downVol: [0.55, 0, 2, 'going under: level'], downDecay: [0.44, 0.02, 2, 'going under: fade'],
+    upF0: [126, 20, 2000, 'coming out: from'], upF1: [21.7, 20, 2000, 'coming out: to'], upVol: [1.03, 0, 2, 'coming out: level'], upDecay: [0.025, 0.02, 2, 'coming out: fade'],
+    bubLen: [5.5, 0, 12, 'bubbles after: how long'], bubLo: [23, 10, 500, 'bubbles: lowest'], bubHi: [65, 10, 800, 'bubbles: highest'], bubVol: [0.135, 0, 0.5, 'bubbles: level'],
+  },
+  bubbling: { // the little low bubbling while you are under
+    gapLo: [0.8, 0.1, 10, 'every (shortest)'], gapHi: [2.6, 0.1, 20, 'every (longest)'], fLo: [150, 20, 2000, 'lowest'], fHi: [343, 20, 3000, 'highest'], vol: [0.067, 0, 0.3, 'level'],
+  },
+  whale: { // the humpback's song (at full level: right by her)
+    fLo: [170, 30, 1000, 'lowest start'], fHi: [380, 30, 1500, 'highest start'], durLo: [1.6, 0.2, 8, 'a note: shortest'], durHi: [3.2, 0.2, 10, 'a note: longest'],
+    notes: [2.5, 1, 8, 'notes in a phrase'], vol: [0.2, 0, 1, 'level'], gapLo: [12, 1, 120, 'phrases every (shortest)'], gapHi: [30, 1, 180, 'phrases every (longest)'],
+  },
+  dolphinWhistle: {
+    fLo: [5000, 500, 15000, 'lowest start'], fHi: [9000, 500, 18000, 'highest start'], spanLo: [1.2, 1, 3, 'sweep x (least)'], spanHi: [1.6, 1, 4, 'sweep x (most)'],
+    durLo: [0.3, 0.05, 3, 'shortest'], durHi: [1.1, 0.05, 4, 'longest'], vol: [0.045, 0, 0.3, 'level (by them)'],
+  },
+  dolphinClicks: {
+    nLo: [10, 1, 200, 'clicks (fewest)'], nHi: [35, 1, 300, 'clicks (most)'], gapLo: [0.017, 0.002, 0.3, 'gap (shortest)'], gapHi: [0.07, 0.002, 0.5, 'gap (longest)'],
+    hp: [2500, 100, 10000, 'lowest (cut below)'], vol: [0.11, 0, 1, 'level (by them)'],
+    buzzN: [95, 5, 400, 'buzz: clicks'], buzz0: [0.03, 0.002, 0.2, 'buzz: first gap'], buzz1: [0.004, 0.001, 0.1, 'buzz: last gap'], buzzVol: [0.22, 0, 1, 'buzz: level'],
+  },
+  breath: { // snorkel mode: breathing through a regulator
+    inF: [2300, 200, 8000, 'in: centre'], inQ: [5.18, 0.1, 10, 'in: narrowness'], inHp: [138, 50, 5000, 'in: lowest'], inVol: [0.027, 0, 0.5, 'in: level'], inAtt: [0.4, 0.02, 2, 'in: rise'], inLen: [1.32, 0.1, 3, 'in: length'],
+    exDelay: [1.65, 0.2, 5, 'out: starts after'], exF: [187, 50, 4000, 'out: highest'], exVol: [0.2, 0, 1, 'out: level'], exAtt: [0.25, 0.02, 2, 'out: rise'], exLen: [1.42, 0.1, 4, 'out: length'],
+    bubN: [14, 0, 60, 'out: bubbles'], bubVol: [0.048, 0, 0.3, 'out: bubbles level'], periodLo: [7.02, 1, 15, 'a breath every (shortest)'], periodHi: [7.16, 1, 20, 'a breath every (longest)'],
+  },
+  torch: { fOn: [2300, 200, 8000, 'on: pitch'], fOff: [1900, 200, 8000, 'off: pitch'], vol: [0.07, 0, 0.5, 'level'] },
+};
+const SNV = (g) => { const o = {}; for (const k in SNDP[g]) o[k] = SNDP[g][k][0]; return o; }; // (a group's values)
+let AC, OUT, muted = false, tick = null; // tick(on): the torch's switch
+let SNDT = null; // (the sounds by name, for the tuner page)
+const VOL = 0.78; // master level
+function mkSound(ac) {
+  const sr = ac.sampleRate;
+  // node of class C with options o, connected to every node / param in `to`; sources start at once
+  const N = (C, o, ...to) => { const n = new C(ac, o); for (const d of to) n.connect(d); if (n.start) n.start(); return n; };
+  const G = (gain, ...to) => N(GainNode, { gain }, ...to);
+  const BQ = (type, frequency, Q, ...to) => N(BiquadFilterNode, { type, frequency, Q }, ...to);
+  const noise = (secs, f) => { const n = sr * secs | 0, b = new AudioBuffer({ length: n, numberOfChannels: 2, sampleRate: sr }); f(b.getChannelData(0), n); f(b.getChannelData(1), n); return b; };
+  // reverb impulse: 3.5 s of noise that fades out and gets darker
+  const ir = noise(3.5, (d, n) => { for (let i = 0, b = 0; i < n; i++) { const t = i / sr; b += (rnd() * 2 - 1 - b) * (0.05 + 0.5 * exp(-t * 2)); d[i] = b * (1 - exp(-t * 30)) * exp(-t * 1.8) * (1 - i / n); } });
+  const wn = noise(1.5, (d, n) => { for (let i = 0; i < n; i++) d[i] = rnd() * 2 - 1; });
+
+  const lim = N(DynamicsCompressorNode, { threshold: -6, knee: 6, ratio: 20, attack: 0.003, release: 0.3 }, ac.destination);
+  const out = OUT = G(0, lim), wet = N(ConvolverNode, { buffer: ir }, out);
+  // pooled voices: oscillator -> envelope -> pan -> dry + reverb
+  const pool = (n, send, type, to = out) => Array.from({ length: n }, () => { const p = N(StereoPannerNode, {}, to, G(send, wet)), g = G(0, p); return { p, g, o: N(OscillatorNode, { type }, g) }; });
+  const bubF = BQ('lowpass', 700, 0.7, out);
+  // sounds made in the water (the whale, the dolphins) go through a bus of their own: above the water almost none of
+  // it gets through (water and air differ so much for sound that about 0.1% of it passes, straight up, and none at a
+  // slant), and only the deep part of what does (through the body): there a bus keeps lvl of its level, below 600 Hz
+  const UW = [];
+  const uw = (send, lvl) => { const g = G(1, out, G(send, wet)), f = BQ('lowpass', 20000, 0.7, g); UW.push([f, g, lvl]); return f; };
+  const bub = pool(4, 0.12), bbl = pool(6, 0.25, 'sine', bubF), whale = pool(2, 0, 'triangle', uw(2, 0.05));
+  // one note: pitch glides f0 -> f1 over dur, level rises to vol in att then dies away
+  const play = (vs, t, f0, f1, dur, vol, att, pan = rr(-0.7, 0.7)) => {
+    const v = vs.shift(), f = v.o.frequency, g = v.g.gain; vs.push(v);
+    v.p.pan.setValueAtTime(pan, t);
+    f.cancelScheduledValues(t); f.setValueAtTime(f0, t); f.exponentialRampToValueAtTime(f1, t + dur);
+    g.cancelScheduledValues(t); g.setValueAtTime(0, t); g.linearRampToValueAtTime(vol, t + att); g.setTargetAtTime(0, t + att, (dur - att) / 5);
+  };
+  tick = (on) => { const p = SNV('torch'), t = ac.currentTime + 0.01, f = on ? p.fOn : p.fOff; play(bub, t, f, f * 0.64, 0.03, p.vol, 0.002, 0.35); };
+  // the splash through the surface: a burst of noise, bright then dull, and (going in) a rush of bubbles after it, all
+  // as if played at half speed (twice as long) and three octaves lower
+  const splash = (t, down) => {
+    const p = SNV('crossing'), g = G(0, out, G(0.5, wet)), f = BQ('bandpass', down ? p.downF1 * 4.6 : p.upF1 * 2.75, 0.7, g);
+    N(AudioBufferSourceNode, { buffer: wn, playbackRate: p.rate * rr(0.9, 1.1) }, f);
+    f.frequency.setValueAtTime(down ? p.downF0 : p.upF0, t); f.frequency.exponentialRampToValueAtTime(down ? p.downF1 : p.upF1, t + p.glide);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(down ? p.downVol : p.upVol, t + 0.03); g.gain.setTargetAtTime(0, t + 0.08, down ? p.downDecay : p.upDecay);
+    // (the bubbles go on for about 5 s, past the splash: thick at first, then fewer and quieter as they rise away)
+    if (down) for (let k = 0, tt = t + 0.3; tt < t + p.bubLen; k++) { const e = (tt - t) / p.bubLen, fr = rr(p.bubLo, p.bubHi); play(bbl, tt, fr, fr * rr(1.4, 2.2), 0.16 + 10 / fr, p.bubVol * rr(0.7, 1.3) * (1 - 0.7 * e), 0.01); tt += rr(0.08, 0.24) * (1 + 2 * e); }
+  };
+  const bubbling = (t) => { const p = SNV('bubbling'); for (let k = 0, n = 1 + (rnd() * 3 | 0), tt = t; k < n; k++) { const fr = rr(p.fLo, p.fHi); play(bbl, tt, fr, fr * rr(1.3, 1.8), 0.1 + 18 / fr, p.vol * rr(0.6, 1.4), 0.008); tt += rr(0.05, 0.14); } return t + rr(p.gapLo, p.gapHi); };
+  // a phrase of the whale's song, near: 0-1 (1 by her), pan: her side; returns when the next may come
+  const whalePhrase = (t, near, pan) => {
+    const p = SNV('whale'); let tt = t;
+    for (let n = max(1, round(p.notes + rr(-0.5, 0.5))); n--;) { const f = rr(p.fLo, p.fHi) * (1 - 0.2 * near), d = rr(p.durLo, p.durHi); play(whale, tt, f, f * rr(0.6, 1.7), d, p.vol * pow(near, 1.3), d * 0.4, pan); tt += d * 0.8; }
+    return tt + rr(p.gapLo, p.gapHi);
+  };
+
+  // dolphins: whistles (a pure tone sweeping between 5 and 13 kHz in one of five shapes: up, down, up and down, down and
+  // up, or wavering) and click trains (short ticks of noise, 15-60 a second); a charge at the sardines ends in a buzz,
+  // the clicks closing up to 250 a second
+  const dlb = uw(0.35, 0.03), dlw = pool(4, 0, 'sine', dlb), clkF = BQ('highpass', SNV('dolphinClicks').hp, 0.7, dlb);
+  const clickB = noise(0.004, (d, n) => { for (let i = 0; i < n; i++) d[i] = (rnd() * 2 - 1) * exp(-i / n * 6); });
+  const whistle = (t, lvl, pan) => {
+    const p = SNV('dolphinWhistle'), vol = p.vol * lvl * rr(0.67, 1.33);
+    const v = dlw.find((w) => (w.end || 0) <= t); if (!v) return; // (a voice free by then: a sweep may not overlap another)
+    const f = v.o.frequency, g = v.g.gain;
+    const dur = rr(p.durLo, p.durHi), a = rr(p.fLo, p.fHi), b = a * rr(p.spanLo, p.spanHi), sh = rnd() * 5 | 0, wv = rr(3, 7), c = new Float32Array(32);
+    for (let i = 0; i < 32; i++) {
+      const u = i / 31;
+      c[i] = sh === 0 ? a + (b - a) * u : sh === 1 ? b - (b - a) * u : sh === 2 ? a + (b - a) * sin(PI * u) : sh === 3 ? b - (b - a) * sin(PI * u)
+        : (a + b) / 2 + (b - a) / 2 * sin(TAU * wv * u * dur);
+    }
+    v.end = t + dur + 0.02;
+    v.p.pan.setValueAtTime(pan, t);
+    f.cancelScheduledValues(t); f.setValueCurveAtTime(c, t, dur);
+    g.cancelScheduledValues(t); g.setValueAtTime(0, t); g.linearRampToValueAtTime(vol, t + 0.04); g.setValueAtTime(vol, t + dur - 0.06); g.linearRampToValueAtTime(0, t + dur);
+  };
+  const clicks = (t, n, gap0, gap1, vol, pan) => {
+    clkF.frequency.setValueAtTime(SNV('dolphinClicks').hp, t);
+    const g = G(vol, N(StereoPannerNode, { pan }, clkF));
+    for (let k = 0, tt = t; k < n; k++) {
+      const s = new AudioBufferSourceNode(ac, { buffer: clickB, playbackRate: rr(0.8, 1.2) }); s.connect(g); s.start(tt);
+      tt += (gap0 + (gap1 - gap0) * k / max(1, n - 1)) * rr(0.85, 1.15);
+    }
+  };
+  const clickTrain = (t, lvl, pan) => { const p = SNV('dolphinClicks'); clicks(t, rr(p.nLo, p.nHi) | 0, rr(p.gapLo, p.gapHi), rr(p.gapLo, p.gapHi), p.vol * lvl * rr(0.73, 1.27), pan); };
+  const buzz = (t, lvl, pan) => { const p = SNV('dolphinClicks'); clicks(t, p.buzzN * rr(0.75, 1.25) | 0, p.buzz0, p.buzz1, p.buzzVol * lvl, pan); };
+  // snorkel mode: your breathing through a regulator, as with a scuba set, while your head is under (the menu's Mode
+  // switch): in, a hiss through the regulator; a pause; out, a low rush and a gurgle of bubbles rising past the mask;
+  // a breath every 4.3-5 s, slow and deep. With your head out of the water, none
+  const sIn = G(0, out, G(0.3, wet)), sOut = G(0, out, G(0.4, wet)), b0 = SNV('breath');
+  const inBp = BQ('bandpass', b0.inF, b0.inQ, sIn), inHp = BQ('highpass', b0.inHp, 0.7, inBp), exLp = BQ('lowpass', b0.exF, 0.8, sOut);
+  N(AudioBufferSourceNode, { buffer: wn, loop: true }, inHp);
+  N(AudioBufferSourceNode, { buffer: wn, loop: true, playbackRate: 0.6 }, exLp);
+  const breathe = (t) => {
+    const p = SNV('breath'), gi = sIn.gain, go = sOut.gain, te = t + p.exDelay;
+    inHp.frequency.setValueAtTime(p.inHp, t); inBp.frequency.setValueAtTime(p.inF, t); inBp.Q.setValueAtTime(p.inQ, t); // (its filters follow the settings)
+    exLp.frequency.setValueAtTime(p.exF, t);
+    gi.cancelScheduledValues(t); gi.setValueAtTime(0, t); gi.linearRampToValueAtTime(p.inVol, t + p.inAtt); gi.setTargetAtTime(0, t + p.inLen, 0.12);
+    go.cancelScheduledValues(te); go.setValueAtTime(0, te); go.linearRampToValueAtTime(p.exVol, te + p.exAtt); go.setTargetAtTime(0, te + p.exLen, 0.22);
+    for (let k = 0, tt = te + 0.1; k < p.bubN; k++) { const f = rr(140, 430); play(bbl, tt, f, f * rr(1.3, 2), 0.06 + 30 / f, p.bubVol * rr(0.63, 1.37), 0.005); tt += rr(0.07, 0.13); }
+    return t + rr(p.periodLo, p.periodHi);
+  };
+  // splashes (splash.js calls it, already quieter with distance), modelled on two recordings: a falling-back landing
+  // (flat: on its side after a spin, on its back after a tail-over-head) is the big one, a sharp hiss with a dull thump,
+  // then 2-3 s of water raining back and a slow fade; a dive in, the small one, a short bright slap, a dull thud as the
+  // air pocket behind the body closes, then gurgling bubbles, gone in 1.4 s; leaving the water, the slap and a patter of
+  // water falling off it. Heard from under the water: the same, muffled (the highs lost on the way in), quieter, the
+  // thud and the bubbles closer. Each from its settings (SNDP.splashSmall / splashBig / splashExit, splashUnder)
+  const nzSrc = (t, dur, rate, ...fl) => {
+    const g = new GainNode(ac, { gain: 0 }); let n = g;
+    for (let k = fl.length - 1; k >= 0; k--) { const f = new BiquadFilterNode(ac, fl[k]); f.connect(n); n = f; }
+    const s = new AudioBufferSourceNode(ac, { buffer: wn, loop: true, playbackRate: rate }); s.connect(n);
+    s.start(t, rnd() * 0.5); s.stop(t + dur); return g;
+  };
+  // (uw: heard from under the water; left out: where the camera is. The studio's J / K / L try them)
+  SPL.snd = (ent, vol, flat, uw) => {
+    const p = SNV(!ent ? 'splashExit' : flat > 0.4 ? 'splashBig' : 'splashSmall'), u = SNV('splashUnder');
+    const T = p.time, Pf = p.pitch, t = ac.currentTime + 0.02, uwL = uw ?? F[CY] < 0;
+    vol *= p.vol;
+    const bus = G(uwL ? u.gain : 1, out, G(uwL ? u.wet : p.wet, wet)), dst = uwL ? BQ('lowpass', u.cut, 0.7, bus) : bus;
+    const lo = uwL ? u.lowBoost : 1;
+    let end = t;
+    // the slap: a burst of hiss
+    if (p.slapVol > 0) {
+      const sl = nzSrc(t, 1 + p.slapDecay * T * 6, 1, { type: 'highpass', frequency: p.slapLo * Pf }, { type: 'lowpass', frequency: p.slapHi * Pf }); sl.connect(dst);
+      sl.gain.setValueAtTime(0, t); sl.gain.linearRampToValueAtTime(p.slapVol * vol, t + p.slapAtt * T);
+      sl.gain.setTargetAtTime(0, t + p.slapAtt * T + 0.004, p.slapDecay * T); end = max(end, t + 1 + p.slapDecay * T * 6);
+    }
+    // the thud: a short dull rumble of low noise (no tone)
+    if (p.thumpVol > 0) {
+      const t1 = t + max(0, p.thumpDelay + (p.thumpDelay > 0.05 ? rr(-0.025, 0.025) : 0)) * T;
+      const rb = nzSrc(t1, 0.2 + p.thumpDecay * T * 8, 0.5, { type: 'lowpass', frequency: p.thumpHi * Pf }); rb.connect(dst);
+      rb.gain.setValueAtTime(0, t1); rb.gain.linearRampToValueAtTime(p.thumpVol * vol * lo, t1 + 0.01 * T); rb.gain.setTargetAtTime(0, t1 + 0.04 * T, p.thumpDecay * T);
+      end = max(end, t1 + 0.2 + p.thumpDecay * T * 8);
+    }
+    // the rain back: broad patter, held, then fading (its shape over rainLen)
+    if (p.rainVol > 0) {
+      const R = p.rainLen / 4.1 * T;
+      for (const [fq, k] of [[p.rainF, 1], [p.rainLowF, p.rainLow]]) {
+        if (k <= 0) continue;
+        const w = nzSrc(t, 4.3 * R, 1, { type: 'bandpass', frequency: fq * Pf, Q: 0.45 }); w.connect(dst); const g = w.gain, v = p.rainVol * k * vol;
+        g.setValueAtTime(0, t); g.linearRampToValueAtTime(v, t + 0.25 * R); g.exponentialRampToValueAtTime(v * 0.45, t + 0.6 * R);
+        g.setValueAtTime(v * 0.45, t + 1.6 * R); g.exponentialRampToValueAtTime(v * 0.18, t + 2.4 * R); g.exponentialRampToValueAtTime(v * 0.07, t + 3.3 * R); g.linearRampToValueAtTime(0, t + 4.1 * R);
+      }
+      end = max(end, t + 4.3 * R);
+    }
+    // the patter of drops hitting the water: short ticks of noise, thinning out
+    const t2 = t + p.patDelay * T, span = p.patSpan * T;
+    for (let k = 0; k < p.patN; k++) {
+      const tt = t2 + span * Math.pow(rnd(), 1.6), d = rr(0.006, 0.02) * T, gr = nzSrc(tt, d + 0.02, rr(0.8, 1.3), { type: 'bandpass', frequency: rr(p.patLo, p.patHi) * Pf, Q: 1.2 });
+      gr.connect(dst); gr.gain.setValueAtTime(0, tt); gr.gain.linearRampToValueAtTime(p.patVol * rr(0.57, 1.43) * vol * (1 - (tt - t2) / (span * 1.15)), tt + 0.002); gr.gain.linearRampToValueAtTime(0, tt + d);
+    }
+    end = max(end, t2 + span + 0.1);
+    // gurgling bubbles: each a short tone rising in pitch as it rings down
+    const t3 = t + p.bubDelay * T, bs = p.bubSpan * T;
+    for (let k = 0; k < p.bubN; k++) {
+      const tt = t3 + bs * Math.pow(rnd(), 1.4), f0 = rr(p.bubLo, p.bubHi) * Pf, o = new OscillatorNode(ac, { type: 'sine', frequency: f0 }), og = new GainNode(ac, { gain: 0 });
+      o.connect(og); og.connect(dst); o.start(tt); o.stop(tt + 0.2 + p.bubDecay * 6);
+      o.frequency.setValueAtTime(f0, tt); o.frequency.exponentialRampToValueAtTime(f0 * p.bubRise * rr(0.89, 1.11), tt + 0.06 * T);
+      og.gain.setValueAtTime(0, tt); og.gain.linearRampToValueAtTime(p.bubVol * rr(0.62, 1.38) * vol * lo * (1 - 0.7 * (tt - t3) / bs), tt + 0.003); og.gain.setTargetAtTime(0, tt + 0.004, p.bubDecay * rr(0.6, 1.4));
+    }
+    end = max(end, t3 + bs + 0.4);
+    setTimeout(() => bus.disconnect(), (end - ac.currentTime + 0.5) * 1000);
+  };
+  SNDT = { splash, bubbling, whalePhrase, whistle, clickTrain, buzz, breathe, tick: (on) => tick(on), ac };
+  let tS = 0;
+  let tDw = 0, tDc = 0, nDa = F[DLA];
+  let lt = ac.currentTime, tW = lt + 12, tBb = lt + 1, lAir = F[CY] > 0 ? 1 : 0;
+  if (lAir) for (const [f, g, lvl] of UW) { f.frequency.value = 600; g.gain.value = lvl; }
+  out.gain.setTargetAtTime(VOL, lt, 1);
+  return () => {
+    const now = ac.currentTime, t = now + 0.05, dt = now - lt;
+    if (dt <= 0) return;
+    lt = now;
+    const air = F[CY] > 0 ? 1 : 0;
+    if (air !== lAir) { splash(t, !air); lAir = air; for (const [f, g, lvl] of UW) { f.frequency.setTargetAtTime(air ? 600 : 20000, t, 0.12); g.gain.setTargetAtTime(air ? lvl : 1, t, 0.12); } }
+    // under water: now and then a small, low bubbling
+    if (!air && t > tBb) tBb = bubbling(t);
+    // whale song: only while a humpback is within 400 m, from her side, the louder the nearer; a phrase of 2-3 slow
+    // glides every 12-30 s
+    if (t > tW) {
+      const near = F[WHD] < 400 ? 1 - F[WHD] / 400 : 0;
+      tW = near > 0 ? whalePhrase(t, near, F[WHP] * 0.8) : t + 2;
+    }
+    if (snork && !menu && !air) { if (t > tS) tS = breathe(t); }
+    else tS = max(tS, t + 1.2); // (the first breath a moment after you go under)
+    // dolphins: only within 150 m of the nearest, from its side (each a little to either side of it), the louder the
+    // nearer, as the whale's song (above the water: their bus, UW). Talking more when they come for the sardines and hunt
+    // (a whistle every 0.4-1.2 s, sometimes two together, clicks every 1.5-4 s), less going back, little on patrol
+    // (a whistle every 2-6 s, clicks every 6-14 s); each charge ends in a buzz
+    const dn = F[DLD] < 150 ? pow(1 - F[DLD] / 150, 1.3) : 0, st = F[DLS], hunt = st === 2 || st === 3;
+    if (F[DLA] !== nDa) { if (dn > 0) buzz(t, dn, F[DLPN] * 0.8); nDa = F[DLA]; }
+    if (dn > 0) {
+      const pan = () => clamp(F[DLPN] * 0.8 + rr(-0.3, 0.3), -1, 1);
+      if (t > tDw) { whistle(t, dn, pan()); if (hunt && rnd() < 0.3) whistle(t + rr(0.1, 0.4), dn * 0.83, pan()); tDw = t + (hunt ? rr(0.4, 1.2) : st === 4 ? rr(1, 3) : rr(2, 6)); }
+      if (t > tDc) { clickTrain(t, dn, pan()); tDc = t + (hunt ? rr(1.5, 4) : rr(6, 14)); }
+    } else { tDw = max(tDw, t); tDc = max(tDc, t + rr(0, 3)); }
+  };
+}
+// called on every click / key / touch: builds the graph once and resumes it when the browser allows
+function sound() {
+  if (!AC) { AC = new AudioContext({ latencyHint: 'playback' }); setInterval(mkSound(AC), 100); }
+  if (AC.state === 'suspended' && !document.hidden) AC.resume();
+}
+const mute = () => { muted = !muted; OUT.gain.setTargetAtTime(muted ? 0 : VOL, AC.currentTime, 0.08); };
+document.addEventListener('visibilitychange', () => { if (AC) document.hidden ? AC.suspend() : AC.resume(); });
+
+</script>
+<script>
+const $ = (id) => document.getElementById(id), DEF = JSON.parse(JSON.stringify(SNDP));
+let uwOn = false, repOn = false, last = null, repT = 0;
+const ensure = () => { if (!AC) { AC = new AudioContext(); mkSound(AC); } if (AC.state === 'suspended') AC.resume(); return SNDT; };
+const T = () => AC.currentTime + 0.03;
+const PLAY = {
+  splashSmall: [['Dive in (small)', () => SPL.snd(true, 1, 0, uwOn)]],
+  splashBig: [['Big landing (flat)', () => SPL.snd(true, 1, 0.9, uwOn)]],
+  splashExit: [['Breaking out', () => SPL.snd(false, 1, 0, uwOn)]],
+  splashUnder: [['Small, heard under', () => SPL.snd(true, 1, 0, true)], ['Big, heard under', () => SPL.snd(true, 1, 0.9, true)], ['Breaking out, under', () => SPL.snd(false, 1, 0, true)]],
+  crossing: [['Going under', () => SNDT.splash(T(), true)], ['Coming out', () => SNDT.splash(T(), false)]],
+  bubbling: [['Bubbling', () => SNDT.bubbling(T())]],
+  whale: [['A phrase (close by)', () => SNDT.whalePhrase(T(), 1, 0)], ['A phrase (200 m off)', () => SNDT.whalePhrase(T(), 0.5, 0)]],
+  dolphinWhistle: [['A whistle', () => SNDT.whistle(T(), 1, 0)], ['Three', () => { for (let k = 0; k < 3; k++) SNDT.whistle(T() + k * 0.5, 1, k - 1); }]],
+  dolphinClicks: [['Click train', () => SNDT.clickTrain(T(), 1, 0)], ['Buzz (a charge)', () => SNDT.buzz(T(), 1, 0)]],
+  breath: [['A breath', () => SNDT.breathe(T())]],
+  torch: [['On', () => SNDT.tick(true)], ['Off', () => SNDT.tick(false)]],
+};
+const NOTE = { splashSmall: 'A dolphin diving back in after a leap or a porpoising hop (as heard above the water, unless Listening is set to under).',
+  splashBig: 'A dolphin landing flat: on its side after a spin leap, on its back after a tail-over-head.',
+  splashExit: 'A dolphin breaking out of the water into a leap.', splashUnder: 'How the three splashes change when you hear them from under the water.',
+  crossing: 'Your own splash as you go through the surface, and the bubbles after it.', bubbling: 'The little low bubbling while you are under.',
+  whale: 'The humpback song (heard from under the water).', dolphinWhistle: 'Dolphin whistles (heard from under the water).',
+  dolphinClicks: 'Dolphin clicks, and the buzz that ends each charge at the sardines.', breath: 'Snorkel mode: breathing through a regulator.', torch: 'The torch switch.' };
+const fmt = (v) => (Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : Math.abs(v) >= 1 ? v.toFixed(2) : v.toFixed(3));
+const play = (f) => { ensure(); last = f; f(); };
+for (const g in SNDP) {
+  const s = document.createElement('section'), h = document.createElement('h2');
+  h.textContent = g; const rs = document.createElement('button'); rs.textContent = 'Reset'; h.append(rs); s.append(h);
+  const p = document.createElement('p'); p.className = 'note'; p.textContent = NOTE[g] || ''; s.append(p);
+  const bb = document.createElement('div'); bb.className = 'btns';
+  for (const [name, f] of PLAY[g] || []) { const b = document.createElement('button'); b.className = 'play'; b.textContent = '▶ ' + name; b.onclick = () => play(f); bb.append(b); }
+  s.append(bb);
+  const rows = [];
+  for (const k in SNDP[g]) {
+    const [v, lo, hi, what] = SNDP[g][k], lg = lo > 0 && hi / lo >= 20;
+    const l = document.createElement('label'), sp = document.createElement('span'); sp.textContent = what; sp.title = k;
+    const r = document.createElement('input'); r.type = 'range'; r.min = 0; r.max = 1000; r.step = 1;
+    const n = document.createElement('input'); n.type = 'number'; n.step = 'any';
+    const x = document.createElement('button'); x.textContent = '↺'; x.title = 'back to the game\'s value';
+    const toR = (v) => Math.round(1000 * (lg ? Math.log(v / lo) / Math.log(hi / lo) : (v - lo) / (hi - lo)));
+    const fromR = (q) => (lg ? lo * Math.pow(hi / lo, q / 1000) : lo + (hi - lo) * q / 1000);
+    const show = () => { const c = SNDP[g][k][0]; r.value = toR(c); n.value = fmt(c); l.className = Math.abs(c - DEF[g][k][0]) > 1e-9 ? 'ch' : ''; };
+    const set = (c) => { SNDP[g][k][0] = Math.min(hi, Math.max(lo, c)); show(); };
+    r.oninput = () => set(+fmt(fromR(+r.value))); n.onchange = () => set(+n.value); x.onclick = () => set(DEF[g][k][0]);
+    l.append(sp, r, n, x); s.append(l); show(); rows.push(show);
+  }
+  rs.onclick = () => { for (const k in SNDP[g]) SNDP[g][k][0] = DEF[g][k][0]; rows.forEach((f) => f()); };
+  s.dataset.g = g; $('m').append(s);
+}
+$('start').onclick = () => { ensure(); $('start').textContent = '♪ Sound on'; };
+$('uw').onclick = () => { uwOn = !uwOn; $('uw').textContent = 'Listening: ' + (uwOn ? 'under the water' : 'above the water'); $('uw').className = uwOn ? 'on' : ''; };
+$('rep').onclick = () => { repOn = !repOn; $('rep').textContent = 'Repeat: ' + (repOn ? 'every 5 s' : 'off'); $('rep').className = repOn ? 'on' : ''; };
+setInterval(() => { if (repOn && last && AC) last(); }, 5000);
+const out = (all) => { const o = {}; for (const g in SNDP) for (const k in SNDP[g]) if (all || Math.abs(SNDP[g][k][0] - DEF[g][k][0]) > 1e-9) (o[g] ||= {})[k] = SNDP[g][k][0]; return JSON.stringify(o, null, 1); };
+const copy = async (all) => { const t = out(all); try { await navigator.clipboard.writeText(t); $('msg').textContent = 'Copied ' + (all ? 'all values' : 'the changed values') + ': paste them to Claude.'; } catch { prompt('Copy these values:', t); } };
+$('cpc').onclick = () => copy(false); $('cpa').onclick = () => copy(true);
+$('rsa').onclick = () => { if (confirm('Back to the game\'s values for every sound?')) location.reload(); };
+</script></body></html>

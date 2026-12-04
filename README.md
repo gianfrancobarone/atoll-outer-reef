@@ -157,8 +157,8 @@ sharks and the sardines are put away.
 
 ### Later
 
-- **Dolphins** leaping out of the water, a pod now and then, with the splash: spray, rings spreading on the surface,
-  a trail of bubbles where they go back in
+- **A landmark out at sea**: a rock pinnacle rising sheer out of the open sea a few kilometres off the atoll, found
+  by swimming out into the haze
 
 ## Detail levels
 
@@ -217,6 +217,39 @@ Some easy first tweaks:
 - **How fast the light dies out with depth:** `DK` in `shaders.js`
 - **Light under water, against the light above it:** `UWL` in `quality.js` (0.41)
 - **Torch brightness:** `TORCH` in `main.js`
+
+## Changelog
+
+### v1.1
+
+Since v1.0 (commit `abc42f9`, the blacktip breaking the surface):
+
+- **Spinner dolphins** (High detail): a pod that patrols round the atoll further out than the grey reef sharks,
+  surfaces to breathe with a puff of foam, and leaps on the way back from a hunt (leaps, porpoising, spin leaps,
+  tail-over-head). Half the time it comes to a sardine ball with no marlin and hunts it: circling, then charges, alone
+  or two or three together from different sides; the calves stay out of it. Their clicks and whistles carry 150 m,
+  fading with distance, more of them near the hunt.
+- **Splashes** for the dolphins, all worked out from where the body really meets the surface and when:
+  - water carried out of the sea on the body, peeling off it as clear threads that pinch into drops (a spin leap
+    flings them out in a spiral), each drop leaving small rings where it falls back;
+  - the crown: a white mass of water thrown up and out that breaks into drops on their own falling paths;
+  - foam born along the line of contact (a spot for a head-first dive, the body's own outline for a flat landing),
+    spreading fast, fading from white to a lace that drifts and slowly turns, gone in about 13 s;
+  - rings on the water that start at the foam's edge, run ahead of it, round off with distance and rock the foam;
+  - a bubble plume under the water, released as the body goes in, in little clusters, popping at the surface.
+- **Sounds**: splash sounds for big and small leaps, muffled under water; the whale and dolphins muffled when your
+  head is above the water. A sound tuner page, `sound_tuner.html`, with sliders for every sound.
+- **Snorkel mode** (switch in the menu): a mask, breathing through the regulator under the water, a small dive computer
+  (your depth, the bottom below you), no fast swimming. In free mode you can now rise 30 m into the air.
+- **Blacktip sharks** cast shadows on the sand and corals, and swim at different speeds with now and then a sprint.
+- **The sky**: one great heap of cumulus on the horizon, raymarched as real volumes once at load, a few small ones
+  far behind it.
+- **Studio**: `6` the dolphin, swimming straight on: `Z` `X` `C` `V` order a leap of each kind, `N` lets it leap by
+  itself, `Space` holds it on the spot (even mid-leap); `U` the surface blacktip; `E` takes a creature up through the
+  surface; `J` `K` `L` the splash sounds; `Y` slow motion at 1/2, 1/4, 1/8 (also in developer mode).
+- **Developer mode**: `O` one lone dolphin doing every kind of leap, `F` a blacktip circling with its fin out of the
+  water.
+- Fixes: the double sky reflection on the sea seen from the air.
 
 ## License
 

@@ -249,7 +249,7 @@ const S_G = /*wgsl*/`
 // sc0: the sardine school's centre and radius (0: none), sc1: its seed; dv0, dv1: a lanternfish shoal and a dragonfish
 // called up in developer mode (w > 0: there); mt: where the hunting marlin is and was 0.6, 1.2 ... 3 s ago (w: how
 // hard the sardines still shy from that spot)
-struct G { vp: mat4x4f, sm: mat4x4f, cam: vec4f, right: vec4f, up: vec4f, fwd: vec4f, sun: vec4f, res: vec4f, mis: vec4f, tp: vec4f, td: vec4f, bg: array<vec4f, ${BIGS.length * 3}>, sc0: vec4f, sc1: vec4f, dv0: vec4f, dv1: vec4f, mt: array<vec4f, 6>, wk: array<vec4f, 25> };
+struct G { vp: mat4x4f, sm: mat4x4f, cam: vec4f, right: vec4f, up: vec4f, fwd: vec4f, sun: vec4f, res: vec4f, mis: vec4f, tp: vec4f, td: vec4f, bg: array<vec4f, ${BIGS.length * 3}>, sc0: vec4f, sc1: vec4f, dv0: vec4f, dv1: vec4f, mt: array<vec4f, 6>, wk: array<vec4f, 49>, sp: array<vec4f, 192>, bt: array<vec4f, 12> }; // (sp: the live splashes, splash.js)
 const SIG = vec3f(.058, .0235, .0195);
 const KD = vec3f(.056, .0245, .0170);
 const WCOL = vec3f(.16, .58, .90);
@@ -327,6 +327,18 @@ fn mantaSh(p: vec3f) -> f32 {
     let soft = min(.15 + s * .03, .7);
     sh = min(sh, 1. - .65 * ss(1. + soft, 1. - soft, length(e)) * ss(60., 15., s));
   }
+  // the blacktips (main.js, btShadow): the same, slimmer (body and fins about an eighth of the length wide); near the
+  // bottom, so sharper
+  for (var i = 0; i < 6; i++) {
+    let a = g.bt[i * 2]; if (a.w <= 0.) { continue; }
+    let s = (a.y - p.y) / L.y; if (s < .3 || s > 40.) { continue; }
+    let r = (p + L * s - a.xyz).xz; let sz = a.w;
+    if (dot(r, r) > sz * sz) { continue; }
+    let t2 = g.bt[i * 2 + 1].xy;
+    let e = vec2f(dot(r, t2) / (.5 * sz), (r.x * t2.y - r.y * t2.x) / (.12 * sz));
+    let soft = min(.1 + s * .03, .7);
+    sh = min(sh, 1. - .6 * ss(1. + soft, 1. - soft, length(e)) * ss(40., 10., s));
+  }
   return sh;
 }
 // The light the water scatters towards the eye along a ray of length d. The water's own light at height y goes as
@@ -366,6 +378,7 @@ const S_B = S_G + /*wgsl*/`
 @group(0) @binding(6) var tD: texture_2d<f32>;
 @group(0) @binding(7) var tV: texture_3d<f32>;
 @group(0) @binding(8) var tM: texture_2d<f32>;
+@group(0) @binding(9) var tC: texture_2d<f32>;
 fn shUV(p: vec3f) -> vec3f { let s = g.sm * vec4f(p, 1.); return vec3f(s.x * .5 + .5, .5 - s.y * .5, min(s.z, .9999) - .0007); }
 fn shadow1(p: vec3f) -> f32 { let s = shUV(p); return textureSampleCompareLevel(tSh, sS, s.xy, s.z); }
 fn shadow4(p: vec3f) -> f32 {
@@ -426,7 +439,7 @@ fn fog(c: vec3f, wp: vec3f, z: f32) -> vec3f {
   return (c * exp(-sg(z) * d) * ss(230., 185., d) + fogIn(ro, rd, d, z, g.sun.xyz) * (.58 + .42 * vol(ro + rd * min(d, 150.)).g)) * k;
 }
 fn qrot(q: vec4f, v: vec3f) -> vec3f { return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
-`;
+${splWGSL()}`;
 
 // ---------------------------------------------------------------- solid meshes (terrain, rocks, set pieces, sponges, coral)
 const W_SOLID = S_B + /*wgsl*/`
@@ -1492,6 +1505,110 @@ struct AO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
 `;
 
 // ---------------------------------------------------------------- water surface seen from below
+// the clouds, baked once at load into a strip of panorama (tC: CLA turns either side of CLOUDC, rd.y 0 to CLY), by
+// raymarching real volumes: one great heap of cumulus 8 km off and a few small ones far behind it on either side. Each is
+// a pile of round towers (bigger and taller in the middle) carved into cauliflower billows by cellular (Worley) noise at
+// two scales and a little value noise, on a flat base; lit by marching toward the sun (Beer's law, with a softer second
+// term for the light scattered many times inside), a two-lobe Henyey-Greenstein phase, and blue skylight from above,
+// greyer underneath. rgb: the light it sends (premultiplied), a: how much of the sky behind it hides
+const CLA = 0.11, CLY = 0.22, CLW = LV > 1 ? 1024 : 2048, CLH = LV > 1 ? 160 : 320;
+const W_CLOUD = W_FS + /*wgsl*/`
+@group(0) @binding(0) var<uniform> cu: vec4f;
+const TAU = 6.2831853;
+fn sat(x: f32) -> f32 { return clamp(x, 0., 1.); }
+fn pcg(v0: vec3u) -> vec3f {
+  var v = v0 * 1664525u + 1013904223u;
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> vec3u(16u);
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  return vec3f(v) / 4294967295.;
+}
+fn hc(i: vec3f) -> vec3f { return pcg(bitcast<vec3u>(vec3i(i) + vec3i(4096))); }
+fn hk(i: f32) -> vec3f { return pcg(vec3u(u32(i), u32(${CLOUDC} * 65536.), 7u)); }
+fn worley(p: vec3f) -> f32 {
+  let i = floor(p); let f = p - i; var m = 9.;
+  for (var z = -1; z <= 1; z++) { for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
+    let n = vec3f(f32(x), f32(y), f32(z)); let d = n + hc(i + n) - f; m = min(m, dot(d, d));
+  } } }
+  return sqrt(m);
+}
+fn vn(p: vec3f) -> f32 {
+  let i = floor(p); let f = p - i; let u = f * f * (3. - 2. * f);
+  return mix(mix(mix(hc(i).x, hc(i + vec3f(1, 0, 0)).x, u.x), mix(hc(i + vec3f(0, 1, 0)).x, hc(i + vec3f(1, 1, 0)).x, u.x), u.y),
+             mix(mix(hc(i + vec3f(0, 0, 1)).x, hc(i + vec3f(1, 0, 1)).x, u.x), mix(hc(i + vec3f(0, 1, 1)).x, hc(i + vec3f(1, 1, 1)).x, u.x), u.y), u.z);
+}
+// the clouds: 0 the great heap, 1-4 small ones; xyz centre of its base (km), w its size
+fn obj(k: i32) -> vec4f {
+  if (k == 0) { let a = ${CLOUDC} * TAU; return vec4f(cos(a) * 10., .05, sin(a) * 10., 1.); }
+  let h = hk(f32(k) * 3. + 50.);
+  let a = (${CLOUDC} + (select(-1., 1., k % 2 == 0)) * (.06 + .035 * h.x + .02 * f32((k - 1) / 2))) * TAU; let r = 16. + 10. * h.y;
+  return vec4f(cos(a) * r, .05, sin(a) * r, .35 + .3 * h.z);
+}
+// how much a cloud's towers fill this point (>0 inside), in its own frame (x across the line of sight, z away, base at
+// y 0): a low wide body with towers rising out of it, the tallest near the middle
+fn shape(q: vec3f, k: i32) -> f32 {
+  var f = 1. - length(q * vec3f(1. / 2.7, 1. / .55, 1. / 1.1));
+  for (var j = 0; j < 11; j++) {
+    let h = hk(f32(k * 16 + j)); let h2 = hk(f32(k * 16 + j) + 500.);
+    let x = (h.x * 2. - 1.) * 2.2; let env = max(1. - pow(abs(x) / 2.6, 2.), .05);
+    let r = (.35 + .4 * h.y) * (.45 + .55 * env);
+    let c = vec3f(x, .15 + env * (.35 + .75 * h.z * h.z), (h2.x * 2. - 1.) * .5);
+    f = max(f, 1. - length(q - c) / r);
+  }
+  return f;
+}
+fn dens(q: vec3f, k: i32) -> f32 {
+  if (q.y < 0.) { return 0.; }
+  let f = shape(q, k);
+  if (f < -.35) { return 0.; }
+  let w = q + f32(k) * 17.3;
+  let b = (1. - worley(w * 2.4)) * .55 + (1. - worley(w * 5.5)) * .3 + (1. - worley(w * 12.)) * .15;
+  let d = f * 1.3 + (b - .55) * (.6 + .35 * sat(q.y)) + (vn(w * 9.) - .5) * .05;
+  return sat(d * 5.) * smoothstep(0., .06, q.y);
+}
+fn hg(c: f32, g: f32) -> f32 { let g2 = g * g; return (1. - g2) / pow(1. + g2 - 2. * g * c, 1.5); }
+@fragment fn fs(@builtin(position) fc: vec4f) -> @location(0) vec4f {
+  let uv = fc.xy / vec2f(${CLW}., ${CLH}.);
+  let a = (${CLOUDC} + (uv.x * 2. - 1.) * ${CLA}) * TAU; let ry = (1. - uv.y) * ${CLY};
+  let rd = vec3f(cos(a) * sqrt(1. - ry * ry), ry, sin(a) * sqrt(1. - ry * ry));
+  let L = cu.xyz; let ct = dot(rd, L);
+  let ph = .55 + .45 * (hg(ct, .6) * .7 + hg(ct, -.25) * .3);   // (made more even by the light scattered many times)
+  let sunC = vec3f(2.4, 2.32, 2.16);
+  var T = 1.; var col = vec3f(0.);
+  let jit = hc(vec3f(fc.xy, 3.)).x;
+  for (var k = 0; k < 5; k++) {
+    let o = obj(k);
+    // (into the cloud's own frame, in units of its size)
+    let rr = normalize(vec2f(o.x, o.z)); let tg = vec2f(-rr.y, rr.x);
+    let to = (vec3f(0., .02, 0.) - o.xyz) / o.w;
+    let ro = vec3f(dot(to.xz, tg), to.y, dot(to.xz, rr)); let dl = vec3f(dot(rd.xz, tg), rd.y, dot(rd.xz, rr));
+    let Ll = vec3f(dot(L.xz, tg), L.y, dot(L.xz, rr));
+    let lo = vec3f(-3.4, 0., -1.6); let hi = vec3f(3.4, 2.1, 1.6);
+    let ta = (lo - ro) / dl; let tb = (hi - ro) / dl;
+    let t0 = max(max(max(min(ta.x, tb.x), min(ta.y, tb.y)), min(ta.z, tb.z)), 0.);
+    let t1 = min(min(max(ta.x, tb.x), max(ta.y, tb.y)), max(ta.z, tb.z));
+    if (t1 <= t0) { continue; }
+    let N = select(${LV > 1 ? 48 : 96}, ${LV > 1 ? 28 : 48}, k > 0);
+    let dt = (t1 - t0) / f32(N); var t = t0 + dt * jit;
+    let sg = 22. * o.w;   // (how thick, per unit of its own size)
+    for (var i = 0; i < N; i++) {
+      let q = ro + dl * t; t += dt;
+      let d = dens(q, k);
+      if (d > .002) {
+        var acc = 0.; var ls = .05;
+        for (var j = 0; j < 5; j++) { acc += dens(q + Ll * ls * (f32(j) + .5) * 1.6, k) * ls * 1.6; ls *= 1.4; }
+        let tl = max(exp(-acc * sg), exp(-acc * sg * .15) * .4);
+        let hy = sat(q.y / 1.6);
+        let amb = mix(vec3f(.30, .33, .40), vec3f(.42, .55, .80), hy);   // (grey underneath, sky-blue above)
+        let s = sunC * tl * ph + amb;
+        let ab = 1. - exp(-d * sg * dt);
+        col += s * ab * T; T *= 1. - ab;
+        if (T < .01) { break; }
+      }
+    }
+    if (T < .01) { break; }
+  }
+  return vec4f(col, 1. - T);
+}`;
 const W_SURF = S_B + /*wgsl*/`
 struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f };
 @vertex fn vs(@builtin(vertex_index) i: u32) -> VO {
@@ -1517,25 +1634,27 @@ fn bank(az: f32, y: f32, base: f32, hk: f32, sd: f32, sc: f32) -> vec2f {
   let d = (n - .5) * 2.4 + .5 - f * f * 1.05 - ss(.42, .3, env) * .9;
   return vec2f(ss(.0, .1, d) * ss(-.02, .05, f), f);
 }
+// a fixed hash for the cumulus turrets (each world its own: CLOUDC)
 fn sky(rd: vec3f) -> vec3f {
   let y = max(rd.y, 0.);
-  var c = mix(vec3f(.42, .68, .98), vec3f(.05, .22, .72), 1. - exp(-y * 3.5)) * 1.5;
+  // the sky: a deep blue overhead, paler down to a hazy, almost white horizon, glowing round the sun
+  var c = mix(vec3f(.60, .76, .94), vec3f(.03, .22, .78), 1. - exp(-y * 4.)) * 1.5;
+  c = mix(c, vec3f(1.05, 1.1, 1.15) * 1.35, exp(-y * 45.) * .55);
   let mu = max(dot(rd, g.sun.xyz), 0.);
   c += vec3f(1., .9, .7) * (pow(mu, 6.) * .2 + pow(mu, 150.) * 1.2 + ss(.9993, .9997, mu) * 40.);
   let hz = c;
   let az = atan2(rd.z, rd.x) / TAU + g.cam.w * .00012;
-  // two ranks of cumulus far off, low over the sea, the farther one lost in the haze; now and then one stands taller
-  let arc = ss(${CLOUDW} * .5, ${CLOUDW} * .5 - .05, abs(fract(az - ${CLOUDC} + .5) - .5));
-  let b3 = bank(az * 1. + .71, y, .006, .3, .83, 3.) * vec2f(arc, 1.);
-  c = mix(c, mix(mix(vec3f(.66, .73, .86), vec3f(1.4, 1.38, 1.36), ss(.0, .8, b3.y)), hz, .6), b3.x * .85);
-  let b2 = bank(az + .37, y, .014, .55, .61, 2.) * vec2f(arc, 1.);
-  let e = cn(vec2f((az + .37) * 14., y * 7.27 + .61)) - cn(vec2f((az + .37) * 14. + .005, y * 7.27 + .65));
-  let lit = sat(ss(-.05, .75, b2.y) * .8 + e * 3.5 + .12);
-  c = mix(c, mix(mix(vec3f(.52, .60, .76), vec3f(1.6, 1.57, 1.52), lit), hz, .3), b2.x * .95);
+  // the clouds, baked at load (W_CLOUD), thinned a little by the haze between, more so low down
+  let da = fract(az - ${CLOUDC} + .5) - .5;
+  if (abs(da) < ${CLA} && y < ${CLY}) {
+    let cl = textureSampleLevel(tC, sC, vec2f(da / ${CLA} * .5 + .5, 1. - y / ${CLY}), 0.);
+    c = c * (1. - cl.a) + mix(cl.rgb, hz * cl.a, .12 + .45 * ss(.035, 0., y));
+  }
   return c;
 }
-// The wake of a blacktip cutting the surface (main.js, wakeRec): two trails, its first dorsal fin's and its tail's.
-// g.wk[0].x, .y: how many points each has; the fin's from g.wk[1], the tail's from g.wk[13]: where it is now, then
+// The wake of a blacktip cutting the surface (main.js, wakeRec): two trails, its first dorsal fin's and its tail's
+// (and two more for dolphins breathing, below). g.wk[0].x, .y: how many points each has; the fin's from g.wk[1], the
+// tail's from g.wk[13]: where it is now, then
 // where it was every .2 s before (x, z, when, how much of it was out of the water). Each found from the nearest point
 // of its path: how long ago it passed there (a) and how far off it p lies (d). Two arms of foam spread from it at
 // about 20 degrees either side (at .7 m/s: .25 m a second), a churned scar down the middle, a splash round it, all
@@ -1573,9 +1692,12 @@ fn trail(p: vec2f, b: i32, n: i32, sc: f32) -> vec3f {
   let rip = cos(x * 30. / sc - a * 7.) * ss(.6 * sc, 0., abs(x)) * fade * s;
   return vec3f(sat(foam), dir * rip * .35);
 }
+// (four trails: the blacktip's fin and tail, then two dolphins breathing, from g.wk[25] and g.wk[37])
 fn wake(p: vec2f) -> vec3f {
   let f = trail(p, 1, i32(g.wk[0].x), 1.); let tl = trail(p, 13, i32(g.wk[0].y), .5);
-  return vec3f(max(f.x, tl.x), f.yz + tl.yz);
+  let d1 = trail(p, 25, i32(g.wk[0].z), .8); let d2 = trail(p, 37, i32(g.wk[0].w), .8);
+  let sp = splSurf(p); // (and the splashes' foam and impact waves, splash.js)
+  return vec3f(max(max(max(f.x, tl.x), max(d1.x, d2.x)), sp.x), f.yz + tl.yz + d1.yz + d2.yz + sp.yz);
 }
 // the sea seen from above: sky mirrored at grazing angles, the water's own colour below you (turquoise over the reef)
 // The surface seen from above: the sky it reflects (and the sun's glint) in rgb, and in a how much of what is under it
@@ -1604,7 +1726,7 @@ fn seaTop(wp: vec3f, V: vec3f, d: f32, s: vec2f) -> vec4f {
   if (g.cam.y > 0.) {
     let st = seaTop(i.wp, V, d, s0 * ss(500., 20., d) + wk.yz);
     // (the foam: white in the sun, hiding what is under it)
-    let fc = vec3f(1.2, 1.25, 1.3) * (.6 + .4 * g.sun.y);
+    let fc = vec3f(1.2, 1.25, 1.3) * (.6 + .4 * g.sun.y) * (1. + .9 * splFB); // (splash foam whiter)
     return vec4f(fin(mix(st.rgb, fc, wk.x * .9)).rgb, st.a * (1. - wk.x * .9));
   }
   let s = s0 * fl + wk.yz;
@@ -1627,7 +1749,7 @@ fn seaTop(wp: vec3f, V: vec3f, d: f32, s: vec2f) -> vec4f {
   let refl = mix(fogIn(i.wp, R, 300., z, g.sun.xyz) * 1.15, vec3f(.6, .7, .76) * (.45 + .75 * wv), .65);
   var c = mix(refl, sky, win);
   // (the wake's foam from below: the light coming through the bubbles, bright and white)
-  c = mix(c, vec3f(1.5, 1.65, 1.75), wk.x * .7);
+  c = mix(c, vec3f(1.5, 1.65, 1.75) * (1. + 1.8 * splFB), wk.x * .7); // (splash foam, aerated water lit from above, brighter)
   return vec4f(fin(fog(c, i.wp, z)).rgb, 0.); // (from below: nothing shows through)
 }
 // behind everything: where no terrain is drawn (it stops at ~240 m) the water looks as it does at that distance
@@ -1641,7 +1763,18 @@ fn seaTop(wp: vec3f, V: vec3f, d: f32, s: vec2f) -> vec4f {
 @fragment fn fsB(i: VO) -> @location(0) vec4f {
   let rd = normalize(i.wp - g.cam.xyz);
   // (from above, looking down where nothing is drawn: the open sea, the water's own light to 240 m under the surface)
-  if (g.cam.y > 0.) { if (rd.y > 0.) { return fin(sky(rd)); } let ps = g.cam.xyz + rd * (g.cam.y / max(-rd.y, 1e-4)); return fin(fog(vec3f(0.), ps + rd * 240., zone(ps))); }
+  // (and past the surface's own quad, 900 m round you, high up in the air: the surface over it as the quad would draw
+  // it, so there is no seam on the way to the horizon; within the quad only the water, the quad draws the surface over
+  // it - drawing it here too would show the sky's reflection twice)
+  if (g.cam.y > 0.) {
+    if (rd.y > 0.) { return fin(sky(rd)); }
+    let dd = g.cam.y / max(-rd.y, 1e-4); let ps = g.cam.xyz + rd * dd;
+    let deep = fog(vec3f(0.), ps + rd * 240., zone(ps));
+    let q = abs(ps.xz - g.cam.xz);
+    if (max(q.x, q.y) < 900.) { return fin(deep); }
+    let st = seaTop(ps, rd, dd, vec2f(0.));
+    return fin(st.rgb + deep * st.a);
+  }
   let p = g.cam.xyz + rd * 240.;
   return fin(fog(vec3f(0.), p, zone(p)));
 }
