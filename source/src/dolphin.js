@@ -417,7 +417,9 @@ fn dlpSkin(o: vec3f, on: vec3f, part: i32, sd: f32) -> DlpMat {
   m.alb = alb * (.92 + .16 * fine) * (.88 + .24 * mid);
   return m;
 }
-@fragment fn fsDolphin(i: DlpO, @builtin(front_facing) ff: bool) -> @location(0) vec4f {
+@fragment fn fsDolphin(i: DlpO, @builtin(front_facing) ff0: bool) -> @location(0) vec4f {
+  if (g.mis.w == 1. && i.wp.y > 0.) { discard; } // (in the mirror only what is under the water)
+  let ff = ff0 != (g.mis.w == 1.);
   let o = i.op;
   var n = normalize(i.n);
   let V = normalize(g.cam.xyz - i.wp);

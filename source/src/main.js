@@ -26,7 +26,7 @@ device.addEventListener('uncapturederror', (e) => console.error('GPU: ' + e.erro
 // out of memory or a GPU timeout: reload a level lower, or on Low say what happened
 device.lost.then((l) => {
   if (l.reason === 'destroyed') return; // the page is closing
-  if (LV < 2) { keep('abyssal', LV + 1); location.reload(); }
+  if (LV < 2) { keep('abyssal', ULT ? 0 : LV + 1); location.reload(); }
   dead = body.className = 'l e'; $('s').textContent = 'The graphics device was lost. Reload the page to try again.';
 });
 const ctx = canvas.getContext('webgpu'), FMT = navigator.gpu.getPreferredCanvasFormat();
@@ -60,12 +60,21 @@ const bgl0 = device.createBindGroupLayout({ entries: [
   { binding: 1, visibility: VF, sampler: {} }, { binding: 2, visibility: VF, sampler: {} }, { binding: 3, visibility: VF, sampler: { type: 'comparison' } },
   { binding: 4, visibility: VF, texture: { sampleType: 'depth' } },
   { binding: 5, visibility: VF, texture: {} }, { binding: 6, visibility: VF, texture: {} },
-  { binding: 7, visibility: VF, texture: { viewDimension: '3d' } }, { binding: 8, visibility: VF, texture: {} }, { binding: 9, visibility: VF, texture: {} }] });
-const mkBG0 = (u, sh) => device.createBindGroup({ layout: bgl0, entries: [
+  { binding: 7, visibility: VF, texture: { viewDimension: '3d' } }, { binding: 8, visibility: VF, texture: {} }, { binding: 9, visibility: VF, texture: {} },
+  { binding: 10, visibility: VF, texture: {} }] });
+// (binding 10: the mirror's picture, the reef seen in the underside of the surface: Ultra only)
+const tPrev0 = tex(1, 1, HDR, TU.TEXTURE_BINDING);
+const mkBG0 = (u, sh, pv = tPrev0) => device.createBindGroup({ layout: bgl0, entries: [
   { binding: 0, resource: { buffer: u } }, { binding: 1, resource: sRep }, { binding: 2, resource: sClamp }, { binding: 3, resource: sCmp },
   { binding: 4, resource: sh.createView() }, { binding: 5, resource: tWater.createView() }, { binding: 6, resource: tDetail.createView() },
-  { binding: 7, resource: tVol.createView() }, { binding: 8, resource: tMap.createView() }, { binding: 9, resource: tCloud.createView() }] });
-const bg0 = mkBG0(ubo, tShadow), bg0s = mkBG0(uboS, tDummy);
+  { binding: 7, resource: tVol.createView() }, { binding: 8, resource: tMap.createView() }, { binding: 9, resource: tCloud.createView() },
+  { binding: 10, resource: pv.createView() }] });
+let bg0 = mkBG0(ubo, tShadow), bg0s = mkBG0(uboS, tDummy);
+// the mirror (Ultra): the scene drawn again, at half size, from the camera's reflection in the plane of the surface
+// (its own uniforms, uboM: the view flipped upside down, the camera at its reflection; mis.w = 1 tells the shaders)
+const uboM = ULT ? device.createBuffer({ size: UBN * 4, usage: BU.UNIFORM | BU.COPY_DST }) : null, UBM = ULT ? new Float32Array(UBN) : null;
+const bgM = ULT ? mkBG0(uboM, tShadow) : null;
+let passMir = null, MW = 2, MH = 2;
 const pl0 = device.createPipelineLayout({ bindGroupLayouts: [bgl0] });
 
 const bglBlit = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: SS.FRAGMENT, texture: {} }, { binding: 1, visibility: SS.FRAGMENT, sampler: {} }] });
@@ -100,7 +109,7 @@ await say('Compiling shaders…', 0.05, 300);
 const pDecal = scenePipe(mod(W_DECAL), 'vs', 'fs', [{ arrayStride: 48, stepMode: 'instance', attributes: [A(2, 0, 'float32x4')] }], { blend: { color: { srcFactor: 'dst', dstFactor: 'zero' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } } });
 const mSand = mod(W_SAND), pSand = scenePipe(mSand, 'vs', 'fs', []), SANDN = (LV > 1 ? 96 : 160) ** 2 * 6;
 const mSolid = mod(W_SOLID), mLeaf = mod(W_LEAF), mAnim = mod(W_ANIM), mSurf = mod(W_SURF), mSpr = mod(W_SPR);
-const pTerrain = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { cull: 'back' });
+const pTerrain = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { cull: 'back' }), pTerrainM = ULT ? scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { cull: 'front' }) : null; // (M: in the mirror, the faces turn the other way)
 const pSolid = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid]);
 const pLeaf = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 9 } });
 const pLeaf5 = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 5 } });
@@ -125,7 +134,9 @@ const pDolphin = LV ? null : scenePipe(mod(W_SURF + DLP_WGSL), 'vsDolphin', 'fsD
 const ibDrag = { arrayStride: 48, stepMode: 'instance', attributes: [A(0, 0, 'float32x4'), A(1, 16, 'float32x4'), A(2, 32, 'float32x4')] };
 const pDrag = LV ? null : scenePipe(mod(S_B + splPartWGSL()), 'vsDrag', 'fsSpl', [ibDrag], { strip: true, blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } }, constants: { SPL_KEEP: [1, 0.6, 0.35][LV] } });
 const pSpl = LV ? null : scenePipe(mod(S_B + splPartWGSL()), 'vsSpl', 'fsSpl', [], { strip: true, blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } }, constants: { SPL_KEEP: [1, 0.6, 0.35][LV] } });
-const pSurf = scenePipe(mSurf, 'vs', 'fs', [], { strip: true, blend: { color: { srcFactor: 'one', dstFactor: 'src-alpha' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } } }), pBack = scenePipe(mSurf, 'vsB', 'fsB', [], { strip: true });
+const pSurf = scenePipe(mSurf, 'vs', 'fs', [], { strip: true, blend: { color: { srcFactor: 'one', dstFactor: 'src-alpha' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } } }),
+  pBack = scenePipe(mSurf, 'vsB', 'fsB', [], { strip: true });
+const pDiv = !ULT ? null : scenePipe(mSpr, 'vsDiv', 'fsDiv', [ibBub], { strip: true, blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } });
 const pBub = scenePipe(mSpr, 'vsBub', 'fsBub', [ibBub], { strip: true, blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } });
 const ADD = { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } };
 const pSnow = scenePipe(mSpr, 'vsSnow', 'fsSnow', [ibSnow], { strip: true, blend: ADD });
@@ -328,7 +339,7 @@ const solidData = new Float32Array((nSolid + 1) * 12); solidData.set(Wd.solids.d
 const ibSolids = buf(solidData, BU.VERTEX);
 const ibChunk = Wd.chunks.map((c) => buf(c.data, BU.VERTEX)), ibProp = Wd.props.map((c) => buf(c.data, BU.VERTEX));
 const ibBig = buf(new Uint8Array(Wd.big.buf), BU.VERTEX), ibBigF = buf(new Uint8Array(Wd.bigF.buf), BU.VERTEX), ibSmall = buf(new Uint8Array(Wd.small.buf), BU.VERTEX);
-const ibFish = buf(Wd.fish, BU.VERTEX), ibManta = buf(Wd.mantas, BU.VERTEX), ibBubbles = buf(Wd.bubbles, BU.VERTEX), ibSnowB = buf(Wd.snow, BU.VERTEX);
+const ibFish = buf(Wd.fish, BU.VERTEX), ibManta = buf(Wd.mantas, BU.VERTEX), ibFishM = ULT ? buf(Wd.fish, BU.VERTEX) : null, ibMantaM = ULT ? buf(Wd.mantas, BU.VERTEX) : null, ibBubbles = buf(Wd.bubbles, BU.VERTEX), ibSnowB = buf(Wd.snow, BU.VERTEX);
 const ibGl = buf(Wd.glints, BU.VERTEX), nGl = Wd.glints.length / 8;
 const nFish = Wd.fish.length / 8, nManta = Wd.mantas.length / 8, nBub = Wd.bubbles.length / 8, nSnow = Wd.snow.length / 4;
 const MANTA = meshes[12], FISH = meshes[13], WHALE = meshes[58], MARLIN = meshes[59], SHARK = meshes[60], DRAGON = meshes[61];
@@ -394,6 +405,13 @@ function resize() {
   const tMS = tex(AA > 1 ? W : 1, H, HDR, TU.RENDER_ATTACHMENT, { samples: AA }), tDp = tex(W, H, DEPTH, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING, { samples: AA });
   const tRes = tex(W, H, HDR, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING), tRay = tex(W / 2, H / 2, HDR, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING), tRay2 = tex(W / 2, H / 2, HDR, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING);
   targets = [tMS, tDp, tRes, tRay, tRay2];
+  if (ULT) {
+    MW = max(2, W >> 1); MH = max(2, H >> 1);
+    const tMs = tex(MW, MH, HDR, TU.RENDER_ATTACHMENT, { samples: AA }), tMd = tex(MW, MH, DEPTH, TU.RENDER_ATTACHMENT, { samples: AA }), tMir = tex(MW, MH, HDR, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING);
+    targets.push(tMs, tMd, tMir); bg0 = mkBG0(ubo, tShadow, tMir);
+    passMir = { colorAttachments: [{ view: tMs.createView(), resolveTarget: tMir.createView(), loadOp: 'clear', storeOp: 'discard', clearValue: [0, 0, 0, 1] }],
+      depthStencilAttachment: { view: tMd.createView(), depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'discard' } };
+  }
   const bl = [];
   for (let i = 0; i < NB; i++) { const t = tex(max(1, W >> (i + 1)), max(1, H >> (i + 1)), HDR, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING); bl.push(t); targets.push(t); }
   const vDp = tDp.createView(), vRes = tRes.createView(), vRay = tRay.createView(), vRay2 = tRay2.createView(), vBl = bl.map((t) => t.createView());
@@ -972,6 +990,10 @@ function torchAim() {
   UB[64] = dx / dl; UB[65] = dy / dl; UB[66] = dz / dl; UB[67] = 0;
 }
 const torchT = () => { F[TOR] = 1 - F[TOR]; $('t').className = F[TOR] ? 'on' : ''; if (tick) tick(F[TOR]); };
+// open water: nothing bright in view (no sand, no coral), so the picture is opened up there, to OPENX at the open sea
+// over the reef's outer edge (oceanAt: 0 on the reef, 1 some 25 m out), eased over a few seconds (opnE) so crossing
+// the edge never jumps; under the water only, the Light setting on top
+const OPENX = 1.5; let opnE = -1;
 function render() {
   // camera basis (right vector is horizontal)
   const cx = F[CX], cy = F[CY], cz = F[CZ], pitch = F[PIT], yaw = F[YAW];
@@ -992,10 +1014,19 @@ function render() {
   let ek = (-cy - 8) / 26; ek = ek < 0 ? 0 : ek > 1 ? 1 : ek; let ed = (-cy - 34) / 90; ed = ed < 0 ? 0 : ed > 1 ? 1 : ed;
   // under water the light is UWL of what it is above, changing over the 30 cm the eye takes to cross the surface
   let uw = (cy + 0.15) / 0.3; uw = uw < 0 ? 0 : uw > 1 ? 1 : uw;
-  m[56] = EXPO * (0.6 + 0.4 * ek) * (1 + 0.9 * ed) * (UWL + (1 - UWL) * uw) * F[LITE]; m[57] = RAYS; m[58] = det;
+  opnE = opnE < 0 ? m[51] : opnE + (m[51] - opnE) * min(1, F[DT] / TSC / 2.5);
+  m[56] = EXPO * (0.6 + 0.4 * ek) * (1 + 0.9 * ed) * (UWL + (1 - UWL) * uw) * F[LITE] * (1 + (OPENX - 1) * opnE * (1 - uw)); m[57] = RAYS; m[58] = det;
   torchAim(); swimmers(); blacktips(); jellies(); dolphins(); if (stu) studioUB(); wakeUB();
   SPL.upload(UB, SPO, F[TIME], F[CX], F[CY], F[CZ]); // (the live splashes)
+  // the mirror (Ultra): under the water, while the surface can be in view (the top of the screen looking up) and not deep
+  const mirOn = ULT && cy < 0 && cy > -80 && fy + uy * TANH > 0;
+  UB[59] = mirOn ? 2 : 0;
   Q.writeBuffer(ubo, 0, UB);
+  if (mirOn) {
+    UBM.set(UB); for (let k = 4; k < 8; k++) UBM[k] = -UB[k]; // (vp times the flip of y: the world seen upside down)
+    UBM[33] = -cy; UBM[41] = -uy; UBM[45] = -fy; UBM[59] = 1; UBM[52] = MW; UBM[53] = MH; UBM[54] = 1 / MW; UBM[55] = 1 / MH;
+    Q.writeBuffer(uboM, 0, UBM);
+  }
   WT[0] = F[TIME]; Q.writeBuffer(uboW, 0, WT);
 
   { let cr = floor((cz - OZ) / CELLW) | 0; cr = cr < 0 ? 0 : cr > CELLS - 1 ? CELLS - 1 : cr; let n = 0; rowOrd[n++] = cr; for (let d = 1; d < CELLS; d++) { if (cr - d >= 0) rowOrd[n++] = cr - d; if (cr + d < CELLS) rowOrd[n++] = cr + d; } }
@@ -1014,11 +1045,12 @@ function render() {
   let r = e.beginRenderPass(waterPass[0]); r.setPipeline(pWater); r.setBindGroup(0, bgWater); r.draw(3); r.end();
   for (let i = 1; i < 5; i++) { r = e.beginRenderPass(waterPass[i]); r.setPipeline(pMip16); r.setBindGroup(0, waterBG[i - 1]); r.draw(3); r.end(); }
   // scene
-  r = e.beginRenderPass(SPLIT ? passSplit[0] : passScene);
-  r.setBindGroup(0, bg0);
+  // (MM: drawing the mirror, the same things as the scene up to the background, seen from the reflected camera)
+  let MM = false;
   // (detailed timing: a new pass for the next group, the state the groups rely on set again)
-  const brk = (k, p) => { if (!SPLIT) return; r.end(); r = e.beginRenderPass(passSplit[k]); r.setBindGroup(0, bg0); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, ibSolids); r.setIndexBuffer(ibMesh, 'uint32'); if (p) r.setPipeline(p); };
-  r.setPipeline(pTerrain); r.setVertexBuffer(0, vbTerrain); r.setVertexBuffer(1, ibSolids); r.setIndexBuffer(ibTerrain, 'uint32');
+  const brk = (k, p) => { if (!SPLIT || MM) return; r.end(); r = e.beginRenderPass(passSplit[k]); r.setBindGroup(0, bg0); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, ibSolids); r.setIndexBuffer(ibMesh, 'uint32'); if (p) r.setPipeline(p); };
+  const opaque = () => {
+  r.setPipeline(MM ? pTerrainM : pTerrain); r.setVertexBuffer(0, vbTerrain); r.setVertexBuffer(1, ibSolids); r.setIndexBuffer(ibTerrain, 'uint32');
   drawCells(r, T.start, T.lo, T.hi, 1.5, 1, 0, 0, 240);
   r.setPipeline(pSand); r.draw(SANDN);
   brk(1);
@@ -1047,7 +1079,8 @@ function render() {
   brk(4);
   // (the mantas and the reef fish: only those in view are sent, copied each frame into the buffers)
   const nMv = stu ? 0 : cullCopy(Wd.mantas, nManta, MV, 4, 1, 250), nFv = cullCopy(Wd.fish, nFish, FV, 3, 1, 150);
-  if (nMv) { Q.writeBuffer(ibManta, 0, MV, 0, nMv * 8); r.setPipeline(pManta); r.setVertexBuffer(1, ibManta); r.drawIndexed(MANTA.ib.length, nMv, MANTA.i0, MANTA.v0, 0); }
+  const ibMa = MM ? ibMantaM : ibManta, ibFi = MM ? ibFishM : ibFish;
+  if (nMv) { Q.writeBuffer(ibMa, 0, MV, 0, nMv * 8); r.setPipeline(pManta); r.setVertexBuffer(1, ibMa); r.drawIndexed(MANTA.ib.length, nMv, MANTA.i0, MANTA.v0, 0); }
   // the whales and the marlin: the instance number picks the swimmer
   r.setPipeline(pBig);
   if (stu) { const m = STM[stK]; r.drawIndexed(m.ib.length, 1, m.i0, m.v0, 0); }
@@ -1063,7 +1096,7 @@ function render() {
   // (one more cell / instance: the ones called up in developer mode)
   if (F[CY] < -100 || DV[3]) { r.setPipeline(pLantern); r.drawIndexed(FISH.ib.length, 28 * 24, FISH.i0, FISH.v0, 0); }
   if (F[CY] < -100 || DV[7]) { r.setPipeline(pDragon); r.drawIndexed(DRAGON.ib.length, 28, DRAGON.i0, DRAGON.v0, 0); }
-  if (nFv) { Q.writeBuffer(ibFish, 0, FV, 0, nFv * 8); r.setPipeline(pFish); r.setVertexBuffer(1, ibFish); r.drawIndexed(FISH.ib.length, nFv, FISH.i0, FISH.v0, 0); }
+  if (nFv) { Q.writeBuffer(ibFi, 0, FV, 0, nFv * 8); r.setPipeline(pFish); r.setVertexBuffer(1, ibFi); r.drawIndexed(FISH.ib.length, nFv, FISH.i0, FISH.v0, 0); }
   brk(5);
   // kelp and plants: 9-row blades up close, 5 rows mid-range, a decimated set far away
   r.setPipeline(pLeaf); r.setVertexBuffer(0, ibBig); drawCells(r, Wd.big.start, Wd.big.lo, Wd.big.hi, 5, false, 18, 0, 24);
@@ -1072,14 +1105,26 @@ function render() {
   r.setPipeline(pLeafS); r.setVertexBuffer(0, ibSmall); drawCells(r, Wd.small.start, Wd.small.lo, Wd.small.hi, 1.5, false, 6, 0, 70);
   brk(6);
   r.setPipeline(pBack); r.draw(4);
+  };
+  if (mirOn) {
+    // (the culling too from the reflected camera: its height, and its forward and up directions, flipped)
+    const c0 = F[CY], f0 = F[FY], u0 = F[UY]; F[CY] = -c0; F[FY] = -f0; F[UY] = -u0; MM = true;
+    r = e.beginRenderPass(passMir); r.setBindGroup(0, bgM); opaque(); r.end();
+    F[CY] = c0; F[FY] = f0; F[UY] = u0; MM = false;
+  }
+  r = e.beginRenderPass(SPLIT ? passSplit[0] : passScene);
+  r.setBindGroup(0, bg0);
+  opaque();
   // (the surface: under water, before the see-through things (jellies, particles), which do not mark the depth, so it
   // would cover them where it lies behind them; above water, last, over them all, so they show through it)
   const surfFirst = F[CY] < 0;
-  if (surfFirst) { r.setPipeline(pSurf); r.draw(4); }
+  const surf = () => { r.setPipeline(pSurf); r.draw(4); };
+  if (surfFirst) surf();
   if (nJ) { Q.writeBuffer(ibJelly, 0, JB, 0, nJ * 8); r.setPipeline(pJelly); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, ibJelly); r.setIndexBuffer(ibMesh, 'uint32'); r.drawIndexed(JELLY.ib.length, nJ, JELLY.i0, JELLY.v0, 0); }
   r.setPipeline(pGl); r.setVertexBuffer(0, ibGl); r.draw(4, nGl);
   r.setPipeline(pSnow); r.setVertexBuffer(0, ibSnowB); r.draw(4, nSnow);
-  if (!surfFirst) { r.setPipeline(pSurf); r.draw(4); }
+  if (dbN) { r.setPipeline(pDiv); r.setVertexBuffer(0, ibDiv); r.draw(4, dbN); } // (your breath's bubbles)
+  if (!surfFirst) surf();
   // the splashes' particles, last (only while one is alive)
   if (pSpl && SPL.n) { r.setPipeline(pSpl); r.draw(4, SPL.MAX * SPL.NP); }
   if (pDrag && SPL.dn) { r.setPipeline(pDrag); r.setVertexBuffer(0, vbDrag); r.draw(4, SPL.dn); } // (the water shed by leaping bodies)
@@ -1401,6 +1446,50 @@ const CR = 0.5, HEAD = 0.8, SKY = 30;
 // regulator under the water (audio.js), a little dive computer (depth, the bottom below), no Shift / second finger to go faster, and
 // your head no more than HEAD out of the water; free swim can rise to SKY, 30 m up in the air
 let snork = false;
+// scuba: you swim with fins. Each kick pushes (the push rising and falling over the kick, every 1.1 s, 0.75 s with Shift),
+// the water holds you back (more the faster you go), so you speed up over a second or two and glide to a stop:
+// SCUBA_V, SCUBA_V2 the speeds it settles at (m/s); the push that gives them
+const SCUBA_V = 1.8, SCUBA_V2 = 3.2, SCD0 = 0.35, SCD1 = 0.45, SCA = SCUBA_V * (SCD0 + SCD1 * SCUBA_V), SCA2 = SCUBA_V2 * (SCD0 + SCD1 * SCUBA_V2);
+let kickPh = 0;
+// your exhaled bubbles: a breath out every 7 s (the sound's own timing, audio.js calls breathOut; without sound, the
+// same clock here), out of the regulator's exhaust under your chin to both sides, rising past your mask, mostly small,
+// a few big ones, growing as they rise (less pressure), gone at the surface. Ultra only. DBN at most
+const DBN = 3000, DBS = new Float32Array(DBN * 10), DBI = new Float32Array(DBN * 8), ibDiv = device.createBuffer({ size: DBN * 32, usage: BU.VERTEX | BU.COPY_DST });
+let dbN = 0, exAt = 1e9, exLen = 1.4, exHeard = -1e9, exOwn = 0;
+function breathOut(d, len) { const n = performance.now() / 1000; exAt = n + d; exLen = len; exHeard = n; }
+function diverBubbles(dt) {
+  if (!ULT) return; // (Ultra only)
+  const now = performance.now() / 1000;
+  if (!snork || F[CY] > -0.3) { exAt = 1e9; } // (head out of the water: no bubbles)
+  else if (now - exHeard > 10 && now > exOwn) { exOwn = now + 7.1; exAt = now + 1.65; exLen = 1.4; } // (no sound: our own clock)
+  // breathing out: most at the start, tailing off
+  const u = (now - exAt) / exLen;
+  if (u >= 0 && u < 1 && dt > 0) {
+    let n = dt * 360 * (1.6 - 1.4 * u) + rnd(); n |= 0;
+    for (let k = 0; k < n && dbN < DBN; k++) {
+      const o = dbN++ * 10, sd = rnd() < 0.5 ? -1 : 1, r = 0.001 + 0.0048 * rnd() ** 3;
+      DBS[o] = F[CX] + F[FX] * 0.1 - F[UX] * 0.17 + F[RX] * 0.09 * sd; DBS[o + 1] = F[CY] + F[FY] * 0.1 - F[UY] * 0.17; DBS[o + 2] = F[CZ] + F[FZ] * 0.1 - F[UZ] * 0.17 + F[RZ] * 0.09 * sd;
+      const sp = 0.25 + 0.4 * rnd();
+      DBS[o + 3] = F[VX] + F[RX] * sp * sd + (rnd() - 0.5) * 0.2; DBS[o + 4] = F[VY] + 0.1 + 0.2 * rnd(); DBS[o + 5] = F[VZ] + F[RZ] * sp * sd + (rnd() - 0.5) * 0.2;
+      DBS[o + 6] = r; DBS[o + 7] = DBS[o + 1]; DBS[o + 8] = 0; DBS[o + 9] = rnd();
+    }
+  }
+  // rising: each settles to its own speed (bigger, faster: 0.15-0.35 m/s) in a quarter of a second, wobbling
+  const kv = 1 - exp(-dt / 0.25);
+  for (let i = 0; i < dbN; i++) {
+    const o = i * 10, r = DBS[o + 6], up = min(0.35, 0.12 + 12 * r);
+    DBS[o + 3] -= DBS[o + 3] * kv; DBS[o + 4] += (up - DBS[o + 4]) * kv; DBS[o + 5] -= DBS[o + 5] * kv;
+    DBS[o] += DBS[o + 3] * dt; DBS[o + 1] += DBS[o + 4] * dt; DBS[o + 2] += DBS[o + 5] * dt; DBS[o + 8] += dt;
+    const dx = DBS[o] - F[CX], dz = DBS[o + 2] - F[CZ];
+    if (DBS[o + 1] > -0.03 || DBS[o + 8] > 30 || dx * dx + dz * dz > 3600) { DBS.copyWithin(o, (dbN - 1) * 10, dbN * 10); dbN--; i--; }
+  }
+  for (let i = 0; i < dbN; i++) {
+    const o = i * 10, q = i * 8, a = DBS[o + 8], sd = DBS[o + 9], r = DBS[o + 6] * Math.cbrt((10 - DBS[o + 7]) / (10 - DBS[o + 1])), w = r * 3 * min(1, a * 2);
+    DBI[q] = DBS[o] + sin(a * (5 + 4 * sd) + sd * 40) * w; DBI[q + 1] = DBS[o + 1]; DBI[q + 2] = DBS[o + 2] + cos(a * (4 + 5 * sd) + sd * 70) * w;
+    DBI[q + 3] = r * min(1, a * 12 + 0.3); DBI[q + 4] = sd; DBI[q + 5] = DBI[q + 6] = DBI[q + 7] = 0;
+  }
+  if (dbN) Q.writeBuffer(ibDiv, 0, DBI, 0, dbN * 8);
+}
 function collide() {
   collideReef();
   // the sand floor, and the rocks lying on it
@@ -1991,7 +2080,7 @@ function frame(now) {
       const end = k < 1 ? (det > DETMIN ? mid : PIXMIN) : det < 1 ? mid : top;
       pix *= k; if (k < 1 ? pix < end : pix > end) pix = end;
     } else { det *= sqrt(k); det = det < DETMIN ? DETMIN : det > 1 ? 1 : det; }
-    if (was !== pix + det) keep('abyssal', [LV, pix < top ? pix | 0 : '', det]); // nothing kept at full resolution
+    if (was !== pix + det) keep('abyssal', [QL, pix < top ? pix | 0 : '', det]); // nothing kept at full resolution
     dynN = dynT = dynG = dynGN = 0; resize();
   }
   F[TIME] += dt * TSC; F[DT] = dt * TSC; // (Y: everything but you and the camera at 1/2, 1/4 or 1/8 speed, to watch it closely)
@@ -2008,8 +2097,16 @@ function frame(now) {
     const dyw = l2x * kq, dpt = l2y * kq; l2x -= dyw; l2y -= dpt;
     const yaw = F[YAW] + dyw; let pitch = F[PIT] - dpt; pitch = pitch < -1.55 ? -1.55 : pitch > 1.55 ? 1.55 : pitch;
     const sp = !snork && (ks || tN > 1) ? 26 : 7, k = 1 - exp(-dt * 4.5), mf = tId >= 0 ? 0.7 : kf - kb, mr = kr - kl, mu = ku - kd, cp = cos(pitch), sy = sin(yaw), cw = cos(yaw);
-    const vx = F[VX] + ((sy * cp * mf + cw * mr) * sp - F[VX]) * k, vy = F[VY] + ((sin(pitch) * mf + mu) * sp - F[VY]) * k, vz = F[VZ] + ((-cw * cp * mf + sy * mr) * sp - F[VZ]) * k;
-    const x = F[CX] + vx * dt, z = F[CZ] + vz * dt; let y = F[CY] + vy * dt;
+    let vx, vy, vz;
+    if (snork) {
+      // scuba: the fins' push towards where you steer (pulsing with each kick), the water's drag against your speed
+      let wx = sy * cp * mf + cw * mr, wy = sin(pitch) * mf + mu, wz = -cw * cp * mf + sy * mr; const wl = sqrt(wx * wx + wy * wy + wz * wz);
+      if (wl > 1) { wx /= wl; wy /= wl; wz /= wl; }
+      const fast = ks || tN > 1; if (wl > 0.01) kickPh = (kickPh + dt / (fast ? 0.75 : 1.1)) % 1;
+      const A = wl > 0.01 ? (fast ? SCA2 : SCA) * (1 + 0.4 * sin(kickPh * TAU)) : 0, s = sqrt(F[VX] * F[VX] + F[VY] * F[VY] + F[VZ] * F[VZ]), dr = SCD0 + SCD1 * s;
+      vx = F[VX] + (A * wx - F[VX] * dr) * dt; vy = F[VY] + (A * wy - F[VY] * dr) * dt; vz = F[VZ] + (A * wz - F[VZ] * dr) * dt;
+    } else { vx = F[VX] + ((sy * cp * mf + cw * mr) * sp - F[VX]) * k; vy = F[VY] + ((sin(pitch) * mf + mu) * sp - F[VY]) * k; vz = F[VZ] + ((-cw * cp * mf + sy * mr) * sp - F[VZ]) * k; }
+    let x = F[CX] + vx * dt, z = F[CZ] + vz * dt, y = F[CY] + vy * dt;
     // no walls around the sea: the sand below; above, snorkelling, your head out of the water, swimming free, up to 30 m
     // into the air (switching to the snorkel up there: you come down, quickly)
     if (snork ? y > HEAD : y > SKY) { y = snork ? max(HEAD, F[CY] - 12 * dt) : SKY; }
@@ -2018,6 +2115,7 @@ function frame(now) {
     collide();
   }
   if (stu) studio(dt);
+  diverBubbles(F[DT]);
   const c0 = performance.now(); render(); CPU[0] += performance.now() - c0; CPU[1]++;
   if (dev && (F[DEVT] += dtr / 1000) > 0.25) { F[DEVT] = 0; devPanel(); }
   // (the snorkel's dive computer, 4 times a second: how deep you are, and the bottom below you)
@@ -2029,7 +2127,7 @@ function frame(now) {
       // second line: the GPU's time per part of the frame, and the frame's JavaScript, averaged over the half second
       const n = TPN[0], parts = n ? TPART.map((p, k) => `${p} ${(TP[k] / n).toFixed(2)}`).join('  ·  ') : 'GPU timing not available here';
       info.textContent = `${(hN / F[HUDT]).toFixed(0)} fps  ·  worst frame ${hMax.toFixed(1)} ms  ·  late frames ${hLate} (total ${hTot})  ·  GPU ${F[GPU].toFixed(2)} ms  ·  ${W}x${H} (${W * 100 / DW | 0}%)\n`
-        + `GPU ms: ${parts}  ·  CPU ${(CPU[1] ? CPU[0] / CPU[1] : 0).toFixed(2)} ms  ·  detail ${['High', 'Medium', 'Low'][LV]}`
+        + `GPU ms: ${parts}  ·  CPU ${(CPU[1] ? CPU[0] / CPU[1] : 0).toFixed(2)} ms  ·  detail ${ULT ? 'Ultra' : ['High', 'Medium', 'Low'][LV]}`
         + (SPLIT ? '\nscene ms: ' + (TSN2[0] ? SPART.map((p, k) => `${p} ${(TS2[k] / TSN2[0]).toFixed(2)}`).join('  ·  ') : 'GPU timing not available here') : '');
       F[HUDT] = 0; hPer = hMin; hN = 0; hMax = 0; hMin = 1e9; hLate = 0; TP.fill(0); TPN[0] = 0; CPU[0] = CPU[1] = 0; TS2.fill(0); TSN2[0] = 0;
     }
@@ -2158,7 +2256,7 @@ let dcT = 0; const dcEl = $('dc');
   sl.oninput = () => { set(+sl.value); keep('abyssalLight', sl.value); };
   sl.onkeydown = (e) => e.stopPropagation();
 }
-$('q').querySelectorAll('button').forEach((b, i) => { if (i === 2 - LV) b.className = 'on'; else b.onclick = () => { keep('abyssal', 2 - i); location.replace(location.pathname + '?q=' + (2 - i)); }; });
+$('q').querySelectorAll('button').forEach((b, i) => { const q = [2, 1, 0, 3][i]; if (q === QL) b.className = 'on'; else b.onclick = () => { keep('abyssal', q); location.replace(location.pathname + '?q=' + q); }; });
 document.addEventListener('pointerlockchange', () => ui(!document.pointerLockElement && !stu));
 
 // draw the first frame and wait for the GPU to finish it (pipelines get compiled on first use) before the reveal

@@ -379,6 +379,7 @@ const S_B = S_G + /*wgsl*/`
 @group(0) @binding(7) var tV: texture_3d<f32>;
 @group(0) @binding(8) var tM: texture_2d<f32>;
 @group(0) @binding(9) var tC: texture_2d<f32>;
+@group(0) @binding(10) var tPv: texture_2d<f32>; // (the mirror's picture, Ultra)
 fn shUV(p: vec3f) -> vec3f { let s = g.sm * vec4f(p, 1.); return vec3f(s.x * .5 + .5, .5 - s.y * .5, min(s.z, .9999) - .0007); }
 fn shadow1(p: vec3f) -> f32 { let s = shUV(p); return textureSampleCompareLevel(tSh, sS, s.xy, s.z); }
 fn shadow4(p: vec3f) -> f32 {
@@ -432,6 +433,13 @@ fn fog(c: vec3f, wp: vec3f, z: f32) -> vec3f {
   // it is), so what is under the surface shows through it, hazed by the water between it and the surface
   // (and shown at the brightness it has under water, UWL of that above, so it does not brighten as your head comes up)
   var k = 1.;
+  // (in the mirror, from the camera's reflection above the surface: the way is all water, the camera up to the surface
+  // (the same length, the other way up) then down to the thing)
+  if (g.mis.w == 1. && ro.y > 0. && rd.y < 0.) {
+    let ts = min(ro.y / -rd.y, d); let ps = ro + rd * ts;
+    let ins = fogIn(vec3f(ro.x, -ro.y, ro.z), vec3f(rd.x, -rd.y, rd.z), ts, z, g.sun.xyz) + exp(-sg(z) * ts) * fogIn(ps, rd, d - ts, z, g.sun.xyz);
+    return c * exp(-sg(z) * d) * ss(230., 185., d) + ins * (.58 + .42 * vol(ps + rd * min(d - ts, 150.)).g);
+  }
   if (ro.y > 0.) {
     if (wp.y >= 0.) { return c; }
     let ts = ro.y / max(-rd.y, 1e-6); ro += rd * ts; d = max(d - ts, 0.); k = ${UWL};
@@ -467,7 +475,8 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
   o.n = vec3f(0., a.y, a.x) * w.x + vec3f(b.x, 0., b.y) * w.y + vec3f(c.x, c.y, 0.) * w.z;
   return o;
 }
-@fragment fn fs(i: VO, @builtin(front_facing) ff: bool) -> @location(0) vec4f {
+@fragment fn fs(i: VO, @builtin(front_facing) ff0: bool) -> @location(0) vec4f {
+  let ff = ff0 != (g.mis.w == 1.); if (g.mis.w == 1. && i.wp.y > 0.) { discard; } // (the mirror: faces turned, nothing above the water)
   let mat = i32(i.m.x + .5); let sd = i.m.y; let fl_ = select(-1., 1., ff);
   let on = normalize(i.on) * fl_; let n0 = normalize(i.n) * fl_;
   let dist = length(i.wp - g.cam.xyz);
@@ -674,7 +683,8 @@ struct GO { @builtin(position) cp: vec4f, @location(0) uv: vec2f, @location(1) @
   let r = dot(i.uv, i.uv);
   return vec4f(min(i.col * exp(-r * 7.) * (1. - ss(.7, 1., r)), vec3f(10.)), 0.);
 }
-@fragment fn fs(i: LO, @builtin(front_facing) ff: bool) -> @location(0) vec4f {
+@fragment fn fs(i: LO, @builtin(front_facing) ff0: bool) -> @location(0) vec4f {
+  let ff = ff0 != (g.mis.w == 1.);
   let dist = length(i.wp - g.cam.xyz);
   let ca = caus2(i.wp, dist);
   var n = normalize(i.n); if (!ff) { n = -n; }
@@ -1086,6 +1096,7 @@ fn eyeBump(n: vec3f, wpx: vec3f, wpy: vec3f, ehx: f32, ehy: f32, esc: f32) -> ve
   return normalize(n + tv * step(1e-20, abs(det)));
 }
 @fragment fn fsBig(i: BO) -> @location(0) vec4f {
+  if (g.mis.w == 1. && i.wp.y > 0.) { discard; }
   let k = i32(i.kn.x + .5); let gry = k / 10 == 4; let kind = select(k / 10, 2, gry); let part = k % 10; let o = i.op; let sd = i.kn.y;
   // (the grey reef shark, kind 4, is painted and lit as a shark, kind 2, with its own colours where gry says so)
   let V = normalize(g.cam.xyz - i.wp); let L = g.sun.xyz;
@@ -1540,7 +1551,8 @@ fn vn(p: vec3f) -> f32 {
 fn obj(k: i32) -> vec4f {
   if (k == 0) { let a = ${CLOUDC} * TAU; return vec4f(cos(a) * 10., .05, sin(a) * 10., 1.); }
   let h = hk(f32(k) * 3. + 50.);
-  let a = (${CLOUDC} + (select(-1., 1., k % 2 == 0)) * (.06 + .035 * h.x + .02 * f32((k - 1) / 2))) * TAU; let r = 16. + 10. * h.y;
+  // (all of each inside the baked strip, CLA either side: their middles at most .085 turn off, their widths under .014)
+  let a = (${CLOUDC} + (select(-1., 1., k % 2 == 0)) * (.045 + .028 * h.x + .012 * f32((k - 1) / 2))) * TAU; let r = 16. + 10. * h.y;
   return vec4f(cos(a) * r, .05, sin(a) * r, .35 + .3 * h.z);
 }
 // how much a cloud's towers fill this point (>0 inside), in its own frame (x across the line of sight, z away, base at
@@ -1647,7 +1659,7 @@ fn sky(rd: vec3f) -> vec3f {
   // the clouds, baked at load (W_CLOUD), thinned a little by the haze between, more so low down
   let da = fract(az - ${CLOUDC} + .5) - .5;
   if (abs(da) < ${CLA} && y < ${CLY}) {
-    let cl = textureSampleLevel(tC, sC, vec2f(da / ${CLA} * .5 + .5, 1. - y / ${CLY}), 0.);
+    let cl = textureSampleLevel(tC, sC, vec2f(da / ${CLA} * .5 + .5, 1. - y / ${CLY}), 0.) * ss(${CLA}, ${CLA} * .9, abs(da));   // (soft at the strip's ends)
     c = c * (1. - cl.a) + mix(cl.rgb, hz * cl.a, .12 + .45 * ss(.035, 0., y));
   }
   return c;
@@ -1714,8 +1726,11 @@ fn seaTop(wp: vec3f, V: vec3f, d: f32, s: vec2f) -> vec4f {
   let body = mix(vec3f(.008, .075, .21), vec3f(.02, .40, .44) * (1. + .9 * m.a), sh) * 1.25;
   var c = sky(normalize(R)) * fr + body * (1. - fr) * (1. - TR) * ${UWL}; // (the water's light, as bright as under it)
   c += vec3f(1., .95, .85) * pow(max(dot(normalize(R), g.sun.xyz), 0.), 260.) * 5.;
-  let hz = ss(100., 2200., d) * .85;
-  c = mix(c, sky(normalize(vec3f(V.x, .0, V.z))), hz);
+  // (far off the waves are too small to see and the sea, seen so slantwise, is a mirror: the sky and its clouds
+  // reflected right down to the horizon, a little hazed with distance)
+  let hz = ss(100., 2200., d) * .9;
+  let mir = sky(normalize(vec3f(V.x, max(-V.y, .0005), V.z))) * .92;
+  c = mix(c, mix(mir, sky(normalize(vec3f(V.x, .0, V.z))), ss(1500., 12000., d) * .35), hz);
   return vec4f(c, (1. - fr) * (1. - hz) * TR);
 }
 @fragment fn fs(i: VO) -> @location(0) vec4f {
@@ -1729,11 +1744,17 @@ fn seaTop(wp: vec3f, V: vec3f, d: f32, s: vec2f) -> vec4f {
     let fc = vec3f(1.2, 1.25, 1.3) * (.6 + .4 * g.sun.y) * (1. + .9 * splFB); // (splash foam whiter)
     return vec4f(fin(mix(st.rgb, fc, wk.x * .9)).rgb, st.a * (1. - wk.x * .9));
   }
-  let s = s0 * fl + wk.yz;
+  // (close by, the small ripples: two finer, faster layers, turned so they do not line up with the big ones, over the
+  // last 18 m; there the big waves' tilt is halved, so a metre under the surface the window's edge breaks into small
+  // flickering pieces, not blobs as big as the screen)
+  let nr = ss(18., 2., d);
+  let fq = mat2x2f(.8, .6, -.6, .8) * i.wp.xz;
+  let s1 = (textureSample(tW, sR, fq / 1.3 + vec2f(.31, g.cam.w * .021)).ba + textureSample(tW, sR, fq.yx / .45 + vec2f(.77 - g.cam.w * .035, .13)).ba * .6) * nr;
+  let s = s0 * fl * (1. - .5 * nr) + s1 * .9 + wk.yz;
   let n = normalize(vec3f(-s.x * .8, -1., -s.y * .8));
   let ci = sat(dot(V, -n));
   let k = 1. - 1.769 * (1. - ci * ci);
-  let win = ss(0., .22, k);
+  let win = ss(0., .15, k); // (a fairly crisp edge)
   // Snell's window: the whole sky above the water, squeezed into the circle overhead, seen along each ray as the
   // surface bends it (so the waves break the clouds and the sun up and set them wobbling); outside it, the mirror
   let rr = refract(V, n, 1.33);
@@ -1750,7 +1771,24 @@ fn seaTop(wp: vec3f, V: vec3f, d: f32, s: vec2f) -> vec4f {
   var c = mix(refl, sky, win);
   // (the wake's foam from below: the light coming through the bubbles, bright and white)
   c = mix(c, vec3f(1.5, 1.65, 1.75) * (1. + 1.8 * splFB), wk.x * .7); // (splash foam, aerated water lit from above, brighter)
-  return vec4f(fin(fog(c, i.wp, z)).rgb, 0.); // (from below: nothing shows through)
+  var o = fin(fog(c, i.wp, z)).rgb;
+  if (g.mis.w == 2.) {
+    // Ultra: the mirror's own picture (the scene from the camera's reflection), where this pixel is, moved by the waves:
+    // the turn the ripples give the reflected ray, against the flat surface's, seen on the screen
+    let R0 = vec3f(V.x, -V.y, V.z); let dR = normalize(R) - R0; let dd = vec3f(dR.x, -dR.y, dR.z);
+    let fw = max(dot(R0 * vec3f(1., -1., 1.), g.fwd.xyz), .2);
+    // (less where the surface is seen nearly edge-on, near the horizon: there the shift is the largest)
+    var uv = i.cp.xy * g.res.zw + clamp(vec2f(dot(dd, g.right.xyz) / g.right.w, -dot(dd, g.up.xyz) / g.up.w) * .5 / fw, vec2f(-.08), vec2f(.08)) * ss(.0, .35, V.y) * mix(1., .5, ss(3., 10., d)); // (and half as much past a few metres)
+    uv = clamp(uv, vec2f(.001), vec2f(.999));
+    // (lifted a little towards the old silvery tone: the light scattered in the water just under the surface)
+    // (softened a little: the finest ripples and the water just under the surface blur it)
+    let tx = 1.2 / vec2f(textureDimensions(tPv));
+    let mp = (textureSampleLevel(tPv, sC, uv, 0.).rgb * 2. + textureSampleLevel(tPv, sC, uv + tx, 0.).rgb + textureSampleLevel(tPv, sC, uv - tx, 0.).rgb
+      + textureSampleLevel(tPv, sC, uv + vec2f(tx.x, -tx.y), 0.).rgb + textureSampleLevel(tPv, sC, uv + vec2f(-tx.x, tx.y), 0.).rgb) / 6.;
+    let pv = mix(mp, o, .22);
+    o = mix(o, mix(pv, vec3f(1.5, 1.65, 1.75) * (1. + 1.8 * splFB), wk.x * .7), (1. - win) * .95);
+  }
+  return vec4f(o, 0.); // (from below: nothing shows through)
 }
 // behind everything: where no terrain is drawn (it stops at ~240 m) the water looks as it does at that distance
 @vertex fn vsB(@builtin(vertex_index) i: u32) -> VO {
@@ -1766,7 +1804,7 @@ fn seaTop(wp: vec3f, V: vec3f, d: f32, s: vec2f) -> vec4f {
   // (and past the surface's own quad, 900 m round you, high up in the air: the surface over it as the quad would draw
   // it, so there is no seam on the way to the horizon; within the quad only the water, the quad draws the surface over
   // it - drawing it here too would show the sky's reflection twice)
-  if (g.cam.y > 0.) {
+  if (g.cam.y > 0. && g.mis.w != 1.) {
     if (rd.y > 0.) { return fin(sky(rd)); }
     let dd = g.cam.y / max(-rd.y, 1e-4); let ps = g.cam.xyz + rd * dd;
     let deep = fog(vec3f(0.), ps + rd * 240., zone(ps));
@@ -1775,7 +1813,10 @@ fn seaTop(wp: vec3f, V: vec3f, d: f32, s: vec2f) -> vec4f {
     let st = seaTop(ps, rd, dd, vec2f(0.));
     return fin(st.rgb + deep * st.a);
   }
-  let p = g.cam.xyz + rd * 240.;
+  // (in the mirror, the part of the picture below the horizon is never shown, but the waves can reach into it: the
+  // water's colour at the horizon there, not black)
+  let rm = select(rd, normalize(vec3f(rd.x, -.003, rd.z)), g.mis.w == 1. && rd.y > -.003);
+  let p = g.cam.xyz + rm * 240.;
   return fin(fog(vec3f(0.), p, zone(p)));
 }
 `;
@@ -1798,6 +1839,35 @@ fn quad(i: u32) -> vec2f { return vec2f(f32(i & 1u), f32(i >> 1u)) * 2. - 1.; }
   o.pr = vec4f(b.x, sz, shadow1(p), 0.);
   return o;
 }
+// your own exhaled bubbles (scuba): placed each frame by main.js (a: where, its radius; b.x its seed), shown close up
+@vertex fn vsDiv(@builtin(vertex_index) vi: u32, @location(0) a: vec4f, @location(1) b: vec4f) -> VO {
+  var o: VO; let q = quad(vi); let p = a.xyz;
+  o.cp = g.vp * vec4f(p + (g.right.xyz * q.x + g.up.xyz * q.y) * a.w, 1.); o.uv = q; o.wp = p;
+  o.pr = vec4f(b.x, a.w, shadow1(p), 1.);
+  return o;
+}
+// your own bubbles: clear, the water seen through them; a bright silver rim (the light from above caught at the edge,
+// brighter on top), a sharp white glint, the light focused low inside; those only a few pixels across, a white dot
+@fragment fn fsDiv(i: VO) -> @location(0) vec4f {
+  let r = length(i.uv); let aa = fwidth(r) * 1.5;
+  let disc = 1. - ss(1. - aa, 1., r);
+  if (disc <= 0.) { discard; }
+  let small = ss(.2, .55, aa);
+  let z = zone(i.wp);
+  let E = sunE(i.wp.y, z) * (.25 + .75 * i.pr.z);
+  let L = dot(fogIn(i.wp, vec3f(0., 1., 0.), 80., z, g.sun.xyz), vec3f(.333)) * 2.6 + dot(E, vec3f(.333)) * .5;
+  let W = vec3f(.93, .98, 1.) * L;
+  let rim = ss(.6, .94, r);
+  let top = ss(-.7, .7, i.uv.y);
+  let sp = ss(.24, .0, length(i.uv - vec2f(-.3, .45)));
+  let foc = ss(.45, .0, length(i.uv - vec2f(.08, -.55)));
+  var c = W * (rim * (.3 + 1.1 * top) + foc * .35) + (W * 3. + E * 2.) * sp * sp + torch(i.wp) * (rim + sp);
+  var al = disc * sat(.03 + rim * .5 + sp * .7);
+  c = mix(c * disc, W * 1.5 * disc, small); al = mix(al, disc * .8, small);
+  let v = i.wp - g.cam.xyz; let d = length(v);
+  let T = exp(-SIG.g * d) * ss(.08, .2, d);
+  return vec4f(min(max(c * T + fogIn(g.cam.xyz, v / d, d, z, g.sun.xyz) * (1. - T) * al, vec3f(0.)), vec3f(20.)), al * mix(.35, 1., T));
+}
 @fragment fn fsBub(i: VO) -> @location(0) vec4f {
   let t = g.cam.w;
   let an = atan2(i.uv.y, i.uv.x + 1e-4);
@@ -1814,7 +1884,7 @@ fn quad(i: u32) -> vec2f { return vec2f(f32(i & 1u), f32(i >> 1u)) * 2. - 1.; }
   var c = mix(lo, hi, ss(-.5, .8, i.uv.y + rim * .4)) * (.5 + 1.2 * rim) + E * hl * 1.6 + torch(i.wp) * (hl * 1.2 + rim * .3);
   var al = disc * sat(.03 + rim * rim * rim * .9 + hl);
   let v = i.wp - g.cam.xyz; let d = length(v);
-  let T = exp(-SIG.g * d) * ss(1.2, 3., d);
+  let T = exp(-SIG.g * d) * select(ss(1.2, 3., d), ss(.08, .2, d), i.pr.w > .5); // (your own bubbles: from 10 cm)
   c = c * T + fogIn(g.cam.xyz, v / d, d, z, g.sun.xyz) * (1. - T);
   al *= mix(.35, 1., T);
   return vec4f(min(max(c * al, vec3f(0.)), vec3f(20.)), al);

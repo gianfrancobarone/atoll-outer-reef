@@ -26,7 +26,7 @@ water started there; the world, its other creatures and much of the look are new
   inside a silvery mirror
 - **Animals with their own behaviour:** each big swimmer has its own route, pace and timing, checked against the rock
   so nothing swims through the reef
-- **Runs on modest hardware:** three detail levels, and the resolution and draw distance adjust themselves to keep the
+- **Runs on modest hardware:** three detail levels (and an Ultra one for strong graphics cards), and the resolution and draw distance adjust themselves to keep the
   frame rate up
 
 ## Try it
@@ -85,7 +85,7 @@ Nothing to install, and it works offline. It needs a browser with **WebGPU**. If
 | Menu | `Esc` releases the mouse and opens the menu with the list of controls; **Resume** takes you back |
 | Sound on / off | `M` (sound starts when you dive in) |
 | Performance stats (a second line: the GPU time of each part of the frame, the CPU time, the detail level) | `H` |
-| Detail level | **Low**, **Medium** or **High** in the menu (reloads the page) |
+| Detail level | **Low**, **Medium**, **High** or **Ultra** in the menu (reloads the page) |
 
 The seabed, cliffs and arches are solid: you glide along the rock instead of swimming into it, and you still fit through every tunnel and arch. Plants, corals, sponges, loose rocks and the ship you can swim through.
 
@@ -159,13 +159,29 @@ sharks and the sardines are put away.
 
 - **A landmark out at sea**: a rock pinnacle rising sheer out of the open sea a few kilometres off the atoll, found
   by swimming out into the haze
+- **Night mode, with the torch**: a moonlit tropical night, chosen in the menu apart from Detail. In three steps:
+  1. The sky: stars (real colours and brightnesses, twinkling), the Milky Way (dust lanes, a brighter core), the moon
+     (craters, its phase, the faint light on its dark side), an occasional shooting star, and moonlit clouds. Ideas
+     from [procedural-stars-threejs](https://github.com/CK42BB/procedural-stars-threejs) (MIT), ported to WGSL.
+  2. Moonlight in the sun's place, and a night grade over the whole scene: under the water dim, blue-grey and still
+     readable on the shallow reef, with faint moonlight caustics near the surface. A bright moon washes out the Milky
+     Way, so the moon low on one side and the Milky Way on the other.
+  3. The torch switched on and polished; then, perhaps, glowing plankton where you move and behind the dolphins, and
+     night behaviour (the deep fish rising, reef sharks hunting, fewer reef fish out)
+- **A wreck at 80 m, an easter egg**: a 40-50 m steel cargo ship on the outer slope, upright with a slight list, broken
+  behind the bridge, its holds open to swim through; a dark shape in the blue that the torch brings to colour (rust,
+  sponges, sea fans), with a school of fish over it and a big grouper or a resting shark inside. Placed in line with the
+  arch. The clue: a faint thread of bubbles leaking from the hull, rising all the way to a small fizz on the surface,
+  and a burst when you come within about 30 m. In three steps: the ship, placed and lit; its own solid shape to collide
+  with (walls you cannot pass, holds you can); the bubbles and the life on it. Easy to remove, as the pinnacle was
 
 ## Detail levels
 
-The **Low**, **Medium** and **High** buttons in the menu pick the detail level; the current one is lit. Each level is the same world, built with less in it:
+The **Low**, **Medium**, **High** and **Ultra** buttons in the menu pick the detail level; the current one is lit. Each level is the same world, built with less in it:
 
 | Level | What it is | Picked on a first visit for |
 |---|---|---|
+| **Ultra** | High, plus the underside of the surface as a true mirror (the reef, the fish and the dolphins reflected in it, rippling), and your own breath's bubbles in Scuba mode | Never: chosen in the menu, for strong graphics cards |
 | **High** | The full scene | Computers |
 | **Medium** | Half of the leaves, sparkles and pebbles; small rocks, sponges and corals cast no shadows | Phones with 8 GB of memory |
 | **Low** | A quarter of the leaves, no anti-aliasing, coarser rocks and corals, simpler lighting, 480p to start with | Other phones, and computers with 4 GB of memory or less |
@@ -220,6 +236,25 @@ Some easy first tweaks:
 
 ## Changelog
 
+### v1.2
+
+Since v1.1 (commit `a2d1a15`):
+
+- **Ultra detail** (a fourth button): the underside of the surface is a true mirror. Under the water, outside Snell's
+  window, the surface reflects everything below it (the reef, the fish, mantas, whales, sharks and dolphins; only what
+  is under the water), the waves rippling the picture, slightly softened, with the haze of the whole path. Drawn at half
+  size from the camera's reflection, only while the surface can be in view.
+- **Scuba** (was Snorkel): you swim with fins, each kick a push and the water's drag against you, so you speed up over
+  a second or two and glide to a stop (1.8 m/s, 3.2 m/s with Shift). On Ultra, the bubbles of each breath out, timed to
+  the breathing: hundreds of small clear ones with bright rims and a glint, rising past your mask, wobbling, growing as
+  they rise.
+- **Open water is brighter**: the picture opens up smoothly, to 1.5 times, from the reef's outer edge out over the
+  open sea, where nothing bright is in view.
+- **The surface from below, close up**: finer ripples within about 18 m, so just under the surface the window's edge
+  breaks into small flickering pieces, not screen-sized blobs.
+- **The sky**: the clouds kept whole within their strip (no more cut in half), soft at its ends; the far sea fading
+  to the sky's own reflection near the horizon, not to a flat colour.
+
 ### v1.1
 
 Since v1.0 (commit `abc42f9`, the blacktip breaking the surface):
@@ -255,3 +290,4 @@ Since v1.0 (commit `abc42f9`, the blacktip breaking the surface):
 
 [MIT](LICENSE): free to use, change and share, including in your own projects. Based on
 [Abyssal Garden](https://github.com/Noniv/abyssal-garden) by Noniv, under the same license.
+

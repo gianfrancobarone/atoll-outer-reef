@@ -170,6 +170,7 @@ function mkSound(ac) {
     gi.cancelScheduledValues(t); gi.setValueAtTime(0, t); gi.linearRampToValueAtTime(p.inVol, t + p.inAtt); gi.setTargetAtTime(0, t + p.inLen, 0.12);
     go.cancelScheduledValues(te); go.setValueAtTime(0, te); go.linearRampToValueAtTime(p.exVol, te + p.exAtt); go.setTargetAtTime(0, te + p.exLen, 0.22);
     for (let k = 0, tt = te + 0.1; k < p.bubN; k++) { const f = rr(140, 430); play(bbl, tt, f, f * rr(1.3, 2), 0.06 + 30 / f, p.bubVol * rr(0.63, 1.37), 0.005); tt += rr(0.07, 0.13); }
+    breathOut(te - ac.currentTime, p.exLen); // (the bubbles you see, main.js)
     return t + rr(p.periodLo, p.periodHi);
   };
   // splashes (splash.js calls it, already quieter with distance), modelled on two recordings: a falling-back landing
