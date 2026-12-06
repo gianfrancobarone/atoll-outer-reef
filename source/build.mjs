@@ -2,14 +2,17 @@
 //   npm run build            minified
 //   npm run build:readable   unminified, for debugging
 //   npm run build:dev        ../dev.html: unminified, plus the development tools in src/dev.js
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { transformSync } from 'esbuild';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const FILES = ['quality.js', 'stars.js', 'math.js', 'pinnacle.js', 'humpback.js', 'dragonfish.js', 'jelly.js', 'dolphin.js', 'splash.js', 'shaders.js', 'world.js', 'main.js', 'audio.js']; // concatenation order matters
+// the reef fish (src/reef/): the model builder, behaviours, the species (reef/species/, in file-name order: a species'
+// number is its place), the shader text and the swimming; before main.js, which builds and draws them
+const REEF = ['reef/geo.js', 'reef/behav.js', 'reef/species.js', ...readdirSync(path.join(here, 'src', 'reef', 'species')).filter((f) => f.endsWith('.js')).sort().map((f) => 'reef/species/' + f), 'reef/wgsl.js', 'reef/anim.js'];
+const FILES = ['quality.js', 'stars.js', 'math.js', 'pinnacle.js', 'humpback.js', 'dragonfish.js', 'jelly.js', 'dolphin.js', 'splash.js', 'shaders.js', 'world.js', ...REEF, 'main.js', 'audio.js']; // concatenation order matters
 const dev = process.argv.includes('--dev'), readable = dev || process.argv.includes('--readable');
 const out = dev ? 'dev.html' : 'index.html';
 if (dev) FILES.push('dev.js');

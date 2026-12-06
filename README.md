@@ -217,6 +217,7 @@ This writes a new `index.html` next to this README. `npm run build:readable` wri
 | [`source/src/dragonfish.js`](source/src/dragonfish.js) | The dragonfish: its mesh (`buildDragonfish`: fangs, see-through fins, barbel and lure) and its skin and lights (`DRG_WGSL`). |
 | [`source/src/jelly.js`](source/src/jelly.js) | The crystal jelly (High detail only): its mesh (`buildCrystalJelly`) and its see-through shader (`JLY_WGSL`); where they are is worked out in `main.js` (`jellies()`). |
 | [`source/src/shaders.js`](source/src/shaders.js) | The look: water and fog colors, lighting, how the light dies out with depth, the torch, plants, rocks, the whales and the marlin, the water surface and light rays (WGSL shader code). How the whales and the marlin come by (`BIGS`) is here too |
+| [`source/src/reef/`](source/src/reef) | The reef fish species that take over the look of the old reef fish on every detail level: their model builder (`geo.js`: outline, slices, fins, eye), behaviours (`behav.js`), swimming and schools (`anim.js`), their shared shader (`wgsl.js`) and one file per species in `reef/species/` (shape, swimming, behaviour and colours; the file-name order is each species' number). |
 | [`source/src/main.js`](source/src/main.js) | The renderer, the camera, the controls, the six viewpoints and the camera path the world is laid out around |
 | [`source/src/audio.js`](source/src/audio.js) | The soundscape |
 | [`source/src/quality.js`](source/src/quality.js) | The detail levels: which one a device starts on, and what is remembered between visits |
