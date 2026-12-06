@@ -36,7 +36,8 @@ const sandH = (x, z) => {
   const b = 0.45 * sin(x * 0.05 + 1.3 * sin(z * 0.031)) + 0.3 * sin(z * 0.073 + 1.7 * sin(x * 0.041));
   const c = 0.3 * sin(x * 0.19 + 2 * sin(z * 0.11)) * sin(z * 0.23 + 1.5 * sin(x * 0.13));
   let h = sin(x * 0.083 + 1.9 * sin(z * 0.047)) * sin(z * 0.071 + 2.3 * sin(x * 0.039)); h = h > 0 ? h : 0;
-  return -30 - 0.12 * d - 0.33 * (d - 400 * (1 - exp(-d / 400))) + (a + b + c - 1.4 * h * h * h) * k * k * (3 - 2 * k);
+  const h0 = -30 - 0.12 * d - 0.33 * (d - 400 * (1 - exp(-d / 400))) + (a + b + c - 1.4 * h * h * h) * k * k * (3 - 2 * k);
+  return PIN.on ? max(h0, pinShelf(x, z)) : h0; // (and out at sea, the shelf round the pinnacle: pinnacle.js)
 };
 // 0 over the reef, 1 in the open sea
 const oceanAt = (x, z) => sstep(101, 127, rN(x, z));
@@ -370,11 +371,14 @@ function makeWorld(D, T, flyPts, POSES) {
     const t = Lp; Lp = Ln; Ln = t;
   }
 
-  // --- ground map: r soft coral cover, b open sea, a sand
+  // --- ground map: r soft coral cover, g how deep the bottom is (0-60 m: the top of the rock or sand in that column;
+  // for the surface's mirror, under the water, to find where its rays meet the reef), b open sea, a sand
   const gm = new Uint8Array(512 * 512 * 4);
   for (let j = 0; j < 512; j++) for (let i = 0; i < 512; i++) {
     const x = (i + 0.5) / 512 * 384 - 192, z = (j + 0.5) / 512 * 384 - 192, o = (i + 512 * j) * 4;
-    gm[o] = covAt(x, z) * 255; gm[o + 2] = oceanAt(x, z) * 255; gm[o + 3] = SAND[i + NX * j] * 255;
+    let h = sandH(x, z);
+    for (let y = NY - 2; y >= 0; y--) { const d0 = D[i + NX * (y + NY * j)]; if (d0 > 0) { const d1 = D[i + NX * (y + 1 + NY * j)]; h = max(h, OY + (y + d0 / max(d0 - d1, 1e-6)) * VS); break; } }
+    gm[o] = covAt(x, z) * 255; gm[o + 1] = clamp(-h / 60, 0, 1) * 255; gm[o + 2] = oceanAt(x, z) * 255; gm[o + 3] = SAND[i + NX * j] * 255;
   }
 
   // --- fish. A school circles its centre: x, y, z, radius, count, size, direction, kind, speed

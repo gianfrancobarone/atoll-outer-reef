@@ -291,3 +291,8 @@ Since v1.0 (commit `abc42f9`, the blacktip breaking the surface):
 [MIT](LICENSE): free to use, change and share, including in your own projects. Based on
 [Abyssal Garden](https://github.com/Noniv/abyssal-garden) by Noniv, under the same license.
 
+
+The night sky's stars are the Hipparcos bright stars as packaged by
+[d3-celestial](https://github.com/ofrohn/d3-celestial), Copyright (c) 2015 Olaf Frohn, under the BSD 3-Clause license.
+The moon's face is from NASA's lunar map made by the Lunar Reconnaissance Orbiter (NASA's Scientific
+Visualization Studio, CGI Moon Kit; public domain).

@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { transformSync } from 'esbuild';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const FILES = ['quality.js', 'math.js', 'humpback.js', 'dragonfish.js', 'jelly.js', 'dolphin.js', 'splash.js', 'shaders.js', 'world.js', 'main.js', 'audio.js']; // concatenation order matters
+const FILES = ['quality.js', 'stars.js', 'math.js', 'pinnacle.js', 'humpback.js', 'dragonfish.js', 'jelly.js', 'dolphin.js', 'splash.js', 'shaders.js', 'world.js', 'main.js', 'audio.js']; // concatenation order matters
 const dev = process.argv.includes('--dev'), readable = dev || process.argv.includes('--readable');
 const out = dev ? 'dev.html' : 'index.html';
 if (dev) FILES.push('dev.js');

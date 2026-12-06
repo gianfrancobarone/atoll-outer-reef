@@ -281,6 +281,16 @@ fn torch(p: vec3f) -> vec3f {
   return TORC * (g.tp.w * cone / (d2 + 3.)) * exp(-SIG * d);
 }
 fn tdir(p: vec3f) -> vec3f { return normalize(g.tp.xyz - p); }
+// the night sky's own light: a deep blue, lighter down to the horizon, paler and bluer under the full
+// moon, a glow round the moon; in the picture's light (so divided by NIGHTX). The sky draws its stars, its moon and its
+// clouds over it; the haze over the far sea is this, so the far pinnacle melts into it as by day
+fn nightBase(rd: vec3f) -> vec3f {
+  let y = max(rd.y, 0.); let mu = max(dot(rd, g.sun.xyz), 0.);
+  var c = select(mix(vec3f(.024, .05, .125), vec3f(.005, .016, .06), 1. - exp(-y * 4.)), mix(vec3f(.08, .14, .27), vec3f(.025, .06, .19), 1. - exp(-y * 3.)), ${MOON === 1});
+  if (${MOON === 1}) { c += vec3f(.16, .2, .3) * pow(mu, 10.) * .4 + vec3f(.3, .3, .32) * pow(mu, 120.) * .9; } // (the moon's glow; the starry night has none)
+  return c / ${NIGHTX};
+}
+${PIN_HDR}
 // the sea floor around the atoll: sand at 30 m under the wall, then a slope that steepens to 1 in 2 and never ends
 // (the same function as sandH in world.js)
 fn sandH(p: vec2f) -> f32 {
@@ -290,7 +300,8 @@ fn sandH(p: vec2f) -> f32 {
   let b = .45 * sin(p.x * .05 + 1.3 * sin(p.y * .031)) + .3 * sin(p.y * .073 + 1.7 * sin(p.x * .041));
   let c = .3 * sin(p.x * .19 + 2. * sin(p.y * .11)) * sin(p.y * .23 + 1.5 * sin(p.x * .13));
   let h = max(sin(p.x * .083 + 1.9 * sin(p.y * .047)) * sin(p.y * .071 + 2.3 * sin(p.x * .039)), 0.);
-  return -30. - .12 * x - .33 * (x - 400. * (1. - exp(-x / 400.))) + (a + b + c - 1.4 * h * h * h) * ss(0., 60., x);
+  let h0 = -30. - .12 * x - .33 * (x - 400. * (1. - exp(-x / 400.))) + (a + b + c - 1.4 * h * h * h) * ss(0., 60., x);
+  return select(h0, max(h0, pinShelf(p)), PIN_ON); // (and out at sea, the shelf round the pinnacle: pinnacle.js)
 }
 // small dunes on the sand: crests 2-3 m apart that fork and die out, steeper on one side
 fn mdune(p: vec2f) -> f32 {
@@ -380,6 +391,8 @@ const S_B = S_G + /*wgsl*/`
 @group(0) @binding(8) var tM: texture_2d<f32>;
 @group(0) @binding(9) var tC: texture_2d<f32>;
 @group(0) @binding(10) var tPv: texture_2d<f32>; // (the mirror's picture, Ultra)
+@group(0) @binding(11) var tSt: texture_2d<f32>; // (the real stars by night: stars.js)
+@group(0) @binding(12) var tMn: texture_2d<f32>; // (the moon's face by night: stars.js)
 fn shUV(p: vec3f) -> vec3f { let s = g.sm * vec4f(p, 1.); return vec3f(s.x * .5 + .5, .5 - s.y * .5, min(s.z, .9999) - .0007); }
 fn shadow1(p: vec3f) -> f32 { let s = shUV(p); return textureSampleCompareLevel(tSh, sS, s.xy, s.z); }
 fn shadow4(p: vec3f) -> f32 {
@@ -477,6 +490,9 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
 }
 @fragment fn fs(i: VO, @builtin(front_facing) ff0: bool) -> @location(0) vec4f {
   let ff = ff0 != (g.mis.w == 1.); if (g.mis.w == 1. && i.wp.y > 0.) { discard; } // (the mirror: faces turned, nothing above the water)
+  // (the pinnacle's part under the water, seen from above past the surface's own quad: the open sea's surface is drawn
+  // there instead, over the background, so it is not drawn)
+  if (g.cam.y > 0. && i.wp.y < -.05 && length(i.wp.xz - g.cam.xz) > 860.) { discard; }
   let mat = i32(i.m.x + .5); let sd = i.m.y; let fl_ = select(-1., 1., ff);
   let on = normalize(i.on) * fl_; let n0 = normalize(i.n) * fl_;
   let dist = length(i.wp - g.cam.xyz);
@@ -577,10 +593,28 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
   let rip = sand * cos((i.wp.x * .8 + i.wp.z * .35) * 4. + A.c * 14. + big * 30.) * .5 * ss(60., 20., dist);
   let N = normalize(qrot(i.q, normalize(on + (A.n * .85 + B.n * .65 + C.n * .45 * ss(60., 12., dist) + F.n * .5 * fk) * bump + vec3f(.8, sgro, .35) * vec3f(rip, 1., rip) - vec3f(dg.x, 0., dg.y))));
   let L = g.sun.xyz; let V = normalize(g.cam.xyz - i.wp);
-  let v1 = vol(i.wp + n0 * 1.5); let v2 = vol(i.wp + n0 * 4.5);
-  let ao = (sat((v1.r - .5) * 8.) * .55 + sat((v2.r - .5) * 2.7) * .45) * vao * mix(ss(.12, .6, hgt), 1., sand);
+  // (far from the reef, the pinnacle out at sea: outside the reef's light volume and its shadow map; its own openness,
+  // baked into its mesh, instead)
+  let far = max(abs(i.wp.x), abs(i.wp.z)) > 400.;
+  if (far && i.wp.y > 0.) {
+    // above the water: the sun and the open sky, the rock wet and dark at the waterline with a line of foam, a glint
+    // where it is wet, and the haze over the sea with distance
+    let ndA = sat(dot(N, L));
+    let wl = .03 * sin(i.wp.x * 3. + g.cam.w * 1.1) * sin(i.wp.z * 2.7 - g.cam.w * .9);
+    let wet = ss(1.8, .0, i.wp.y - wl);
+    let skyA = mix(vec3f(.28, .38, .44), vec3f(.55, .75, 1.05), N.y * .5 + .5);
+    let aoA = i.ao * ss(.0, .6, hgt + .3);
+    var ca2 = alb * (1. - .5 * wet) * (SUNC * ndA * 1.05 + skyA * .6 * aoA);
+    ca2 += SUNC * pow(sat(dot(N, normalize(V + L))), 40.) * .25 * wet;
+    let fo = ss(.3, .0, abs(i.wp.y - wl - .05)) * (.55 + .45 * sin(i.wp.x * 13. + i.wp.z * 11. + g.cam.w * 1.7)) * ss(.3, .6, B.c);
+    ca2 = mix(ca2, vec3f(1.2, 1.25, 1.3) * (.55 + .45 * sat(ndA + .5)), fo * .8);
+    // (the haze: none to speak of close by, coming in with distance, about 15% at 1 km, all but white by PIN_VIS)
+    return fin(mix(ca2, pinHaze(-V), 1. - exp(-3.9 * pow(dist / PIN_VIS, 2.))));
+  }
+  let v1 = select(vol(i.wp + n0 * 1.5), vec4f(1., i.ao, 0., 0.), far); let v2 = select(vol(i.wp + n0 * 4.5), vec4f(.5 + .5 * i.ao, 1., 0., 0.), far);
+  let ao = select((sat((v1.r - .5) * 8.) * .55 + sat((v2.r - .5) * 2.7) * .45), i.ao, far) * vao * mix(ss(.12, .6, hgt), 1., sand);
   let z = zone(i.wp);
-  let E = sunE(i.wp.y, z) * shadow9(i.wp + n0 * .35) * mantaSh(i.wp);
+  let E = sunE(i.wp.y, z) * select(shadow9(i.wp + n0 * .35) * mantaSh(i.wp), 1., far);
   let ndl = sat(dot(N, L));
   let am = (amb(i.wp, N, v1.g, z) + side(i.wp, N, sat((v2.r - .5) * 2.7), z)) * ao;
   let dl = E * ndl * (.10 + mix(vec3f(.33), ca, ss(.1, .45, dot(n0, L))) * 2.5);
@@ -1547,13 +1581,14 @@ fn vn(p: vec3f) -> f32 {
   return mix(mix(mix(hc(i).x, hc(i + vec3f(1, 0, 0)).x, u.x), mix(hc(i + vec3f(0, 1, 0)).x, hc(i + vec3f(1, 1, 0)).x, u.x), u.y),
              mix(mix(hc(i + vec3f(0, 0, 1)).x, hc(i + vec3f(1, 0, 1)).x, u.x), mix(hc(i + vec3f(0, 1, 1)).x, hc(i + vec3f(1, 1, 1)).x, u.x), u.y), u.z);
 }
-// the clouds: 0 the great heap, 1-4 small ones; xyz centre of its base (km), w its size
+// the clouds: 0 the great heap, 1-4 small ones; xyz centre of its base (km), w its size. Their bases a little under
+// the horizon (hidden by the curve of the sea, as with clouds this far off): they rise from the horizon
 fn obj(k: i32) -> vec4f {
-  if (k == 0) { let a = ${CLOUDC} * TAU; return vec4f(cos(a) * 10., .05, sin(a) * 10., 1.); }
+  if (k == 0) { let a = ${CLOUDC} * TAU; return vec4f(cos(a) * 10., -.12, sin(a) * 10., 1.); }
   let h = hk(f32(k) * 3. + 50.);
   // (all of each inside the baked strip, CLA either side: their middles at most .085 turn off, their widths under .014)
   let a = (${CLOUDC} + (select(-1., 1., k % 2 == 0)) * (.045 + .028 * h.x + .012 * f32((k - 1) / 2))) * TAU; let r = 16. + 10. * h.y;
-  return vec4f(cos(a) * r, .05, sin(a) * r, .35 + .3 * h.z);
+  return vec4f(cos(a) * r, -.1, sin(a) * r, .35 + .3 * h.z);
 }
 // how much a cloud's towers fill this point (>0 inside), in its own frame (x across the line of sight, z away, base at
 // y 0): a low wide body with towers rising out of it, the tallest near the middle
@@ -1630,6 +1665,19 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f };
   o.cp = g.vp * vec4f(o.wp, 1.);
   return o;
 }
+// (near the pinnacle the sea is a grid that the waves lift (pinWave): ${SURFG} cells a side round you, closest together
+// under you (some 2 m apart), further out wider)
+@vertex fn vsG(@builtin(vertex_index) i: u32) -> VO {
+  var o: VO;
+  let c = i / 6u; let k = i % 6u;
+  let cx = array<u32, 6>(0u, 1u, 0u, 1u, 1u, 0u); let cz = array<u32, 6>(0u, 0u, 1u, 0u, 1u, 1u);
+  let q = vec2f(f32(c % ${SURFG}u + cx[k]), f32(c / ${SURFG}u + cz[k])) / ${SURFG}. * 2. - 1.;
+  let w = q * (.12 + .88 * abs(q));
+  o.wp = vec3f(g.cam.x + w.x * 900., 0., g.cam.z + w.y * 900.);
+  o.wp.y = pinWave(o.wp.xz).x;
+  o.cp = g.vp * vec4f(o.wp, 1.);
+  return o;
+}
 // The sky seen with the head out of the water. Clouds are painted on the dome, in (direction round the horizon, height
 // above it): ranks of cumulus with flat bases, far off and low over the sea. Their noise is the detail texture, which
 // tiles round the horizon.
@@ -1647,7 +1695,138 @@ fn bank(az: f32, y: f32, base: f32, hk: f32, sd: f32, sc: f32) -> vec2f {
   return vec2f(ss(.0, .1, d) * ss(-.02, .05, f), f);
 }
 // a fixed hash for the cumulus turrets (each world its own: CLOUDC)
+// ---- the night sky, in the picture's own light (shown at NIGHTX: so divided by it here) ----
+// The moon, where the sun is by day (g.sun): full and high, or a thin crescent low over the sea with the faint light
+// of the earth on the rest of it; a glow round it. Stars on a cube round you, in three layers (a few bright, more
+// fainter, a dust of the faintest), each its own colour from blue-white to orange, twinkling the more the lower they
+// are. The Milky Way across the sky, the other side from the moon: brighter and warmer to its core, with dark lanes of
+// dust along it, more faint stars in it. Shooting stars now and then. The clouds lit by the moon, dark against the stars.
+// With the full moon the sky is paler and bluer, only the brighter stars show and the Milky Way all but goes.
+fn nh3(p: vec3f) -> vec3f { var q = fract(p * vec3f(.1031, .1030, .0973)); q += dot(q, q.yxz + 33.33); return fract((q.xxy + q.yxx) * q.zyx); }
+fn cubeF(rd: vec3f) -> vec3f {
+  let a = abs(rd);
+  if (a.x >= a.y && a.x >= a.z) { return vec3f(rd.y / a.x, rd.z / a.x, select(1., 0., rd.x > 0.)); }
+  if (a.y >= a.z) { return vec3f(rd.x / a.y, rd.z / a.y, select(3., 2., rd.y > 0.)); }
+  return vec3f(rd.x / a.z, rd.y / a.z, select(5., 4., rd.z > 0.));
+}
+// one layer of stars: N cells across each face, a star in dens of them; b0, b1 how bright (the brightest few the most)
+fn starL(rd: vec3f, N: f32, dens: f32, b0: f32, b1: f32, pa: f32) -> vec3f {
+  let f = cubeF(rd); let P = f.xy * N; let c = floor(P);
+  let h = nh3(vec3f(c, f.z * 31.7 + N));
+  if (h.x > dens) { return vec3f(0.); }
+  let j = nh3(vec3f(c + 7.1, f.z + N * 1.3));
+  let d = length(P - (c + .25 + .5 * j.xy)) / N * (1. + .5 * dot(f.xy, f.xy));
+  let b = b0 + b1 * pow(h.y, 5.);
+  let tw = 1. + (.04 + .2 * ss(.4, .0, rd.y)) * (.6 * sin(g.cam.w * (11. + 7. * j.z) + h.z * 60.) + .4 * sin(g.cam.w * (19.3 + 9. * h.x) + h.z * 23.));
+  let col = mix(mix(vec3f(1., .72, .48), vec3f(1., .97, .92), ss(.0, .35, h.z)), vec3f(.72, .84, 1.), ss(.55, 1., h.z));
+  return col * b * tw * exp(-d * d / (pa * pa));
+}
+// the real stars (stars.js): those listed in this direction's cell, each a point of its own colour, as bright as its
+// magnitude says (times g.td.w, the Stars setting); under the full moon only those brighter than magnitude 3.5 show
+fn realStars(rd: vec3f, pa: f32) -> vec3f {
+  let f = cubeF(rd); let N = ${STAR_N}.;
+  let cc = min(floor((f.xy * .5 + .5) * N), vec2f(N - 1.));
+  let ci = i32(f.z * N * N + cc.y * N + cc.x);
+  let hd = textureLoad(tSt, vec2i(ci % ${STAR_W}, ci / ${STAR_W}), 0);
+  let lim = select(5.8, 3.6, ${MOON === 1});
+  var acc = vec3f(0.);
+  for (var k = 0; k < min(i32(hd.y), 16); k++) {
+    let ti = i32(hd.x) + k * 2;
+    let a = textureLoad(tSt, vec2i(ti % ${STAR_W}, ti / ${STAR_W}), 0); let b = textureLoad(tSt, vec2i((ti + 1) % ${STAR_W}, (ti + 1) / ${STAR_W}), 0);
+    let m = a.w;
+    let fl = 3. * pow(10., -.4 * m) * ss(lim + .4, lim - .6, m);
+    let r = pa * (1. + .35 * sat(1.5 - m));
+    let d = length(rd - a.xyz);
+    // (its twinkle: a small, quick, irregular flicker, a few per cent overhead, stronger low over the horizon where its
+    // light crosses more air; three quick waves out of step, never a steady pulse)
+    let fq = fract(b.w * .618);
+    let tw = 1. + (.04 + .2 * ss(.4, .0, rd.y)) * (.5 * sin(g.cam.w * (11. + 7. * fq) + b.w * 1.7) + .3 * sin(g.cam.w * (19.3 + 9. * fract(b.w * .371)) + b.w * 4.1) + .2 * sin(g.cam.w * (6.1 + 3. * fq) + b.w * .3));
+    acc += b.rgb * fl * tw * (exp(-d * d / (r * r)) + .04 * exp(-d / (r * 4.)) * sat(1. - m) * ss(.0098, .005, d)); // (the halo kept within the cells it is listed in)
+  }
+  return acc;
+}
+fn nightSky(rd: vec3f) -> vec3f {
+  let FULL = ${MOON === 1};
+  let y = max(rd.y, 0.);
+  let pa = 1.1 * g.up.w * 2. * g.res.w;   // (a pixel's angle)
+  // the sky's own glow: deep blue overhead, a little lighter down to the horizon (the airglow); paler and bluer under
+  // the full moon, more so round it
+  var c = nightBase(rd) * ${NIGHTX};
+  let L = g.sun.xyz; let mu = max(dot(rd, L), 0.);
+  // the Milky Way: a band round the sky, its pole level with the horizon the way the moon is (so it arches high
+  // across the sky, the other side), its core low on one side
+  // (it rises from the horizon a quarter of the way round from the moon, arches 50 degrees up over the sky facing away
+  // from it and goes down the other side; its core low over the sea where it rises)
+  // (where it really is in that sky, stars.js)
+  let mwP = vec3f(${MW_POLE.map((v) => v.toFixed(5)).join(', ')});
+  let gc = vec3f(${MW_CORE.map((v) => v.toFixed(5)).join(', ')});
+  let b2 = cross(mwP, gc);
+  let lat = asin(clamp(dot(rd, mwP), -1., 1.)); let lon = atan2(dot(rd, b2), dot(rd, gc));
+  let core = exp(-lon * lon / .8);
+  let w = .1 + .13 * core;
+  let band = exp(-pow(lat / w, 2.));
+  let n1 = textureSampleLevel(tD, sR, vec2f(lon * .32, lat * 1.3 + .37), 1.).a;
+  let n2 = textureSampleLevel(tD, sR, vec2f(lon * 1.1 + .2, lat * 4.2 + .71), 0.).a;
+  let n3 = textureSampleLevel(tD, sR, vec2f(lon * .7 + .5, lat * 2.6 + .13), 0.).a;
+  var mw = band * (.3 + .7 * n1) * (.55 + .45 * n2) * (1. + 2.4 * core);
+  mw *= 1. - .8 * ss(.45, .7, n3) * exp(-pow((lat - .02 * sin(lon * 3.)) / (w * .35), 2.));   // (the dark lanes of dust)
+  c += mix(vec3f(.62, .7, .9), vec3f(1., .84, .64), core) * mw * select(.13, .01, FULL) * ss(.0, .08, y) * (.5 + .5 * g.td.w);
+  // the stars
+  let up = ss(-.01, .06, rd.y);
+  // (as many as the eye sees on a dark night: some 350 bright, 3000 fainter, and the faintest dust thickest along the
+  // Milky Way; under the full moon only the bright ones, dimmed)
+  // (the real ones; then, too faint to name, a scatter of fainter ones, thickest along the Milky Way)
+  var st = realStars(rd, pa);
+  if (!FULL) { st += starL(rd, 40., .3, .012, .03, pa) + starL(rd, 110., .1 + .55 * band, .01, .025, pa); }
+  c += st * g.td.w * up * (1. - select(0., .7 * ss(.85, .99, mu), FULL));
+  // shooting stars: two at most at once, now and then (every 7 s or so; under the full moon rarely), a short bright
+  // streak falling across the sky
+  let P = select(7., 30., FULL);
+  for (var k = 0; k < 2; k++) {
+    let tt = g.cam.w + f32(k) * P * .5; let id = floor(tt / P); let ft = (tt / P - id) * P;
+    let h = nh3(vec3f(id, f32(k) * 9.1, 4.2)); let h2 = nh3(vec3f(id + 3.7, 1.9, f32(k)));
+    let dur = .45 + .6 * h.x;
+    if (ft < dur && h2.z > select(.25, .5, FULL)) {
+      let az = h.y * TAU; let el = .45 + .6 * h.z;
+      let s0 = vec3f(cos(el) * cos(az), sin(el), cos(el) * sin(az));
+      let T = normalize(cross(s0, normalize(vec3f(h2.x - .5, .0, h2.y - .5) + vec3f(0., 1e-3, 0.))) - s0 * .2 + vec3f(0., -.35, 0.));
+      let Ln = .12 + .2 * h2.x; let u = ft / dur;
+      let q = rd - s0; let al = dot(q, T); let pr = length(q - T * al - s0 * dot(q, s0));
+      let tl = .3;
+      let a0 = Ln * (u - tl); let a1 = Ln * u;
+      let along = ss(a0, a1, al) * step(al, a1 + pa);
+      c += vec3f(.85, 1., .9) * 3. * along * along * exp(-pr * pr / (pa * pa * 1.4)) * sin(u * 3.1416) * up;
+    }
+  }
+  // the moon: its disc. The full moon as the tropics show it low over the sea, huge (some five times its true size: the
+  // eye's own illusion, made real) and a little golden, its real face; seen from the south, upside down against the
+  // view from the north. The thin moon smaller (twice its size), lit from the side, the earth's faint light on the rest
+  let MR = select(.0085, .022, FULL);
+  let e1 = normalize(cross(L, vec3f(0., 1., 0.))); let e2 = cross(e1, L);
+  let mp = vec2f(dot(rd, e1), dot(rd, e2)) / MR; let mr = length(mp);
+  if (FULL && mr < 1.15 && dot(rd, L) > 0.) {   // (no moon in the starry sky)
+    let nz = sqrt(max(1. - mr * mr, 0.)); let nn = vec3f(mp, nz);
+    // (its face from NASA's map, stars.js: turned round, as the south sees it)
+    let q = -mp;
+    let qc = q * min(1., .985 / max(mr, 1e-4));   // (never past its rim)
+    let alb = textureSampleLevel(tMn, sC, vec2f(qc.x * .5 + .5, .5 - qc.y * .5), 0.).r * 2.;
+    let lit = select(ss(-.05, .08, dot(nn, normalize(vec3f(.78, -.42, -.46)))), 1., FULL);
+    let disc = ss(1. + pa / MR, 1. - pa / MR, mr);   // (its edge a pixel soft)
+    let tint = select(vec3f(1., .97, .9), vec3f(1., .9, .74), FULL);
+    let mc = tint * alb * (.88 + .12 * nz) * select(4., 1.25, FULL) * (lit + .025 * (1. - lit));   // (the full moon's face not so bright that its seas wash out)
+    c = mix(c, mc, disc);
+  }
+  // the clouds (the same as by day), lit by the moon, dark against the sky beyond
+  let az2 = atan2(rd.z, rd.x) / TAU + g.cam.w * .00012;
+  let da = fract(az2 - ${CLOUDC} + .5) - .5;
+  if (abs(da) < ${CLA} && y < ${CLY}) {
+    let cl = textureSampleLevel(tC, sC, vec2f(da / ${CLA} * .5 + .5, 1. - y / ${CLY}), 0.) * ss(${CLA}, ${CLA} * .9, abs(da));
+    c = c * (1. - cl.a) + cl.rgb * select(.022, .14, FULL) * (1. + 1.5 * pow(mu, 8.));
+  }
+  return c / ${NIGHTX};
+}
 fn sky(rd: vec3f) -> vec3f {
+  if (${NIGHT}) { return nightSky(rd); }
   let y = max(rd.y, 0.);
   // the sky: a deep blue overhead, paler down to a hazy, almost white horizon, glowing round the sun
   var c = mix(vec3f(.60, .76, .94), vec3f(.03, .22, .78), 1. - exp(-y * 4.)) * 1.5;
@@ -1725,12 +1904,26 @@ fn seaTop(wp: vec3f, V: vec3f, d: f32, s: vec2f) -> vec4f {
   let sh = max(1. - m.b, .45 * exp((sandH(wp.xz) + 30.) / 45.));
   let body = mix(vec3f(.008, .075, .21), vec3f(.02, .40, .44) * (1. + .9 * m.a), sh) * 1.25;
   var c = sky(normalize(R)) * fr + body * (1. - fr) * (1. - TR) * ${UWL}; // (the water's light, as bright as under it)
-  c += vec3f(1., .95, .85) * pow(max(dot(normalize(R), g.sun.xyz), 0.), 260.) * 5.;
+  c += vec3f(1., .95, .85) * pow(max(dot(normalize(R), g.sun.xyz), 0.), 260.) * ${NIGHT ? 0 : 5}.; // (the sun's broad glint; by night the moon's glitter below instead)
   // (far off the waves are too small to see and the sea, seen so slantwise, is a mirror: the sky and its clouds
   // reflected right down to the horizon, a little hazed with distance)
   let hz = ss(100., 2200., d) * .9;
   let mir = sky(normalize(vec3f(V.x, max(-V.y, .0005), V.z))) * .92;
   c = mix(c, mix(mir, sky(normalize(vec3f(V.x, .0, V.z))), ss(1500., 12000., d) * .35), hz);
+  // (by night, the moon's glitter on the water: every wave facet tilted to throw its light at you, a path of light from
+  // under the moon to your feet, gold-silver, long and narrow with the moon low, as the sun's at sunset (the waves'
+  // tilts as a calm sea has them, after Cox and Munk); close by broken into sparkles)
+  if (${NIGHT && MOON === 1}) {   // (the full moon only: the starry night has no moon)
+    let H = normalize(g.sun.xyz - V);
+    let t2 = (H.x * H.x + H.z * H.z) / max(H.y * H.y, 1e-4); let sg = .007;
+    // (that only where each pixel holds many waves, far out; near you the glitter is the waves themselves: each small
+    // ripple tilted just so flashes the moon at you)
+    let far = ss(60., 300., d);
+    c += vec3f(1., .9, .74) * min(select(.0015, .006, ${MOON === 1}) * exp(-t2 / sg) / (sg * 4. * max(-V.y, .02)), 2.) / ${NIGHTX} * far;
+    let rp = vec2f(textureSampleLevel(tW, sR, wp.xz / 1.1 + vec2f(g.cam.w * .045, 0.), 0.).b, textureSampleLevel(tW, sR, wp.zx / .8 + vec2f(.3, g.cam.w * .037), 0.).b) - .5;
+    let ns = normalize(n + vec3f(rp.x, 0., rp.y) * .35);
+    c += vec3f(1., .9, .74) * pow(max(dot(reflect(V, ns), g.sun.xyz), 0.), 700.) * select(6., 24., ${MOON === 1}) / ${NIGHTX} * (1. - far);
+  }
   return vec4f(c, (1. - fr) * (1. - hz) * TR);
 }
 @fragment fn fs(i: VO) -> @location(0) vec4f {
@@ -2023,7 +2216,7 @@ fn sat3(x: vec3f) -> vec3f { return clamp(x, vec3f(0.), vec3f(1.)); }
   c = mix(c, bl, .06) + bl * .03;
   c *= g.mis.x;
   // breaking the surface: a wash of bright water over the lens
-  c = mix(c, vec3f(.55, .85, .9) + c * .5, ss(.16, .0, abs(g.cam.y + .04)) * .8);
+  c = mix(c, vec3f(.55, .85, .9) * ${NIGHT ? NIGHTX * 1.5 : 1} + c * .5, ss(.16, .0, abs(g.cam.y + .04)) * .8);
   let q = uv - .5;
   c *= 1. - dot(q, q) * .55;
   c = tmap(c);
@@ -2032,6 +2225,9 @@ fn sat3(x: vec3f) -> vec3f { return clamp(x, vec3f(0.), vec3f(1.)); }
   c *= l / max(l0, 1e-4);
   c = mix(c, vec3f(l), ss(.55, 1., l) * .1);
   c = mix(vec3f(l), c, .93) + vec3f(.008, .002, 0.);
+  // (by night: what is dim loses its colour and goes blue-grey, as the eye sees in the dark; what the torch lights
+  // keeps its colours)
+  if (${NIGHT}) { c = mix(vec3f(l) * vec3f(.80, .93, 1.12), c, mix(${MOON ? 0.78 : 0.62}, 1., ss(.16, .5, l))); } // (the night sky keeps its blue)
   c = pow(max(c, vec3f(0.)), vec3f(1. / 2.2));
   let n = ign(fc.xy) + ign(fc.xy + 37.) - 1.;
   return vec4f(c + n / 255., 1.);

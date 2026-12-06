@@ -61,14 +61,27 @@ const bgl0 = device.createBindGroupLayout({ entries: [
   { binding: 4, visibility: VF, texture: { sampleType: 'depth' } },
   { binding: 5, visibility: VF, texture: {} }, { binding: 6, visibility: VF, texture: {} },
   { binding: 7, visibility: VF, texture: { viewDimension: '3d' } }, { binding: 8, visibility: VF, texture: {} }, { binding: 9, visibility: VF, texture: {} },
-  { binding: 10, visibility: VF, texture: {} }] });
+  { binding: 10, visibility: VF, texture: {} }, { binding: 11, visibility: VF, texture: { sampleType: 'unfilterable-float' } },
+  { binding: 12, visibility: VF, texture: {} }] });
 // (binding 10: the mirror's picture, the reef seen in the underside of the surface: Ultra only)
 const tPrev0 = tex(1, 1, HDR, TU.TEXTURE_BINDING);
+// (binding 11: the real stars by night, stars.js; by day nothing)
+const tStar = (() => {
+  const S = NIGHT ? starTable() : { T: new Float32Array(4), w: 1, h: 1 };
+  const t = device.createTexture({ size: [S.w, S.h], format: 'rgba32float', usage: TU.TEXTURE_BINDING | TU.COPY_DST });
+  Q.writeTexture({ texture: t }, S.T, { bytesPerRow: S.w * 16 }, [S.w, S.h]); return t;
+})();
+// (binding 12: the moon's face by night, stars.js; by day nothing)
+const tMoon = device.createTexture({ size: NIGHT ? [256, 256] : [1, 1], format: 'rgba8unorm', usage: TU.TEXTURE_BINDING | TU.COPY_DST | TU.RENDER_ATTACHMENT });
+if (NIGHT) {
+  const im = await createImageBitmap(new Blob([Uint8Array.from(atob(MOON_JPG), (c) => c.charCodeAt(0))], { type: 'image/jpeg' }));
+  Q.copyExternalImageToTexture({ source: im }, { texture: tMoon }, [256, 256]);
+}
 const mkBG0 = (u, sh, pv = tPrev0) => device.createBindGroup({ layout: bgl0, entries: [
   { binding: 0, resource: { buffer: u } }, { binding: 1, resource: sRep }, { binding: 2, resource: sClamp }, { binding: 3, resource: sCmp },
   { binding: 4, resource: sh.createView() }, { binding: 5, resource: tWater.createView() }, { binding: 6, resource: tDetail.createView() },
   { binding: 7, resource: tVol.createView() }, { binding: 8, resource: tMap.createView() }, { binding: 9, resource: tCloud.createView() },
-  { binding: 10, resource: pv.createView() }] });
+  { binding: 10, resource: pv.createView() }, { binding: 11, resource: tStar.createView() }, { binding: 12, resource: tMoon.createView() }] });
 let bg0 = mkBG0(ubo, tShadow), bg0s = mkBG0(uboS, tDummy);
 // the mirror (Ultra): the scene drawn again, at half size, from the camera's reflection in the plane of the surface
 // (its own uniforms, uboM: the view flipped upside down, the camera at its reflection; mis.w = 1 tells the shaders)
@@ -108,6 +121,27 @@ const shadowPipe = (m, vsE, buffers, o = {}) => device.createRenderPipeline({ la
 await say('Compiling shaders…', 0.05, 300);
 const pDecal = scenePipe(mod(W_DECAL), 'vs', 'fs', [{ arrayStride: 48, stepMode: 'instance', attributes: [A(2, 0, 'float32x4')] }], { blend: { color: { srcFactor: 'dst', dstFactor: 'zero' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } } });
 const mSand = mod(W_SAND), pSand = scenePipe(mSand, 'vs', 'fs', []), SANDN = (LV > 1 ? 96 : 160) ** 2 * 6;
+// the pinnacle out at sea (pinnacle.js; PIN.on false: none): its mesh, drawn by the terrain's pipeline as bare rock
+// (material 2), with its own one instance (in place, scale 1, not turned)
+let PINM = [];
+if (PIN.on) {
+  // (its grids of how far inside the rock, from the GPU, as the reef's own: pinnacle.js; one mesh each)
+  const p = device.createComputePipeline({ layout: 'auto', compute: { module: mod(pinDensWGSL()), entryPoint: 'main' } });
+  for (let k = 0; k < PIN_G.length; k++) {
+    const G = PIN_G[k], size = G.NU * G.NY * G.NV * 4, u = new ArrayBuffer(32);
+    new Uint32Array(u, 0, 4).set([G.NU, G.NY, G.NV, k]); new Float32Array(u, 16, 4).set([G.U0, G.Y0, G.V0, G.VS]);
+    const bu = buf(new Uint8Array(u), BU.UNIFORM);
+    const bd = device.createBuffer({ size, usage: BU.STORAGE | BU.COPY_SRC }), br = device.createBuffer({ size, usage: BU.MAP_READ | BU.COPY_DST });
+    const bg = device.createBindGroup({ layout: p.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: bu } }, { binding: 1, resource: { buffer: bd } }] });
+    const e = device.createCommandEncoder(), c = e.beginComputePass();
+    c.setPipeline(p); c.setBindGroup(0, bg); c.dispatchWorkgroups(Math.ceil(G.NU / 4), Math.ceil(G.NY / 4), Math.ceil(G.NV / 4)); c.end();
+    e.copyBufferToBuffer(bd, 0, br, 0, size); Q.submit([e.finish()]);
+    await br.mapAsync(GPUMapMode.READ);
+    const M = buildPinnacle(new Float32Array(br.getMappedRange().slice(0)), G); br.unmap(); br.destroy(); bd.destroy();
+    M.vbuf = buf(new Uint8Array(M.vb), BU.VERTEX); M.ibuf = buf(M.ib, BU.INDEX); PINM.push(M);
+  }
+}
+const ibPinI = PIN.on ? buf(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 2, 0.37, 1, 0]), BU.VERTEX) : null;
 const mSolid = mod(W_SOLID), mLeaf = mod(W_LEAF), mAnim = mod(W_ANIM), mSurf = mod(W_SURF), mSpr = mod(W_SPR);
 const pTerrain = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { cull: 'back' }), pTerrainM = ULT ? scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { cull: 'front' }) : null; // (M: in the mirror, the faces turn the other way)
 const pSolid = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid]);
@@ -136,6 +170,8 @@ const pDrag = LV ? null : scenePipe(mod(S_B + splPartWGSL()), 'vsDrag', 'fsSpl',
 const pSpl = LV ? null : scenePipe(mod(S_B + splPartWGSL()), 'vsSpl', 'fsSpl', [], { strip: true, blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } }, constants: { SPL_KEEP: [1, 0.6, 0.35][LV] } });
 const pSurf = scenePipe(mSurf, 'vs', 'fs', [], { strip: true, blend: { color: { srcFactor: 'one', dstFactor: 'src-alpha' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } } }),
   pBack = scenePipe(mSurf, 'vsB', 'fsB', [], { strip: true });
+// (the sea as a grid the waves lift, near the pinnacle)
+const pSurfG = PIN.on ? scenePipe(mSurf, 'vsG', 'fs', [], { blend: { color: { srcFactor: 'one', dstFactor: 'src-alpha' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } } }) : null;
 const pDiv = !ULT ? null : scenePipe(mSpr, 'vsDiv', 'fsDiv', [ibBub], { strip: true, blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } });
 const pBub = scenePipe(mSpr, 'vsBub', 'fsBub', [ibBub], { strip: true, blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } });
 const ADD = { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } };
@@ -157,11 +193,17 @@ const pRays = device.createRenderPipeline({ layout: 'auto', vertex: { module: mR
 const pPost = device.createRenderPipeline({ layout: 'auto', vertex: { module: mPost, entryPoint: 'vs' }, fragment: { module: mPost, entryPoint: 'fs', targets: [{ format: FMT }] } });
 
 // ---------------------------------------------------------------- sun + shadow matrix
-const SUN = (() => { const v = [0.27, 1, -0.24], l = hypot(...v); return v.map((c) => c / l); })();
+// (by night the moon is in its place: full, 23 degrees up over the open sea out past the arch, towards the pinnacle, its
+// glitter on the water pointing there. The starry night has no moon: only the faint light of the whole sky, taken as
+// coming from high overhead (no moon, no glitter, no glow: shaders.js))
+const SUN = (() => {
+  if (NIGHT) { const el = (MOON ? 23 : 75) * Math.PI / 180, az = MOON ? -1.2013 : -0.15; return [cos(el) * cos(az), sin(el), cos(el) * sin(az)]; }
+  const v = [0.27, 1, -0.24], l = hypot(...v); return v.map((c) => c / l);
+})();
 {
   const L = SUN, lr = [L[1], -L[0], 0], ll = hypot(...lr); lr[0] /= ll; lr[1] /= ll;
   const lu = [L[1] * lr[2] - L[2] * lr[1], L[2] * lr[0] - L[0] * lr[2], L[0] * lr[1] - L[1] * lr[0]];
-  const R = 225, d0 = -175, d1 = 125, m = UBS;
+  const R = 225, d0 = NIGHT ? -260 : -175, d1 = NIGHT ? 200 : 125, m = UBS; // (a lower moon: a longer way through the reef)
   m[0] = lr[0] / R; m[4] = lr[1] / R; m[8] = lr[2] / R; m[12] = 0;
   m[1] = lu[0] / R; m[5] = lu[1] / R; m[9] = lu[2] / R; m[13] = 0;
   m[2] = -L[0] / (d1 - d0); m[6] = -L[1] / (d1 - d0); m[10] = -L[2] / (d1 - d0); m[14] = d1 / (d1 - d0);
@@ -986,10 +1028,20 @@ function torchAim() {
   F[TORI] += (F[TOR] - F[TORI]) * ki; if (F[TORI] < 1e-3) F[TORI] = 0;
   const ox = F[RX] * 0.28 - F[UX] * 0.3 + fx * 0.15, oy = -F[UY] * 0.3 + fy * 0.15, oz = F[RZ] * 0.28 - F[UZ] * 0.3 + fz * 0.15;
   let dx = F[TDX] * 12 - ox, dy = F[TDY] * 12 - oy, dz = F[TDZ] * 12 - oz; const dl = sqrt(dx * dx + dy * dy + dz * dz);
-  UB[60] = F[CX] + ox; UB[61] = F[CY] + oy; UB[62] = F[CZ] + oz; UB[63] = F[CY] < 0 ? F[TORI] * TORCH : 0;
-  UB[64] = dx / dl; UB[65] = dy / dl; UB[66] = dz / dl; UB[67] = 0;
+  UB[60] = F[CX] + ox; UB[61] = F[CY] + oy; UB[62] = F[CZ] + oz; UB[63] = F[CY] < 0 ? F[TORI] * TORCH * (NIGHT ? NIGHTX ** -0.7 : 1) : 0; // (by night, the eye open wide: the torch the brighter)
+  UB[64] = dx / dl; UB[65] = dy / dl; UB[66] = dz / dl; UB[67] = starB; // (td.w: the Stars setting, by night)
 }
 const torchT = () => { F[TOR] = 1 - F[TOR]; $('t').className = F[TOR] ? 'on' : ''; if (tick) tick(F[TOR]); };
+if (NIGHT) { F[TOR] = 1; $('t').className = 'on'; } // (by night the torch is on from the start)
+// (and how bright its stars and the Milky Way are shown: the real sky can be fainter than you like; kept)
+let starB = 1;
+if (NIGHT) {
+  const sl = $('nsl'), so = $('nso'), set = (v) => { starB = 2 ** v; so.value = '×' + starB.toFixed(2); };
+  $('ns').hidden = false; let v0 = 0; try { v0 = +(localStorage.atollStars || 0); } catch {} sl.value = v0; set(v0);
+  sl.oninput = () => { set(+sl.value); keep('atollStars', sl.value); };
+}
+// (a night seen: remembered, for the Time row that will show in the menu once the night is released: quality.js)
+if (NIGHT) keep('atollNightSeen', 1);
 // open water: nothing bright in view (no sand, no coral), so the picture is opened up there, to OPENX at the open sea
 // over the reef's outer edge (oceanAt: 0 on the reef, 1 some 25 m out), eased over a few seconds (opnE) so crossing
 // the edge never jumps; under the water only, the Light setting on top
@@ -1015,11 +1067,14 @@ function render() {
   // under water the light is UWL of what it is above, changing over the 30 cm the eye takes to cross the surface
   let uw = (cy + 0.15) / 0.3; uw = uw < 0 ? 0 : uw > 1 ? 1 : uw;
   opnE = opnE < 0 ? m[51] : opnE + (m[51] - opnE) * min(1, F[DT] / TSC / 2.5);
-  m[56] = EXPO * (0.6 + 0.4 * ek) * (1 + 0.9 * ed) * (UWL + (1 - UWL) * uw) * F[LITE] * (1 + (OPENX - 1) * opnE * (1 - uw)); m[57] = RAYS; m[58] = det;
+  m[56] = NIGHTX * EXPO * (0.6 + 0.4 * ek) * (1 + 0.9 * ed) * (UWL + (1 - UWL) * uw) * F[LITE] * (1 + (OPENX - 1) * opnE * (1 - uw)); m[57] = RAYS; m[58] = det;
   torchAim(); swimmers(); blacktips(); jellies(); dolphins(); if (stu) studioUB(); wakeUB();
   SPL.upload(UB, SPO, F[TIME], F[CX], F[CY], F[CZ]); // (the live splashes)
   // the mirror (Ultra): under the water, while the surface can be in view (the top of the screen looking up) and not deep
   const mirOn = ULT && cy < 0 && cy > -80 && fy + uy * TANH > 0;
+  // (the pinnacle: drawn above the water while within sight through the haze; under the water only near it, the water
+  // hiding it beyond a few hundred metres (from far off it would show through the gaps, unfogged above the water))
+  const pinD = hypot(cx - PIN.x, cz - PIN.z), pinDraw = PINM.length > 0 && (cy > 0 ? pinD < PIN.vis * 2.2 : pinD < 600), pinNear = PIN.on && pinD < 700;
   UB[59] = mirOn ? 2 : 0;
   Q.writeBuffer(ubo, 0, UB);
   if (mirOn) {
@@ -1052,6 +1107,8 @@ function render() {
   const opaque = () => {
   r.setPipeline(MM ? pTerrainM : pTerrain); r.setVertexBuffer(0, vbTerrain); r.setVertexBuffer(1, ibSolids); r.setIndexBuffer(ibTerrain, 'uint32');
   drawCells(r, T.start, T.lo, T.hi, 1.5, 1, 0, 0, 240);
+  // (the pinnacle, when you are near enough to see it at all through the haze)
+  if (pinDraw) { r.setVertexBuffer(1, ibPinI); for (const M of PINM) { r.setVertexBuffer(0, M.vbuf); r.setIndexBuffer(M.ibuf, 'uint32'); r.drawIndexed(M.ni); } r.setVertexBuffer(1, ibSolids); }
   r.setPipeline(pSand); r.draw(SANDN);
   brk(1);
   r.setPipeline(pSolid); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
@@ -1118,7 +1175,8 @@ function render() {
   // (the surface: under water, before the see-through things (jellies, particles), which do not mark the depth, so it
   // would cover them where it lies behind them; above water, last, over them all, so they show through it)
   const surfFirst = F[CY] < 0;
-  const surf = () => { r.setPipeline(pSurf); r.draw(4); };
+  // (near the pinnacle, the sea as a grid its waves lift; elsewhere one flat quad)
+  const surf = () => { if (pinNear) { r.setPipeline(pSurfG); r.draw(SURFG * SURFG * 6); } else { r.setPipeline(pSurf); r.draw(4); } };
   if (surfFirst) surf();
   if (nJ) { Q.writeBuffer(ibJelly, 0, JB, 0, nJ * 8); r.setPipeline(pJelly); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, ibJelly); r.setIndexBuffer(ibMesh, 'uint32'); r.drawIndexed(JELLY.ib.length, nJ, JELLY.i0, JELLY.v0, 0); }
   r.setPipeline(pGl); r.setVertexBuffer(0, ibGl); r.draw(4, nGl);
@@ -2057,7 +2115,7 @@ const devPanel = () => {
     const dx = UB[o] - F[CX], dy = UB[o + 1] - F[CY], dz = UB[o + 2] - F[CZ], past = st !== 3 && F[TIME] - SW[L * SWN + 1] > 2 * SW[L * SWN + 9] / BIGS[L][3];
     s += `${sqrt(dx * dx + dy * dy + dz * dz).toFixed(0).padStart(4)} m away, ${(-UB[o + 1]).toFixed(1)} m down, ${UB[o + 3].toFixed(1)} m long, floor ${(-sandH(UB[o], UB[o + 2])).toFixed(0)} m  ·  ${st === 3 ? 'hunting round the sardines' : st === 2 ? 'called up' : 'its own pass'}${past ? ', diving away' : ''}\n`;
   }
-  dv.textContent = s + `\nZ  call the whales     X  call the marlin     G  call the grey reef shark     V  call the sardines     L  lanternfish     A  dragonfish     J  jellies (one, a few, a swarm)\nF  ${['a blacktip circling you at the surface, fin out', 'the blacktip rising and diving instead', 'the surface blacktip away'][SFC.on]}\nB  dolphins passing by     N  dolphins hunting sardines     O  a lone dolphin circling you, leaping each kind in turn (O again: gone)     C  send them all away     Y  slow motion (${TSC === 1 ? 'off' : `1/${1 / TSC}`})     + / -  light     0  light back to normal     T  torch     1-6  viewpoints     I  studio`;
+  dv.textContent = s + `\nZ  call the whales     X  call the marlin     G  call the grey reef shark     V  call the sardines     L  lanternfish     A  dragonfish     J  jellies (one, a few, a swarm)\nF  ${['a blacktip circling you at the surface, fin out', 'the blacktip rising and diving instead', 'the surface blacktip away'][SFC.on]}\nB  dolphins passing by     N  dolphins hunting sardines     O  a lone dolphin circling you, leaping each kind in turn (O again: gone)     C  send them all away     Y  slow motion (${TSC === 1 ? 'off' : `1/${1 / TSC}`})     + / -  light     0  light back to normal     T  torch     1-6  viewpoints     7  the pinnacle, out at sea     8  time: ${['day', 'full moon', 'starry night'][['day', 'full', 'stars'].indexOf(TOD)]} (8: ${['full moon', 'starry night', 'day'][['day', 'full', 'stars'].indexOf(TOD)]})     I  studio`;
 };
 const devT = () => { dev = !dev; dv.style.display = dev ? 'block' : 'none'; F[DEVT] = 1; };
 
@@ -2107,6 +2165,7 @@ function frame(now) {
       vx = F[VX] + (A * wx - F[VX] * dr) * dt; vy = F[VY] + (A * wy - F[VY] * dr) * dt; vz = F[VZ] + (A * wz - F[VZ] * dr) * dt;
     } else { vx = F[VX] + ((sy * cp * mf + cw * mr) * sp - F[VX]) * k; vy = F[VY] + ((sin(pitch) * mf + mu) * sp - F[VY]) * k; vz = F[VZ] + ((-cw * cp * mf + sy * mr) * sp - F[VZ]) * k; }
     let x = F[CX] + vx * dt, z = F[CZ] + vz * dt, y = F[CY] + vy * dt;
+    if (PIN.on) [x, y, z] = pinPush(x, y, z); // (not through the pinnacle)
     // no walls around the sea: the sand below; above, snorkelling, your head out of the water, swimming free, up to 30 m
     // into the air (switching to the snorkel up there: you come down, quickly)
     if (snork ? y > HEAD : y > SKY) { y = snork ? max(HEAD, F[CY] - 12 * dt) : SKY; }
@@ -2162,6 +2221,13 @@ const key = (e, v) => {
         if (!stSurf) { studioPick(2); stSurf = stTop = true; } else if (stTop) stTop = false; else stSurf = false;
         stA = 0; wkReset(); F[DEVT] = 1; }
       else if (e.code >= 'Digit1' && e.code <= 'Digit6') lookAt(...POSES[e.code.charCodeAt(5) - 49]);
+      // (developer mode, 8: the time of day, day, full moon, starry night and round again; the page loaded again with it,
+      // kept)
+      else if (dev && e.code === 'Digit8') { const n = { day: 'full', full: 'stars', stars: 'day' }[TOD]; keep('atollTime', n); location.replace(location.pathname + '?time=' + n); }
+      // (7: out at sea, at the surface 450 m from the pinnacle on the way from the atoll, looking at it)
+      else if (e.code === 'Digit7' && PIN.on) {
+        const a = atan2(PIN.z, PIN.x); F[CX] = PIN.x - cos(a) * 450; F[CZ] = PIN.z - sin(a) * 450; F[CY] = 0.3;
+        F[YAW] = atan2(cos(a), -sin(a)); F[PIT] = 0.12; F[VX] = F[VY] = F[VZ] = 0; F[MX] = F[MY] = F[MZ] = 0; }
       // developer mode only (+ and - by the character, wherever the keyboard puts them)
       else if (!dev) break;
       else if (e.code === 'KeyI') studioOn(!stu);
