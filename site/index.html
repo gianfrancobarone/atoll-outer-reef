@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Atoll: Outer reef: a coral atoll to swim in your browser</title>
+<meta name="description" content="A real-time underwater world in a single web page: swim round a tropical atoll and off the edge of its reef, with dolphins, sharks, whales and light that behaves like light under water.">
+<meta property="og:title" content="Atoll: Outer reef">
+<meta property="og:description" content="A coral atoll you can swim around, and off the edge of, in your browser.">
+<meta property="og:image" content="img/reef-1920.webp">
+<meta name="theme-color" content="#0b3d4c">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;1,7..72,400&display=swap" rel="stylesheet">
+<style>
+/* The page is a dive: each part of it is set at the depth where it happens in the sim, the water (the page's
+   background, --water) darkening as you go down, a gauge on the right counting the metres. */
+:root {
+  --lagoon: #0b3d4c;     /* the lagoon's water */
+  --blue: #0a2e52;       /* the open blue */
+  --deep: #040b1c;       /* down the slope */
+  --foam: #eaf6f7;       /* text */
+  --mist: #a9c9d1;       /* quieter text */
+  --cyan: #7ff3ff;       /* links: the app's own accent */
+  --sand: #f2dca6;       /* the one call to dive in */
+  --water: var(--lagoon);
+  --measure: 34rem;
+  --display: 'Bricolage Grotesque', system-ui, sans-serif;
+  --text: 'Literata', Georgia, serif;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body {
+  margin: 0; background: var(--water); color: var(--foam);
+  font: 400 1.125rem/1.7 var(--text); -webkit-font-smoothing: antialiased;
+}
+img { display: block; max-width: 100%; height: auto; }
+a { color: var(--cyan); text-underline-offset: .18em; text-decoration-thickness: 1px; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid var(--sand); outline-offset: 3px; border-radius: 2px; }
+h1, h2, h3 { font-family: var(--display); font-weight: 800; line-height: 1.02; letter-spacing: -.02em; margin: 0; }
+p { margin: 0 0 1em; max-width: var(--measure); }
+
+/* ---- the surface: the reef itself, full bleed, the name set in the water ---- */
+.hero { position: relative; min-height: 100svh; display: grid; align-items: end; overflow: hidden; }
+.hero picture, .hero img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.hero::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to bottom, transparent 35%, rgba(11, 61, 76, .55) 62%, var(--lagoon) 100%); }
+.hero-text { position: relative; z-index: 1; padding: 0 clamp(1.25rem, 5vw, 4.5rem) clamp(2.5rem, 7vh, 5rem); max-width: 62rem; }
+.hero h1 { font-size: clamp(3.2rem, 10.5vw, 9.5rem); font-variation-settings: 'opsz' 96; letter-spacing: -.035em; }
+.hero h1 span { display: block; font-weight: 500; font-size: .42em; letter-spacing: -.01em; color: var(--mist); margin-top: .25em; }
+.hero .lede { font-size: clamp(1.15rem, 1.6vw, 1.4rem); margin: 1.4rem 0 2rem; max-width: 30rem; }
+.actions { display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; align-items: center; }
+.dive {
+  display: inline-block; font: 700 1.15rem/1 var(--display); color: #10222a; background: var(--sand);
+  padding: 1.05rem 2rem; border-radius: 999px; text-decoration: none; box-shadow: 0 10px 30px -12px rgba(242, 220, 166, .55);
+}
+.dive:hover { background: #fff0c8; }
+.quiet { font: 500 1.05rem var(--display); }
+.needs { font-size: .95rem; color: var(--mist); margin: 1.25rem 0 0; }
+.needs.no { color: var(--sand); }
+
+/* ---- the dive: a part at each depth ---- */
+.stop { padding: clamp(4rem, 12vh, 9rem) clamp(1.25rem, 5vw, 4.5rem); display: grid; gap: 2rem 4rem; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 900px) {
+  .stop { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); align-items: center; }
+  .stop.flip .shot { order: 2; }
+}
+.depth { font: 800 clamp(3rem, 7vw, 5.5rem)/1 var(--display); color: var(--sand); font-variant-numeric: tabular-nums; letter-spacing: -.03em; margin-bottom: .35rem; }
+.depth small { font-size: .38em; font-weight: 500; color: var(--mist); letter-spacing: 0; margin-left: .2em; }
+.stop h2 { font-size: clamp(1.9rem, 3.4vw, 2.8rem); margin-bottom: 1.1rem; }
+.shot { margin: 0; }
+.shot img { width: 100%; border-radius: 6px; box-shadow: 0 30px 60px -30px rgba(0, 0, 0, .7); }
+.shot figcaption { font-size: .9rem; color: var(--mist); margin-top: .7rem; }
+.pair { display: grid; gap: 1rem; }
+.pair img + img { width: 72%; margin: -18% 0 0 auto; position: relative; border: 3px solid var(--water); }
+
+/* ---- how it's made ---- */
+.made { padding: clamp(4rem, 12vh, 8rem) clamp(1.25rem, 5vw, 4.5rem) 3rem; }
+.made h2 { font-size: clamp(2rem, 4vw, 3.2rem); margin-bottom: 2.5rem; max-width: 20ch; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 2.25rem 3.5rem; margin: 0 0 4rem; padding: 0; list-style: none; }
+.facts h3 { font-size: 1.3rem; font-weight: 700; letter-spacing: -.01em; margin-bottom: .45rem; }
+.facts p { font-size: 1rem; color: var(--mist); margin: 0; }
+.levels { border-top: 1px solid rgba(169, 201, 209, .25); padding-top: 2rem; display: grid; gap: 2rem 4rem; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); }
+.levels h3 { font-size: 1.3rem; font-weight: 700; margin-bottom: .6rem; }
+.levels p, .levels li { font-size: 1rem; color: var(--mist); }
+.levels ul { margin: 0; padding-left: 1.1rem; }
+.levels li { margin-bottom: .35rem; }
+.levels b { color: var(--foam); font-weight: 500; }
+
+/* ---- the bottom ---- */
+footer { padding: 5rem clamp(1.25rem, 5vw, 4.5rem) 4rem; text-align: left; }
+footer h2 { font-size: clamp(2rem, 5vw, 3.6rem); margin-bottom: 1.5rem; max-width: 16ch; }
+footer .small { font-size: .9rem; color: var(--mist); margin-top: 3rem; max-width: 44rem; }
+
+/* ---- the gauge: how deep the page has taken you ---- */
+.gauge { position: fixed; right: clamp(.6rem, 1.6vw, 1.4rem); top: 50%; transform: translateY(-50%); z-index: 5; display: grid; justify-items: end; gap: .4rem; pointer-events: none; }
+.gauge b { font: 700 1.05rem/1 var(--display); font-variant-numeric: tabular-nums; color: var(--foam); text-shadow: 0 1px 8px rgba(0, 0, 0, .5); }
+.gauge i { display: block; width: 2px; height: 34vh; background: linear-gradient(var(--foam), rgba(234, 246, 247, .15)); border-radius: 2px; position: relative; }
+.gauge i::after { content: ''; position: absolute; left: -4px; top: var(--at, 0%); width: 10px; height: 10px; border-radius: 50%; background: var(--sand); transform: translateY(-50%); }
+.gauge { opacity: 0; transition: opacity .4s; }
+.gauge.on { opacity: 1; }
+@media (max-width: 640px) { .gauge { display: none; } }
+</style>
+</head>
+<body>
+
+<header class="hero" data-depth="0">
+  <picture>
+    <source media="(max-width: 960px)" srcset="img/reef-960.webp">
+    <img src="img/reef-1920.webp" alt="Under the surface of the atoll: coral heads and table corals, a blacktip shark swimming by, the reef mirrored in the underside of the waves" fetchpriority="high">
+  </picture>
+  <div class="hero-text">
+    <h1>Atoll<span>Outer reef</span></h1>
+    <p class="lede">A coral atoll you can swim around, and off the edge of, right in your browser.</p>
+    <div class="actions">
+      <a class="dive" href="https://gianfrancobarone.github.io/atoll-outer-reef/">Dive in</a>
+      <a class="quiet" href="#made">How it's made</a>
+    </div>
+    <p class="needs" id="needs">Free, nothing to install. Runs in Chrome or Edge on a computer.</p>
+  </div>
+</header>
+
+<main>
+  <section class="stop flip" data-depth="0">
+    <figure class="shot">
+      <img src="img/leap-1920.webp" srcset="img/leap-960.webp 960w, img/leap-1920.webp 1920w" sizes="(min-width: 900px) 58vw, 100vw" alt="A spinner dolphin leaping clear of a calm blue sea, clouds piled on the horizon" loading="lazy">
+    </figure>
+    <div>
+      <div class="depth">0<small>m</small></div>
+      <h2>At the surface</h2>
+      <p>A pod of spinner dolphins patrols round the atoll. They come up to breathe, hunt, and on the way back they leap: straight leaps, porpoising, spins, tail over head.</p>
+      <p>Every splash is worked out from where the body really meets the water. Water carried up on the dolphin peels off in threads that pinch into drops, a crown of spray rises and falls apart, and foam spreads from the entry point, fading to lace. Rings run out across the surface while a plume of bubbles trails below.</p>
+      <p>Put your head out of the water and there's sky, trade-wind clouds and open sea.</p>
+    </div>
+  </section>
+
+  <section class="stop" data-depth="2">
+    <figure class="shot">
+      <img src="img/lagoon-1920.webp" srcset="img/lagoon-960.webp 960w, img/lagoon-1920.webp 1920w" sizes="(min-width: 900px) 58vw, 100vw" alt="Looking down through clear shallow water at a blacktip reef shark over seagrass and corals, clouds reflected on the surface" loading="lazy">
+    </figure>
+    <div>
+      <div class="depth">2<small>m</small></div>
+      <h2>The lagoon</h2>
+      <p>Inside the ring of the atoll the water is shallow and clear. Blacktip reef sharks circle the lagoon's edge, their shadows sliding over the sand, past seagrass and coral heads.</p>
+      <p>From above, the surface is see-through, with the sky's reflection lying on the waves and the reef hazed by the water under it.</p>
+    </div>
+  </section>
+
+  <section class="stop flip" data-depth="8">
+    <figure class="shot">
+      <img src="img/mirror-1920.webp" srcset="img/mirror-960.webp 960w, img/mirror-1920.webp 1920w" sizes="(min-width: 900px) 58vw, 100vw" alt="Looking up from the reef at the underside of the surface: a bright patch of sky, and around it the reef reflected in the waves" loading="lazy">
+    </figure>
+    <div>
+      <div class="depth">8<small>m</small></div>
+      <h2>Light that behaves like light under water</h2>
+      <p>Look up and the whole sky is squeezed into a bright circle overhead, wobbling with the waves. Outside it, the surface is a mirror, and on Ultra detail a true one: the reef, the fish and the dolphins reflected in it.</p>
+      <p>Caustics dance on the sand: a fine, sharp net in the shallows, broad soft bands deeper down. Shafts of light stream from the moving surface, and the light fades with depth as it does in the sea: half gone by 55 metres, almost all of it by 150.</p>
+    </div>
+  </section>
+
+  <section class="stop" data-depth="25">
+    <div class="pair">
+      <img src="img/pod-1920.webp" srcset="img/pod-960.webp 960w, img/pod-1920.webp 1920w" sizes="(min-width: 900px) 58vw, 100vw" alt="A pod of spinner dolphins swimming just under the surface over the edge of the reef" loading="lazy">
+      <img src="img/marlin-960.webp" alt="A blue marlin circling a towering column of sardines in open water" loading="lazy">
+    </div>
+    <div>
+      <div class="depth">25<small>m</small></div>
+      <h2>The open blue</h2>
+      <p>Past the wall, where the sea is a hundred metres deep or more, the big animals come by, each on its own route and at its own pace.</p>
+      <p>Humpback whales pass, sometimes a mother with her calf. Sardines gather in bait balls of thousands that turn from a ball into a spinning ring and a twisting column. A blue marlin circles one and charges through, the school tearing open and closing behind it. Sometimes the dolphins find it first and hunt it together.</p>
+    </div>
+  </section>
+
+  <section class="stop flip" data-depth="150">
+    <figure class="shot">
+      <img src="img/whale-1920.webp" width="760" height="456" alt="Seen from far below: a humpback and her calf, two dark shapes passing under a patch of light from the surface, deep blue all round" loading="lazy">
+    </figure>
+    <div>
+      <div class="depth">150<small>m</small></div>
+      <h2>Down the slope</h2>
+      <p>From the foot of the wall a sand slope falls away for ever into the dark. The light gives out, and only your torch brings back the colours the water takes.</p>
+      <p>Down here the animals make their own light: shoals of lanternfish with rows of blue lights, and the odd black dragonfish with a glowing lure hanging from its chin.</p>
+    </div>
+  </section>
+
+  <section class="made" id="made" data-depth="150">
+    <h2>How it's made</h2>
+    <ul class="facts">
+      <li><h3>One web page</h3><p>The whole world is a single HTML file. Nothing to install, and once loaded it works offline.</p></li>
+      <li><h3>No game engine</h3><p>Everything is drawn directly with WebGPU, the browser's modern graphics interface. No 3D library, no model files.</p></li>
+      <li><h3>Built fresh every visit</h3><p>Your graphics card sculpts the seabed each time the page opens, then dresses it with about two million blades of seagrass and plants, tens of thousands of rocks, and thousands of corals, sponges and fish.</p></li>
+      <li><h3>Shapes from mathematics</h3><p>The whales, dolphins, sharks and corals are built from simple mathematical shapes, and the corals grow by rules like real branching.</p></li>
+      <li><h3>Animals with their own minds</h3><p>Each big swimmer has its own route, pace and timing, checked against the rock so nothing swims through the reef.</p></li>
+      <li><h3>Sound made live</h3><p>The whale song, the dolphins' clicks and whistles, the splashes and your breathing are all synthesized as you listen.</p></li>
+    </ul>
+    <div class="levels">
+      <div>
+        <h3>Runs on what you have</h3>
+        <p>Four detail levels, chosen in the menu. On slower machines the sim lowers its resolution and draw distance by itself to keep moving smoothly.</p>
+        <ul>
+          <li><b>Ultra</b>: everything, plus the surface as a true mirror and your own breath's bubbles</li>
+          <li><b>High</b>: the full scene, for computers</li>
+          <li><b>Medium</b> and <b>Low</b>: lighter versions for phones</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Two ways to swim</h3>
+        <p><b>Free swim</b>: glide anywhere, even up into the air above the sea.</p>
+        <p><b>Scuba</b>: a mask, a dive computer and fins. You speed up with each kick, glide to a stop, and hear yourself breathe through the regulator.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer data-depth="150">
+  <h2>The reef is waiting.</h2>
+  <div class="actions">
+    <a class="dive" href="https://gianfrancobarone.github.io/atoll-outer-reef/">Dive in</a>
+    <a class="quiet" href="https://github.com/gianfrancobarone/atoll-outer-reef">Source on GitHub</a>
+  </div>
+  <p class="small">Atoll: Outer reef is open source under the MIT licence. It began as a fork of <a href="https://github.com/Noniv/abyssal-garden">Abyssal Garden</a> by Noniv: the manta, the little fish, the renderer, the light and the water started there. The world, its other creatures and much of the look are new.</p>
+</footer>
+
+<div class="gauge" aria-hidden="true"><b id="gd">0 m</b><i id="gi"></i></div>
+
+<script>
+// Can this browser run it? Say so before anyone dives in.
+if (!('gpu' in navigator)) {
+  const n = document.getElementById('needs');
+  n.textContent = "This browser can't run it yet: it needs WebGPU. Open this page in the latest Chrome or Edge on a computer.";
+  n.classList.add('no');
+}
+// The dive: as you scroll, the depth between one part and the next is counted on the gauge, and the water darkens.
+(() => {
+  const parts = [...document.querySelectorAll('[data-depth]')], gauge = document.querySelector('.gauge'), gd = document.getElementById('gd'), gi = document.getElementById('gi');
+  const C = [[0, [11, 61, 76]], [8, [10, 52, 72]], [25, [10, 46, 82]], [150, [4, 11, 28]]];
+  const water = (d) => {
+    let i = 0; while (i < C.length - 2 && d > C[i + 1][0]) i++;
+    const [d0, a] = C[i], [d1, b] = C[i + 1], t = Math.min(1, Math.max(0, (d - d0) / (d1 - d0)));
+    return `rgb(${a.map((v, k) => Math.round(v + (b[k] - v) * t)).join(',')})`;
+  };
+  const update = () => {
+    const mid = innerHeight * 0.5;
+    let d = 0;
+    for (let i = 0; i < parts.length; i++) {
+      const r = parts[i].getBoundingClientRect(), d0 = +parts[i].dataset.depth, d1 = i + 1 < parts.length ? +parts[i + 1].dataset.depth : d0;
+      // (each part holds its own depth, going on down to the next only as you leave it)
+      if (r.top <= mid && r.bottom > mid) { const t = Math.min(1, (mid - r.top) / r.height), e = Math.min(1, Math.max(0, (t - 0.75) / 0.25)); d = d0 + (d1 - d0) * e * e * (3 - 2 * e); break; }
+      if (r.top > mid) break;
+      d = d1;
+    }
+    document.documentElement.style.setProperty('--water', water(d));
+    gd.textContent = `${Math.round(d)} m`;
+    gi.style.setProperty('--at', `${Math.min(100, Math.sqrt(d / 150) * 100)}%`);
+    gauge.classList.toggle('on', scrollY > innerHeight * 0.6);
+  };
+  addEventListener('scroll', update, { passive: true }); addEventListener('resize', update); update();
+})();
+</script>
+</body>
+</html>
