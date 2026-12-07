@@ -816,8 +816,12 @@ struct VO { @builtin(position) cp: vec4f, @location(0) uv: vec2f, @location(1) f
 
 // ---------------------------------------------------------------- fish, mantas, the whales and the marlin
 const MARLIN_I = BIGS.findIndex((b) => b[1] === 1 && b[11] < 0);
+// the blacktip's (and the grey reef shark's) eye on the mesh: its centre (x, y) and the blacktip's eye radius (the grey's
+// in proportion). The studio's fish editor moves and sizes it
+const SHK_EYE = { x: 0.425, y: 0.004, r: 0.0115 };
 const W_ANIM = S_B + HBK_WGSL + DRG_WGSL + /*wgsl*/`
 // hashes for placing the creatures of the deep (the same as the terrain's)
+const SHE = vec3f(${SHK_EYE.x}, ${SHK_EYE.y}, ${SHK_EYE.r / 0.0115}); // (SHK_EYE: x, y, size)
 fn ah31(p: vec3f) -> f32 { var q = fract(p * vec3f(.1031, .1030, .0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 fn ah33(p: vec3f) -> vec3f { var q = fract(p * vec3f(.1031, .1030, .0973)); q += dot(q, q.yxz + 33.33); return fract((q.xxy + q.yxx) * q.zyx); }
 struct VI { @location(0) p: vec3f, @location(1) n: vec4f, @location(2) a: vec4f, @location(3) b: vec4f };
@@ -1048,7 +1052,7 @@ fn place(o: ptr<function, BO>, P: vec3f, T: vec3f, l: vec3f, ln: vec3f, p: vec3f
   let ph = C.y;
   var l = p; var ln = n.xyz;
   // the grey reef shark's eye bulges from the skin, a low dome over it (0.0024 high at its middle), not painted on flat
-  if (kind == 4 && part == 4 && abs(p.z) > .01) { let ed = length(vec2f(p.x - .425, p.y - .004)) / .0072; let eu = sat(1. - ed * ed); l += n.xyz * .0024 * eu * eu; }
+  if (kind == 4 && part == 4 && abs(p.z) > .01) { let ed = length(vec2f(p.x - SHE.x, p.y - SHE.y)) / (.0072 * SHE.z); let eu = sat(1. - ed * ed); l += n.xyz * .0024 * SHE.z * eu * eu; }
   // and the marlin's: a wider dome over its elliptical eye (marlinEye)
   if (kind == 1 && part == 4 && abs(p.z) > .01) { let eu = sat(1. - pow(marlinEye(p) / .0118, 2.)); l += n.xyz * .0022 * eu * eu; }
   // the flippers rise and fall slowly, hinged just outside the body (their roots stay on it)
@@ -1139,7 +1143,7 @@ fn eyeBump(n: vec3f, wpx: vec3f, wpy: vec3f, ehx: f32, ehy: f32, esc: f32) -> ve
   // worked out here, where every fragment of the draw takes the same path; esc: world metres to the body's own units.
   // The dome is (1 - d²)², flat where it meets the skin, so its edge has no steep ring catching the light)
   // (and the marlin's, the same way, its dome wider over its elliptical eye)
-  let eu = select(sat(1. - pow(length(vec2f(i.op.x - .425, i.op.y - .004)) / .0072, 2.)), sat(1. - pow(marlinEye(i.op) / .0118, 2.)), kind == 1);
+  let eu = select(sat(1. - pow(length(vec2f(i.op.x - SHE.x, i.op.y - SHE.y)) / (.0072 * SHE.z), 2.)), sat(1. - pow(marlinEye(i.op) / .0118, 2.)), kind == 1);
   let eh = eu * eu * select(.0024, .0022, kind == 1) * step(.01, abs(i.op.z));
   let wpx = dpdx(i.wp); let wpy = dpdy(i.wp); let ehx = dpdx(eh); let ehy = dpdy(eh);
   let opx = dpdx(i.op); let opy = dpdy(i.op);
@@ -1359,7 +1363,7 @@ fn eyeBump(n: vec3f, wpx: vec3f, wpy: vec3f, ehx: f32, ehy: f32, esc: f32) -> ve
     if (part == 0) { alb = vec3f(.012, .008, .01); sv = 0.; } // the throat (meshShark): the dark beyond the open mouth
     // the eye (p .075): the blacktip's dark, with a thin golden-green ring; the grey reef shark's smaller, pale (a creamy
     // white) with an upright slit of a pupil, as in the reference painting. Wet and bright, set in a soft shadow
-    let ey = length(vec2f(o.x - .425, o.y - .004)); let se = ss(.0, .01, abs(o.z));
+    let ey = length(vec2f(o.x - SHE.x, o.y - SHE.y)) / SHE.z; let se = ss(.0, .01, abs(o.z));
     if (gry) {
       // the eye's light follows its dome, not the flat skin under it, so its wet highlight slides over it as you move
       // round it, like a real eye's
@@ -1371,7 +1375,7 @@ fn eyeBump(n: vec3f, wpx: vec3f, wpy: vec3f, ehx: f32, ehy: f32, esc: f32) -> ve
       let gt = g.cam.w / 6. + sd * 7.3; let gc = floor(gt); let gf = fract(gt) * 6.;
       let gw = ss(0., .6, gf) * ss(3.4, 2.3, gf) * step(.25, hs(gc * 1.37 + sd * 5.1));
       let ga = hs(gc * 3.7 + sd * 11.) * TAU; let po = vec2f(cos(ga), sin(ga) * .55) * gw * .00153;
-      let pe = length(vec2f((o.x - .425 - po.x) / .0011, (o.y - .004 - po.y) / .0047));
+      let pe = length(vec2f((o.x - SHE.x) / SHE.z - po.x, (o.y - SHE.y) / SHE.z - po.y) / vec2f(.0011, .0047));
       alb = mix(alb, vec3f(.012), ss(1.15, .85, pe) * ss(er, er - .0006, ey) * se);
       alb = mix(alb, vec3f(.35, .33, .28), ss(.0009, .0003, abs(ey - er + .00048)) * se * .6); // a thin darker rim
     } else {

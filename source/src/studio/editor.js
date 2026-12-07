@@ -109,7 +109,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   // the live values (binding 13): look [0..5], the eye [6], tail and pectoral roots [7], the colours [16..]
   const ED = new Float32Array(160 * 4);
   function pushED() {
-    if (mode === 'shark') { ED.set([SHLK.gloss, SHLK.sheen, SHLK.metal, 0, SHLK.bright, SHLK.sat, 0, 0], 0); cols.forEach((c, k) => k < 144 && ED.set([...c.v, 0], (16 + k) * 4)); Q.writeBuffer(EDB, 0, ED); return; }
+    if (mode === 'shark') { ED.set([SHLK.gloss, SHLK.sheen, SHLK.metal, 0, SHLK.bright, SHLK.sat, 0, 0], 0); cols.forEach((c, k) => k < 144 && ED.set([...c.v, 0], (16 + k) * 4)); ED.set([SHK.eye.x, SHK.eye.y, SHK.eye.r / 0.0115, 0], 6 * 4); Q.writeBuffer(EDB, 0, ED); return; }
     const L = lookOf(SP[sel]);
     LOOKG.forEach((g, gi) => { const o = L[g]; ED.set([o.mir, o.mirAdd, o.metal, o.spec, o.sheen, o.through, o.bright, o.sat], gi * 8); });
     cols.forEach((c, k) => k < 144 && ED.set([...c.v, 0], (16 + k) * 4));
@@ -152,6 +152,9 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     const look = '  if (kind == 2) { let lka = ' + (bake ? `vec4f(${SHLK.gloss}, ${SHLK.sheen}, ${SHLK.metal}, 0.)` : 'rfEd[0]') + '; let lkb = ' + (bake ? `vec4f(${SHLK.bright}, ${SHLK.sat}, 0., 0.)` : 'rfEd[1]') + '; gloss = sat(gloss * lka.x); sv = sv * lka.y; met = met * lka.z; let lu = dot(alb, vec3f(.3, .59, .11)); alb = max(mix(vec3f(lu), alb, lkb.y) * lkb.x, vec3f(0.)); }\n';
     let code = W_ANIM.slice(0, SHB0) + lv + W_ANIM.slice(SHB1);
     const eA = '  let E = sunE(i.wp.y, z) * min(lt + .3, 1.);';
+    // the eye (SHE): read live from the editor's values, or written in with the current ones
+    const E = SHK.eye, sheD = /const SHE = vec3f\([^)]*\);/;
+    code = bake ? code.replace(sheD, `const SHE = vec3f(${E.x}, ${E.y}, ${E.r / 0.0115});`) : code.replace(sheD, '').replace(/\bSHE\b/g, 'rfEd[6].xyz');
     code = '@group(0) @binding(13) var<uniform> rfEd: array<vec4f, 160>;\n' + code.replace(eA, look + eA);
     const m = device.createShaderModule({ code }), info = await m.getCompilationInfo(), errs = info.messages.filter((x) => x.type === 'error');
     const at = code.indexOf(lv), l0 = at < 0 ? 0 : code.slice(0, at).split('\n').length - 1;
@@ -365,6 +368,10 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
       H.push({ id: r, grp: 'top', list: B, get: () => [SHX(r[0]), (r[3] || 0) + (r[1] || 0)], set: (x, y) => { fixRow(r, i, B); const bt = (r[3] || 0) - (r[1] || 0); r[0] = SHP(x); r[1] = max(0.0005, (y - bt) / 2); r[3] = (y + bt) / 2; } });
       H.push({ id: bid(r), grp: 'bot', list: B, get: () => [SHX(r[0]), (r[3] || 0) - (r[1] || 0)], set: (x, y) => { fixRow(r, i, B); const tp = (r[3] || 0) + (r[1] || 0); r[0] = SHP(x); r[1] = max(0.0005, (tp - y) / 2); r[3] = (tp + y) / 2; } });
     });
+    // the eye: its centre, and a handle on its rim for its size (the blacktip's eye; the grey reef shark's in proportion)
+    const E = SHK.eye;
+    H.push({ id: 'eye', grp: 'eye', get: () => [E.x, E.y], set: (x, y) => { E.x = x; E.y = y; } });
+    H.push({ id: 'eye.r', grp: 'eye', rad: 1, get: () => [E.x - E.r, E.y], set: (x) => { E.r = max(0.003, E.x - x); } });
     const D = SHK.dorsal, apY = (p) => shTopY(p) - 0.012 + D.height;
     H.push({ id: 'd.l0', grp: 'dorsal', get: () => [SHX(D.lead0), shTopY(D.lead0)], set: (x) => { D.lead0 = SHP(x); } });
     H.push({ id: 'd.t0', grp: 'dorsal', get: () => [SHX(D.trail0), shTopY(D.trail0)], set: (x) => { D.trail0 = SHP(x); } });
@@ -417,6 +424,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     poly(c, P, [g('pel.l0'), g('pel.l'), g('pel.t0')], COL.pel, true);
     poly(c, P, SHK.tailUp.map((q) => [SHX(q[0]), q[1]]), COL.tail); poly(c, P, SHK.tailLo.map((q) => [SHX(q[0]), q[1]]), COL.tail);
     poly(c, P, [g('ll.f0'), g('ll.f'), g('ll.b'), g('ll.b0')], COL.tail);
+    { const E = SHK.eye, [sx, sy] = toS(P, E.x, E.y); c.beginPath(); c.arc(sx, sy, E.r * P.s, 0, TAUf); c.strokeStyle = '#fff'; c.lineWidth = 1; c.stroke(); }
     dots(c, P);
     label(c, 'Side · the blacktip (and the grey reef shark): body outline, fins by their roots and tips, the tail edges · the same keys as for the reef fish');
   }
@@ -601,7 +609,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   function buildNums() {
     const b = $('fe-nums'); b.textContent = '';
     const h1 = document.createElement('h4'); h1.textContent = 'Shape values'; b.append(h1);
-    if (mode === 'shark') { for (const k of ['throat', 'tailThick']) b.append(numRow(k, () => SHK[k], (x) => { SHK[k] = x; afterShape(true); })); numInputs(b, { dorsal: SHK.dorsal, dorsal2: SHK.dorsal2, anal: SHK.anal, pec: SHK.pec, pel: SHK.pel, lowLobe: SHK.lowLobe }, '', () => afterShape(true)); return; }
+    if (mode === 'shark') { for (const k of ['throat', 'tailThick']) b.append(numRow(k, () => SHK[k], (x) => { SHK[k] = x; afterShape(true); })); numInputs(b, { eye: SHK.eye, dorsal: SHK.dorsal, dorsal2: SHK.dorsal2, anal: SHK.anal, pec: SHK.pec, pel: SHK.pel, lowLobe: SHK.lowLobe }, '', () => afterShape(true)); return; }
     numInputs(b, SP[sel].geo, '', () => afterShape(true));
     const h2 = document.createElement('h4'); h2.textContent = 'Swimming'; b.append(h2);
     numInputs(b, SP[sel].swim, 'swim', () => compile());
@@ -668,8 +676,9 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   function exportText() {
     if (mode === 'shark') {
       const out = ['// Blacktip reef shark (and the grey reef shark, the same mesh): changes from the fish editor.'];
-      const ch = Object.keys(SHK).filter((k) => JSON.stringify(SHK[k]) !== JSON.stringify(ORIGSHK[k]));
-      out.push(ch.length ? `// shape changed: ${ch.join(', ')}. In source/src/world.js: SHK (and S, UP, LO in meshShark for body, tailUp, tailLo)\nconst SHK = {\n${Object.keys(SHK).map((k) => `  ${k}: ${js(SHK[k])},`).join('\n')}\n};` : '// shape: unchanged');
+      const ch = Object.keys(SHK).filter((k) => k !== 'eye' && JSON.stringify(SHK[k]) !== JSON.stringify(ORIGSHK[k]));
+      out.push(ch.length ? `// shape changed: ${ch.join(', ')}. In source/src/world.js: SHK (and S, UP, LO in meshShark for body, tailUp, tailLo)\nconst SHK = {\n  eye: SHK_EYE, // (in shaders.js: the shader reads it as SHE)\n${Object.keys(SHK).filter((k) => k !== 'eye').map((k) => `  ${k}: ${js(SHK[k])},`).join('\n')}\n};` : '// shape: unchanged');
+      out.push(JSON.stringify(SHK.eye) !== JSON.stringify(ORIGSHK.eye) ? `// eye moved or resized. In source/src/shaders.js:\nconst SHK_EYE = ${js(SHK.eye)};` : '// eye: unchanged');
       const lk = LOOKS.filter(([k, , , , d]) => Math.abs(SHLK[k] - d) > 1e-4);
       out.push(lk.length ? `// look: add to fsBig in source/src/shaders.js, just before "let E = sunE(i.wp.y, z) * min(lt + .3, 1.);":\n  if (kind == 2) { gloss = sat(gloss * ${fnum(SHLK.gloss)}); sv = sv * ${fnum(SHLK.sheen)}; met = met * ${fnum(SHLK.metal)}; let lu = dot(alb, vec3f(.3, .59, .11)); alb = max(mix(vec3f(lu), alb, ${fnum(SHLK.sat)}) * ${fnum(SHLK.bright)}, vec3f(0.)); }` : '// look: unchanged');
       const w = baked();

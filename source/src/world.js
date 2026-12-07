@@ -796,6 +796,7 @@ const pl = (T, x) => { let i = 0; while (i < T.length - 2 && T[i + 1][0] < x) i+
 // (body: [p, half depth, half width, centre height (optional)]; the fins: where their roots and tips are, as fractions
 // of the length back from the snout (p), heights and drops as fractions of the length; see meshShark for each)
 const SHK = {
+  eye: SHK_EYE, // (in shaders.js: the shader reads it as SHE)
   body: null, // (below: S)
   dorsal: { lead0: 0.355, lead: 0.09, leadPow: 0.9, trail0: 0.475, trail: 0.03, trailPow: 0.6, cap: 0.74, height: 0.108, thick: 0.012 },
   dorsal2: { lead0: 0.66, lead: 0.03, trail0: 0.71, trail: 0.01, height: 0.027, thick: 0.005 },
