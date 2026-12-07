@@ -69,17 +69,14 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   const clone = (o) => JSON.parse(JSON.stringify(o, (k, v) => (k === '_f' ? undefined : v)));
   const ORIG = SP.map((s) => ({ geo: clone(s.geo), swim: clone(s.swim), look: clone(s.look || {}), wgsl: s.wgsl }));
   let sel = 0, cols = [], compiling = false, again = false;
-  // what is being edited: a reef species (sel), or a big creature (mode 'shark': SHK and its branch of fsBig)
-  let mode = 'reef';
-  const SHB0 = W_ANIM.indexOf('  } else if (kind == 2) {\n'), SHB1 = W_ANIM.indexOf('  } else {\n    // dragonfish', SHB0);
-  const SHKW0 = SHB0 > 0 && SHB1 > SHB0 ? W_ANIM.slice(SHB0, SHB1) : ''; let SHKW = SHKW0;
-  const ORIGSHK = JSON.parse(JSON.stringify(SHK));
-  const SHLK = { gloss: 1, sheen: 1, metal: 1, bright: 1, sat: 1 };
+  // what is being edited: a reef species (sel), or a big creature (mode 'big': BC, one of BIGS below, its spec and its
+  // part of the big creatures' shader)
+  let mode = 'reef', BC = null;
   const LOOKS = [['gloss', 'Gloss x', 0, 3, 1], ['sheen', 'Sheen x', 0, 4, 1], ['metal', 'Metal x', 0, 4, 1], ['bright', 'Brightness x', 0, 3, 1], ['sat', 'Saturation x', 0, 3, 1]];
-  const srcW = () => (mode === 'shark' ? SHKW : SP[sel].wgsl);
-  const setW = (t) => { if (mode === 'shark') SHKW = t; else SP[sel].wgsl = t; };
-  const geoObj = () => (mode === 'shark' ? SHK : SP[sel].geo);
-  const setGeoObj = (o) => { if (mode === 'shark') { for (const k in o) SHK[k] = o[k]; } else SP[sel].geo = o; };
+  const srcW = () => (BC ? BC.W : SP[sel].wgsl);
+  const setW = (t) => { if (BC) BC.W = t; else SP[sel].wgsl = t; };
+  const geoObj = () => (BC ? BC.spec : SP[sel].geo);
+  const setGeoObj = (o) => { if (BC) { for (const k in o) BC.spec[k] = o[k]; } else SP[sel].geo = o; };
   const LOOKG = ['body', 'fins', 'eye'];
   const LOOKK = [['mir', 'Mirror x', 0, 3, 1], ['mirAdd', 'Mirror +', -1, 1, 0], ['metal', 'Metal gain +', 0, 3, 0], ['spec', 'Highlight x', 0, 4, 1],
     ['sheen', 'Sheen x', 0, 4, 1], ['through', 'Light through x', 0, 3, 1], ['bright', 'Brightness x', 0, 3, 1], ['sat', 'Saturation x', 0, 3, 1]];
@@ -95,7 +92,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
       if (/^\s*const\b/.test(line)) continue;
       const before = src.slice(0, m.index), pm = [...before.matchAll(/part\s*==\s*(\d)/g)].pop(), cm = line.indexOf('//');
       const finsElse = pm && pm[1] === '6' && /\}\s*else\s*\{/.test(before.slice(pm.index)); // (after the eye's branch, a plain "} else {" is the fins')
-      const where = mode === 'shark' ? (/\bb4\b|part == 4/.test(line) ? 'body' : /eye|ey\b|pupil|iris/.test(line) ? 'eye' : 'body, fins and markings') : finsElse ? 'fins' : pm ? PART[+pm[1]] || 'part ' + pm[1] : 'body';
+      const where = BC ? BC.where(line, before) : finsElse ? 'fins' : pm ? PART[+pm[1]] || 'part ' + pm[1] : 'body';
       const code = line.slice(0, cm < 0 ? undefined : cm).trim().replace(/\s+/g, ' ');
       out.push({ s: m.index, e: m.index + m[0].length, v: m[2] == null ? [+m[1], +m[1], +m[1]] : [+m[1], +m[2], +m[3]], where, code, note: cm < 0 ? '' : line.slice(cm + 2).trim() });
     }
@@ -109,7 +106,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   // the live values (binding 13): look [0..5], the eye [6], tail and pectoral roots [7], the colours [16..]
   const ED = new Float32Array(160 * 4);
   function pushED() {
-    if (mode === 'shark') { ED.set([SHLK.gloss, SHLK.sheen, SHLK.metal, 0, SHLK.bright, SHLK.sat, 0, 0], 0); cols.forEach((c, k) => k < 144 && ED.set([...c.v, 0], (16 + k) * 4)); ED.set([SHK.eye.x, SHK.eye.y, SHK.eye.r / 0.0115, 0], 6 * 4); Q.writeBuffer(EDB, 0, ED); return; }
+    if (BC) { const L = BC.look; ED.set([L.gloss, L.sheen, L.metal, 0, L.bright, L.sat, 0, 0], 0); cols.forEach((c, k) => k < 144 && ED.set([...c.v, 0], (16 + k) * 4)); if (BC.eye) ED.set([...BC.eye.val(BC.spec), 0], 6 * 4); Q.writeBuffer(EDB, 0, ED); return; }
     const L = lookOf(SP[sel]);
     LOOKG.forEach((g, gi) => { const o = L[g]; ED.set([o.mir, o.mirAdd, o.metal, o.spec, o.sheen, o.through, o.bright, o.sat], gi * 8); });
     cols.forEach((c, k) => k < 144 && ED.set([...c.v, 0], (16 + k) * 4));
@@ -127,7 +124,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     if (compiling) { again = true; return; }
     compiling = true;
     touched = true;
-    if (mode === 'shark') { await compileShark(); compiling = false; if (again) { again = false; compile(); } return; }
+    if (BC) { await compileBig(); compiling = false; if (again) { again = false; compile(); } return; }
     const s = SP[sel], keep = s.wgsl, lv = live();
     let code;
     s.wgsl = lv; try { code = reefCode(reefWGSL(sel)); } finally { s.wgsl = keep; }
@@ -139,30 +136,57 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     } else {
       try {
         const [a, b] = await Promise.all([device.createRenderPipelineAsync(pDesc(m, 'vsReef', [vbSolid, ibRF])), device.createRenderPipelineAsync(pDesc(m, 'vsReefOld', [vbSolid, ibAnim, ibRFP, ibRFT]))]);
-        pReef = a; pReefOld = b; $('fe-err').textContent = ''; say(`${s.name}: compiled.`);
+        pReef = a; pReefOld = b; $('fe-err').textContent = ''; if (!BC && SP[sel] === s) say(`${s.name}: compiled.`);
       } catch (e) { $('fe-err').textContent = e.message; }
     }
     compiling = false;
     if (again) { again = false; compile(); }
   }
-  // the big creatures' module again: the blacktip's branch of fsBig with its colours read live, its look sliders after
-  // it; new pBig and pShark (the grey reef shark and the blacktips) swapped in when ready
-  async function compileShark(bake = false) {
-    const lv = bake ? baked() : live();
-    const look = '  if (kind == 2) { let lka = ' + (bake ? `vec4f(${SHLK.gloss}, ${SHLK.sheen}, ${SHLK.metal}, 0.)` : 'rfEd[0]') + '; let lkb = ' + (bake ? `vec4f(${SHLK.bright}, ${SHLK.sat}, 0., 0.)` : 'rfEd[1]') + '; gloss = sat(gloss * lka.x); sv = sv * lka.y; met = met * lka.z; let lu = dot(alb, vec3f(.3, .59, .11)); alb = max(mix(vec3f(lu), alb, lkb.y) * lkb.x, vec3f(0.)); }\n';
-    let code = W_ANIM.slice(0, SHB0) + lv + W_ANIM.slice(SHB1);
-    const eA = '  let E = sunE(i.wp.y, z) * min(lt + .3, 1.);';
-    // the eye (SHE): read live from the editor's values, or written in with the current ones
-    const E = SHK.eye, sheD = /const SHE = vec3f\([^)]*\);/;
-    code = bake ? code.replace(sheD, `const SHE = vec3f(${E.x}, ${E.y}, ${E.r / 0.0115});`) : code.replace(sheD, '').replace(/\bSHE\b/g, 'rfEd[6].xyz');
-    code = '@group(0) @binding(13) var<uniform> rfEd: array<vec4f, 160>;\n' + code.replace(eA, look + eA);
+  // the big creatures' module again (the whale, the marlin, the sharks, the dragonfish: one shader): the one being edited
+  // with its colours, eye and look read live, every other with its last edits written in; new pBig, pShark and pDragon
+  // swapped in when ready
+  const rep1 = (t, a, b) => { const i = t.indexOf(a); return i < 0 ? t : t.slice(0, i) + b + t.slice(i + a.length); };
+  const lookOn = (C) => LOOKS.some(([k, , , , d]) => Math.abs(C.look[k] - d) > 1e-4);
+  const lookLine = (C, lv) => `  if (${C.kind}) { let lka = ${lv ? 'rfEd[0]' : `vec4f(${C.look.gloss}, ${C.look.sheen}, ${C.look.metal}, 0.)`}; let lkb = ${lv ? 'rfEd[1]' : `vec4f(${C.look.bright}, ${C.look.sat}, 0., 0.)`}; gloss = sat(gloss * lka.x); sv = sv * lka.y; met = met * lka.z; let lu = dot(alb, vec3f(.3, .59, .11)); alb = max(mix(vec3f(lu), alb, lkb.y) * lkb.x, vec3f(0.)); }\n`;
+  const lookText = (C) => (C.own ? C.own.look(`vec4f(${C.look.gloss}, ${C.look.sheen}, ${C.look.metal}, 0.)`, `vec4f(${C.look.bright}, ${C.look.sat}, 0., 0.)`) : lookLine(C, false)).trim();
+  const eyeDecl = (C, S = C.spec) => `const ${C.eye.name} = vec3f(${C.eye.val(S).map((v) => +v.toFixed(6)).join(', ')});`;
+  const eyeIn = (C, code, cur) => { if (!C.eye) return code; const re = new RegExp(`const ${C.eye.name} = vec3f\\([^)]*\\);`); return cur ? code.replace(re, '').replace(new RegExp(`\\b${C.eye.name}\\b`, 'g'), 'rfEd[6].xyz') : code.replace(re, () => eyeDecl(C)); };
+  const shErr = (errs, l0, at) => { $('fe-err').textContent = errs.map((x) => (x.lineNum > l0 && at >= 0 ? `shader line ${x.lineNum - l0}` : `line ${x.lineNum}`) + `: ${x.message}`).join('\n'); say('Shader error: the last good version is still shown.'); };
+  // a creature with a shader of its own (the dolphin): only its module again, its pipeline swapped in
+  async function compileOwn(C, bake) {
+    const lv = bake ? null : live(), cur = !bake;
+    let code = rep1(C.own.code(), C.W0, cur ? lv : C.W);
+    if (C.consts) code = rep1(code, C.consts(C.orig), C.consts(C.spec));
+    code = eyeIn(C, code, cur);
+    if (cur || lookOn(C)) code = rep1(code, C.own.lookAt, C.own.look(cur ? 'rfEd[0]' : `vec4f(${C.look.gloss}, ${C.look.sheen}, ${C.look.metal}, 0.)`, cur ? 'rfEd[1]' : `vec4f(${C.look.bright}, ${C.look.sat}, 0., 0.)`));
+    code = '@group(0) @binding(13) var<uniform> rfEd: array<vec4f, 160>;\n' + code;
     const m = device.createShaderModule({ code }), info = await m.getCompilationInfo(), errs = info.messages.filter((x) => x.type === 'error');
-    const at = code.indexOf(lv), l0 = at < 0 ? 0 : code.slice(0, at).split('\n').length - 1;
-    if (errs.length) { $('fe-err').textContent = errs.map((x) => (x.lineNum > l0 && at >= 0 ? `shader line ${x.lineNum - l0}` : `line ${x.lineNum}`) + `: ${x.message}`).join('\n'); say('Shader error: the last good version is still shown.'); return; }
+    const at = lv ? code.indexOf(lv) : -1, l0 = at < 0 ? 0 : code.slice(0, at).split('\n').length - 1;
+    if (errs.length) { shErr(errs, l0, at); return; }
+    try { C.own.set(await device.createRenderPipelineAsync(C.own.desc(m))); $('fe-err').textContent = ''; if (cur) say(`${C.short}: compiled.`); } catch (x) { $('fe-err').textContent = x.message; }
+  }
+  async function compileBig(bake = false) {
+    if (BC && BC.own) return compileOwn(BC, bake);
+    const lv = bake ? null : live(), eA = '  let E = sunE(i.wp.y, z) * min(lt + .3, 1.);';
+    let code = W_ANIM, looks = '';
+    for (const C of BIGS) {
+      if (C.own) continue;
+      const cur = C === BC && !bake;
+      code = rep1(code, C.W0, cur ? lv : C.W);
+      if (C.consts) code = rep1(code, C.consts(C.orig), C.consts(C.spec));
+      code = eyeIn(C, code, cur);
+      if (cur || lookOn(C)) looks += lookLine(C, cur);
+    }
+    code = '@group(0) @binding(13) var<uniform> rfEd: array<vec4f, 160>;\n' + code.replace(eA, looks + eA);
+    const m = device.createShaderModule({ code }), info = await m.getCompilationInfo(), errs = info.messages.filter((x) => x.type === 'error');
+    const at = lv ? code.indexOf(lv) : -1, l0 = at < 0 ? 0 : code.slice(0, at).split('\n').length - 1;
+    if (errs.length) { shErr(errs, l0, at); return; }
     const d = (vs, b) => ({ layout: pl0, vertex: { module: m, entryPoint: vs, buffers: b }, fragment: { module: m, entryPoint: 'fsBig', targets: [{ format: HDR }] },
       primitive: { topology: 'triangle-list', cullMode: 'none' }, depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'greater' }, multisample: { count: AA, alphaToCoverageEnabled: AA > 1 } });
-    try { const [a, b] = await Promise.all([device.createRenderPipelineAsync(d('vsBig', [vbSolid])), device.createRenderPipelineAsync(d('vsShark', [vbSolid, ibAnim]))]); pBig = a; pShark = b; $('fe-err').textContent = ''; if (!bake) say('Blacktip: compiled.'); }
-    catch (x) { $('fe-err').textContent = x.message; }
+    try {
+      const [a, b, c] = await Promise.all([device.createRenderPipelineAsync(d('vsBig', [vbSolid])), device.createRenderPipelineAsync(d('vsShark', [vbSolid, ibAnim])), device.createRenderPipelineAsync(d('vsDragon', [vbSolid]))]);
+      pBig = a; pShark = b; pDragon = c; $('fe-err').textContent = ''; if (!bake && BC) say(`${BC.short}: compiled.`);
+    } catch (x) { $('fe-err').textContent = x.message; }
   }
   // leaving a creature for another: its colours written into its shader text, and its pipelines compiled with them
   // fixed (they no longer read the live values, which the next one takes over)
@@ -173,16 +197,16 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   let touched = false; // (has the current one been compiled live yet)
   function leave() {
     if (!touched) return;
-    if (mode === 'shark') { SHKW = baked(); cols = scan(SHKW); compileShark(true); } else { SP[sel].wgsl = baked(); compileReefPlain(); }
+    if (BC) { BC.W = baked(); cols = scan(BC.W); compileBig(true); } else { SP[sel].wgsl = baked(); compileReefPlain(); }
     touched = false;
   }
   // its mesh, built again: drawn from its own buffers (every detail level, the fish in the reef too) from now on
   function remesh() {
-    if (mode === 'shark') {
-      const M = meshShark(SHK).build();
+    if (BC) {
+      const M = BC.build().build();
       const vb = device.createBuffer({ size: M.vb.byteLength, usage: BU.VERTEX | BU.COPY_DST }); Q.writeBuffer(vb, 0, M.vb);
       const ib = device.createBuffer({ size: M.ib.byteLength, usage: BU.INDEX | BU.COPY_DST }); Q.writeBuffer(ib, 0, M.ib);
-      const old = BIGOV.get(SHARK); BIGOV.set(SHARK, { vb, ib, n: M.ib.length });
+      const old = BIGOV.get(BC.mesh); BIGOV.set(BC.mesh, { vb, ib, n: M.ib.length });
       if (old) setTimeout(() => { old.vb.destroy(); old.ib.destroy(); }, 500);
       return;
     }
@@ -217,13 +241,13 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   const VIEWS = [SV, TV, FV];
   const isPt = v => Array.isArray(v) && v.length === 2 && v.every(n => typeof n === 'number');
   const isPts = v => Array.isArray(v) && v.length && v.every(isPt);
-  const COL = { top: '#7fd3ff', bot: '#7fd3ff', dorsal: '#ffb86b', dorsal2: '#ffb86b', anal: '#ffd86b', tail: '#ff7b9c', pec: '#9cff7b', pel: '#c69cff', eye: '#ffffff', mouth: '#ff6b6b', barbels: '#ffe0a0', wid: '#7fd3ff', sect: '#ffe66b', st: '#ffe66b' };
+  const COL = { top: '#7fd3ff', bot: '#7fd3ff', dorsal: '#ffb86b', dorsal2: '#ffb86b', anal: '#ffd86b', anal2: '#ffd86b', tail: '#ff7b9c', pec: '#9cff7b', pel: '#c69cff', eye: '#ffffff', mouth: '#ff6b6b', teeth: '#f4f0e0', lure: '#ff7fa0', barbels: '#ffe0a0', wid: '#7fd3ff', sect: '#ffe66b', st: '#ffe66b' };
   const FS = () => { const g = SP[sel].geo; delete g._f; return REEF_GEO.shape(g); }; // (the outline functions of the edited fish)
   let curSt = null;                      // the station shown in the front view
   const stations = () => SP[sel].geo.sect || [];
   // handles: { id (stable: the point array itself, or a name), grp, get, set, list?, rad? (one-axis / size handles: no soft move) }
   function handles() {
-    if (mode === 'shark') return shHandles();
+    if (BC) return BC.side();
     const g = SP[sel].geo, H = [];
     const walk = (o, path) => {
       for (const k of Object.keys(o)) {
@@ -249,11 +273,11 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     for (const st of stations()) H.push({ id: st, grp: 'st', rad: 1, st, get: () => [st.x, f.bot(st.x) - .025], set: x => { st.x = Math.max(f.X0 + .002, Math.min(f.X1 - .002, x)); } });
     return H;
   }
-  const topHandles = () => { if (mode === 'shark') return shTop(); const W2 = SP[sel].geo.wid || []; return W2.map(pt => ({ id: pt, grp: 'wid', list: W2, get: () => pt, set: (x, y) => { pt[0] = x; pt[1] = Math.max(.0005, Math.abs(y)); } })); };
+  const topHandles = () => { if (BC) return BC.top(); const W2 = SP[sel].geo.wid || []; return W2.map(pt => ({ id: pt, grp: 'wid', list: W2, get: () => pt, set: (x, y) => { pt[0] = x; pt[1] = Math.max(.0005, Math.abs(y)); } })); };
   // front view: the current station's half section (real size: z x width, y over the height), plus the fins' spread
   const secBox = x => { const f = FS(), yt = f.top(x), yb = f.bot(x); return { w: Math.max(f.wid(x), 1e-4), yc: (yt + yb) / 2, hy: Math.max((yt - yb) / 2, 1e-4) }; };
   function frontHandles() {
-    if (mode === 'shark') return shFront();
+    if (BC) return BC.front();
     const H = [], g = SP[sel].geo, st = curSt;
     if (st && stations().includes(st)) {
       const B = secBox(st.x);
@@ -281,7 +305,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     if (P.s) return;
     let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
     const add = (x, y) => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); };
-    if (P === FV && mode === 'shark') { const q = shAt(0.3); add(-q.w * 1.6 - SHK.pec.out, q.yc - q.h * 1.4 - SHK.pec.drop); add(q.w * 1.6 + SHK.pec.out, q.yc + q.h * 1.4); }
+    if (P === FV && BC) { const q = BC.sec(); add(-q.w * 1.6, q.yc - q.h * 1.4); add(q.w * 1.6, q.yc + q.h * 1.4); for (const h of P.hl()) { const [x, y] = h.get(); add(x, y); add(-x, y); } }
     else if (P === FV) { const f = FS(); for (let k = 0; k <= 40; k++) { const x = f.X0 + (f.X1 - f.X0) * k / 40; add(-f.wid(x) * 1.3, f.bot(x)); add(f.wid(x) * 1.3, f.top(x)); } }
     else for (const q of P.hl()) { const [x, y] = q.get(); add(x, y); if (P === TV) add(x, -y); }
     if (x0 > x1) { x0 = -.5; x1 = .5; y0 = -.2; y1 = .2; }
@@ -305,7 +329,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     if (op && op.P === P && op.type === 'box') { c.strokeStyle = '#fff'; c.setLineDash([4, 3]); c.strokeRect(op.x0, op.y0, op.x1 - op.x0, op.y1 - op.y0); c.setLineDash([]); }
   }
   function drawSide() {
-    if (mode === 'shark') { shDrawSide(SV, begin(SV)); return; }
+    if (BC) { (BC.drawSide || genSide)(SV, begin(SV)); return; }
     const P = SV, c = begin(P), g = SP[sel].geo, f = FS();
     c.beginPath(); for (let k = 0; k <= 200; k++) { const x = f.X0 + (f.X1 - f.X0) * k / 200, s = toS(P, x, f.top(x)); k ? c.lineTo(...s) : c.moveTo(...s); }
     for (let k = 200; k >= 0; k--) { const x = f.X0 + (f.X1 - f.X0) * k / 200, s = toS(P, x, f.bot(x)); c.lineTo(...s); }
@@ -320,7 +344,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     label(c, 'Side · click/drag points · Shift+click add to selection · drag empty space: box select (Alt: remove) · S scale · R rotate · O soft · double-click line: add point · right-click: remove · wheel zoom · right-drag pan');
   }
   function drawTop() {
-    if (mode === 'shark') { shDrawTop(TV, begin(TV)); return; }
+    if (BC) { (BC.drawTop || genTop)(TV, begin(TV)); return; }
     const P = TV, c = begin(P), f = FS();
     c.beginPath(); for (let k = 0; k <= 200; k++) { const x = f.X0 + (f.X1 - f.X0) * k / 200, s = toS(P, x, f.wid(x)); k ? c.lineTo(...s) : c.moveTo(...s); }
     for (let k = 200; k >= 0; k--) { const x = f.X0 + (f.X1 - f.X0) * k / 200, s = toS(P, x, -f.wid(x)); c.lineTo(...s); }
@@ -330,7 +354,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     label(c, 'Top · half thickness (wid); the width is also limited by the height (wmax)');
   }
   function drawFront() {
-    if (mode === 'shark') { shDrawFront(FV, begin(FV)); return; }
+    if (BC) { (BC.drawFront || genFront)(FV, begin(FV)); return; }
     const P = FV, c = begin(P), f = FS(), g = SP[sel].geo;
     if (!stations().length) { label(c, 'Front · the section is one shape for the whole fish (lens).'); c.fillStyle = 'rgba(255,255,255,.6)'; c.fillText('Press "Start sections" to shape it along the body.', 8, 32); drawLensSection(c, P, f); return; }
     if (!curSt || !stations().includes(curSt)) curSt = stations()[0];
@@ -444,6 +468,270 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     for (const s of [1, -1]) { poly(c, P, [g('pec.z0'), g('pec.out')].map(([z, y]) => [s * z, y]), COL.pec); poly(c, P, [g('pel.z0'), g('pel.out')].map(([z, y]) => [s * z, y]), COL.pel); }
     dots(c, P); label(c, 'Front · the body at the pectorals, the pectoral and pelvic fins: drag their roots and tips');
   }
+  // ---------------- the other big creatures: outline views made from their spec ----------------
+  // body rows [x, half height, half width, centre y] (x along the creature, head +x), their top and bottom edges in the
+  // side view and their half width in the top view; each creature adds its fins, eye, etc. as handles (side, front) and
+  // draws their outlines (extra, extraFront)
+  const rowsOf = (B) => B.slice().sort((a, b) => a[0] - b[0]).map((r) => [r[0], r[1], r[2] ?? 0.03, r[3] || 0]);
+  const rowAt = (B, x) => { const q = profAt(rowsOf(B), x); return { yc: q[3] || 0, h: q[1], w: q[2] }; };
+  const topAt = (B, x) => { const q = rowAt(B, x); return q.yc + q.h; }, botAt = (B, x) => { const q = rowAt(B, x); return q.yc - q.h; };
+  function hRows(B, H) {
+    B.forEach((r, i) => {
+      H.push({ id: r, grp: 'top', list: B, get: () => [r[0], (r[3] || 0) + (r[1] || 0)], set: (x, y) => { fixRow(r, i, B); const bt = (r[3] || 0) - (r[1] || 0); r[0] = x; r[1] = max(0.0005, (y - bt) / 2); r[3] = (y + bt) / 2; } });
+      H.push({ id: bid(r), grp: 'bot', list: B, get: () => [r[0], (r[3] || 0) - (r[1] || 0)], set: (x, y) => { fixRow(r, i, B); const tp = (r[3] || 0) + (r[1] || 0); r[0] = x; r[1] = max(0.0005, (tp - y) / 2); r[3] = (tp + y) / 2; } });
+    });
+    return H;
+  }
+  const hRowsTop = (B) => B.map((r, i) => ({ id: r, grp: 'wid', list: B, get: () => [r[0], r[2] ?? 0.03], set: (x, y) => { fixRow(r, i, B); r[0] = x; r[2] = max(0.0005, abs(y)); } }));
+  // the eye: its centre and a handle on its rim for its size
+  const hEye = (E, H) => { H.push({ id: 'eye', grp: 'eye', get: () => [E.x, E.y], set: (x, y) => { E.x = x; E.y = y; } }, { id: 'eye.r', grp: 'eye', rad: 1, get: () => [E.x + E.r, E.y], set: (x) => { E.r = max(0.002, x - E.x); } }); return H; };
+  const ring = (c, P, x, y, r, col = '#fff') => { const [sx, sy] = toS(P, x, y); c.beginPath(); c.arc(sx, sy, max(1, r * P.s), 0, TAUf); c.strokeStyle = col; c.lineWidth = 1; c.stroke(); };
+  function outline(c, P, B, wid) {
+    const R = rowsOf(B), N = 200, x0 = R[0][0], x1 = R[R.length - 1][0], at = (x) => profAt(R, x);
+    c.beginPath(); for (let k = 0; k <= N; k++) { const x = x0 + (x1 - x0) * k / N, q = at(x), s = toS(P, x, wid ? q[2] : q[3] + q[1]); k ? c.lineTo(...s) : c.moveTo(...s); }
+    for (let k = N; k >= 0; k--) { const x = x0 + (x1 - x0) * k / N, q = at(x); c.lineTo(...toS(P, x, wid ? -q[2] : q[3] - q[1])); }
+    c.closePath(); c.fillStyle = 'rgba(127,211,255,.12)'; c.fill(); c.strokeStyle = '#7fd3ff'; c.lineWidth = 1.2; c.stroke();
+  }
+  function genSide(P, c) { outline(c, P, BC.rows()); if (BC.extra) BC.extra(c, P); const E = BC.spec.eye; if (E) ring(c, P, E.x, E.y, E.r); dots(c, P); label(c, `Side · ${BC.short}: ${BC.sideNote}`); }
+  function genTop(P, c) { outline(c, P, BC.rows(), true); if (BC.extraTop) BC.extraTop(c, P); dots(c, P); label(c, 'Top · half width of the body'); }
+  function genFront(P, c) {
+    const q = BC.sec(), pts = []; for (let k = 0; k <= 48; k++) { const a = k / 48 * TAUf; pts.push([q.w * cos(a), q.yc + q.h * sin(a)]); }
+    poly(c, P, pts, '#7fd3ff', true); if (BC.extraFront) BC.extraFront(c, P); dots(c, P); label(c, `Front · ${BC.frontNote}`);
+  }
+  // the colour list's groups: by the part a colour is in (the last "part == n" before it)
+  const byPart = (names, other) => (line, before) => {
+    if (/\beye\b|\be\b.*iris|pupil|iris/.test(line)) return 'eye';
+    const pm = [...before.matchAll(/part\s*==\s*(\d)/g)].pop();
+    if (!pm) return other;
+    return /\}\s*else\s*\{/.test(before.slice(pm.index).replace(/\}\s*else\s*if/g, '')) ? other : names[+pm[1]] || other;
+  };
+  const cutOf = (t, a, b) => { const i = t.indexOf(a), j = t.indexOf(b, i); return i >= 0 && j > i ? t.slice(i, j) : ''; };
+  const big = (o) => { const W0 = cutOf(o.own ? o.own.code() : W_ANIM, ...o.cut); return { look: { gloss: 1, sheen: 1, metal: 1, bright: 1, sat: 1 }, orig: clone(o.spec), W0, W: W0, ...o }; };
+  // (the humpback: its back line with the hump, its flipper's tip from root, direction and length)
+  const srt = (L) => L.slice().sort((a, b) => a[0] - b[0]);
+  const whT = (x) => pl(srt(HBK.top), x) + HBK.hump.h * Math.exp(-(((x - HBK.hump.x) / HBK.hump.w) ** 2));
+  const flipTip = () => { const F = HBK.flipper, d = F.dir, l = Math.hypot(...d) || 1; return [F.x + d[0] / l * F.len, F.y + d[1] / l * F.len, F.zr + d[2] / l * F.len]; };
+  const setFlip = (t) => { const F = HBK.flipper, v = [t[0] - F.x, t[1] - F.y, t[2] - F.zr], l = Math.hypot(...v) || 1; F.len = +l.toFixed(4); F.dir = v.map((q) => +(q / l).toFixed(4)); };
+  // (the dolphin: its flipper's root on the flank (about: the body's half width there) and its tip; the shader's body
+  // tables (DLP_T, DLP_C, DLP_H) from H and C when they changed)
+  const DLK0 = typeof DLK === 'object' ? clone(DLK) : null;
+  const dlpRoot = () => { const D = DLK, F = D.flipper, c = pl(srt(D.C), F.t), h = pl(srt(D.H), F.t), w = pl(srt(D.W), F.t); return [F.t - 0.5, c + F.s * h, w * Math.sqrt(max(0, 1 - F.s * F.s))]; };
+  const dlpTip = () => { const F = DLK.flipper, r = dlpRoot(), d = F.dir, l = Math.hypot(...d) || 1; return [r[0] + d[0] / l * F.len, r[1] + d[1] / l * F.len, r[2] + d[2] / l * F.len]; };
+  const dlpSetTip = (t) => { const F = DLK.flipper, r = dlpRoot(), v = [t[0] - r[0], t[1] - r[1], t[2] - r[2]], l = Math.hypot(...v) || 1; F.len = +l.toFixed(4); F.dir = v.map((q) => +(q / l).toFixed(4)); };
+  const DLP_TAB0 = (() => { if (typeof DLP_WGSL !== 'string') return ''; const t = DLP_WGSL, i = t.indexOf('const DLP_T'), j = t.indexOf('\n', t.indexOf('const DLP_H')); return i < 0 || j < 0 ? '' : t.slice(i, j); })();
+  const dlpTabs = (D) => {
+    if (JSON.stringify([D.H, D.C]) === JSON.stringify([DLK0.H, DLK0.C])) return DLP_TAB0;
+    const T = [0.05, 0.11, 0.16, 0.21, 0.26, 0.36, 0.46, 0.565, 0.665, 0.77, 0.82, 0.87, 0.905, 0.94, 0.96, 1], f = (v) => { const s = String(+v.toFixed(4)); return s.includes('.') ? s : s + '.'; };
+    return `const DLP_T = array<f32, 16>(${T.map(f).join(', ')});\nconst DLP_C = array<f32, 16>(${T.map((t) => f(pl(srt(D.C), t))).join(', ')});\nconst DLP_H = array<f32, 16>(${T.map((t) => f(pl(srt(D.H), t) * (t > 0.985 ? 0.8 : 1))).join(', ')});`;
+  };
+  const BIGS = [
+    big({
+      id: 'blacktip', name: 'Blacktip reef shark (and grey reef shark)', short: 'Blacktip', stK: 2, len: 3.8, kind: 'kind == 2',
+      say: 'Blacktip reef shark, 3.8 m (the grey reef shark shares its shape and colours).',
+      spec: SHK, specName: 'SHK', specFile: 'source/src/world.js', specNote: 'body, tailUp and tailLo: the S, UP and LO tables of meshShark; eye: SHK_EYE in source/src/shaders.js',
+      specKey: (k) => (k === 'eye' ? 'SHK_EYE /* ' + js(SHK.eye) + ' */' : null),
+      about: ['The blacktip reef shark of Atoll: Outer reef; the grey reef shark uses the same mesh (meshShark) and the same colour branch, with its own tints where gry says so.'],
+      build: () => meshShark(SHK), mesh: SHARK,
+      cut: ['  } else if (kind == 2) {\n', '  } else {\n    // dragonfish'], cutFile: 'source/src/shaders.js', cutNote: 'fsBig: the branch from "} else if (kind == 2) {" up to "} else {" before "// dragonfish"',
+      eye: { name: 'SHE', val: (S) => [S.eye.x, S.eye.y, S.eye.r / 0.0115] },
+      rows: shRows, side: shHandles, top: shTop, front: shFront, drawSide: shDrawSide, drawTop: shDrawTop, drawFront: shDrawFront,
+      sec: () => shAt((SHK.pec.lead0 + SHK.pec.trail0) / 2),
+      final: () => { SHK.body.sort((a, b) => a[0] - b[0]); SHK.tailUp.sort((a, b) => a[0] - b[0]); SHK.tailLo.sort((a, b) => a[0] - b[0]); },
+      numKeys: ['throat', 'tailThick', 'eye', 'dorsal', 'dorsal2', 'anal', 'pec', 'pel', 'lowLobe'],
+      where: (line) => (/\bb4\b|part == 4/.test(line) ? 'body' : /eye|ey\b|pupil|iris/.test(line) ? 'eye' : 'body, fins and markings'),
+    }),
+    big({
+      id: 'dragonfish', name: 'Dragonfish', short: 'Dragonfish', stK: 3, len: 0.55, kind: 'kind == 3',
+      say: 'Dragonfish, 55 cm (it lives below 150 m; here at the studio\'s spot).',
+      spec: DRK, specName: 'DRK', specFile: 'source/src/dragonfish.js', specNote: 'buildDragonfish and DRG_WGSL\'s constants read it',
+      about: ['The dragonfish of Atoll: Outer reef (the deep, below 150 m): its mesh is buildDragonfish (dragonfish.js), its colours drgSkin in DRG_WGSL.'],
+      build: () => buildDragonfish(Mesh, LV > 1, DRK), mesh: DRAGON,
+      cut: ['fn drgSkin(', '// ==== END DRAGONFISH SKIN'], cutFile: 'source/src/dragonfish.js', cutNote: 'DRG_WGSL: the function drgSkin, from "fn drgSkin(" up to "// ==== END DRAGONFISH SKIN"',
+      consts: drgConsts, eye: { name: 'DRG_E', val: (S) => [S.eye.x, S.eye.y, S.eye.r / 0.0072] },
+      rows: () => DRK.body,
+      sideNote: 'body outline, eye, mouth line, the fins by their roots and height, the tail\'s root and tips, the fangs\' tips, the barbel and its lure',
+      side: () => {
+        const D = DRK, H = hEye(D.eye, hRows(D.body, [])), tp = (x) => topAt(D.body, x), bt = (x) => botAt(D.body, x), mY = (x) => D.mouth.y0 + D.mouth.rise * sstep(D.mouth.x0, 0.5, x);
+        for (const [F, nm, sy] of [[D.dorsal, 'dorsal', 1], [D.anal, 'anal', -1]]) {
+          const ed = (x) => (sy > 0 ? tp(x) : bt(x)), mx = () => (F.x0 + F.x1) / 2;
+          H.push({ id: nm + '.x0', grp: nm, get: () => [F.x0, ed(F.x0)], set: (x) => { F.x0 = x; } }, { id: nm + '.x1', grp: nm, get: () => [F.x1, ed(F.x1)], set: (x) => { F.x1 = x; } },
+            { id: nm + '.h', grp: nm, rad: 1, get: () => [mx() - 0.75 * F.h, ed(mx()) + sy * F.h], set: (x, y) => { F.h = max(0.003, sy * (y - ed(mx()))); } });
+        }
+        const T = D.tail;
+        H.push({ id: 'tail.root', grp: 'tail', get: () => [T.x, T.root], set: (x, y) => { T.x = x; T.root = max(0.001, abs(y)); } }, { id: 'tail.tip', grp: 'tail', get: () => [T.x - T.len, T.spread], set: (x, y) => { T.len = max(0.005, T.x - x); T.spread = max(0.003, abs(y)); } });
+        H.push({ id: 'mouth', grp: 'mouth', get: () => [D.mouth.x0, D.mouth.y0], set: (x, y) => { D.mouth.x0 = x; D.mouth.y0 = y; } });
+        D.teethUp.forEach((t) => H.push({ id: t, grp: 'teeth', list: D.teethUp, get: () => [t[0], mY(t[0]) + 0.002 - (t[1] || 0.01)], set: (x, y) => { t[0] = x; t[1] = max(0.002, mY(x) + 0.002 - y); } }));
+        D.teethLo.forEach((t) => H.push({ id: t, grp: 'teeth', list: D.teethLo, get: () => [t[0], mY(t[0]) - 0.002 + (t[1] || 0.01)], set: (x, y) => { t[0] = x; t[1] = max(0.002, y - mY(x) + 0.002); } }));
+        D.barbel.forEach((q) => H.push({ id: q, grp: 'barbels', list: D.barbel, get: () => [q[0], q[1]], set: (x, y) => { q[0] = x; q[1] = y; q[2] ??= 0; } }));
+        const L = D.lure; H.push({ id: 'lure', grp: 'lure', get: () => [L.x, L.y], set: (x, y) => { L.x = x; L.y = y; } }, { id: 'lure.r', grp: 'lure', rad: 1, get: () => [L.x + L.r, L.y], set: (x) => { L.r = max(0.004, x - L.x); } });
+        return H;
+      },
+      extra: (c, P) => {
+        const D = DRK, tp = (x) => topAt(D.body, x), bt = (x) => botAt(D.body, x), mY = (x) => D.mouth.y0 + D.mouth.rise * sstep(D.mouth.x0, 0.5, x);
+        for (const [F, nm, sy] of [[D.dorsal, 'dorsal', 1], [D.anal, 'anal', -1]]) { const ed = (x) => (sy > 0 ? tp(x) : bt(x)), mx = (F.x0 + F.x1) / 2; poly(c, P, [[F.x0, ed(F.x0)], [mx - 0.75 * F.h, ed(mx) + sy * F.h], [F.x1 - 0.75 * F.h * 0.7, ed(F.x1) + sy * F.h * 0.7], [F.x1, ed(F.x1)]], COL[nm]); }
+        const T = D.tail; poly(c, P, [[T.x, T.root], [T.x - T.len, T.spread], [T.x - T.len * 0.55, 0], [T.x - T.len, -T.spread], [T.x, -T.root]], COL.tail);
+        const m = []; for (let k = 0; k <= 20; k++) { const x = D.mouth.x0 - 0.01 + (0.5 - D.mouth.x0 + 0.01) * k / 20; m.push([x, mY(x)]); } poly(c, P, m, COL.mouth);
+        for (const t of D.teethUp) poly(c, P, [[t[0], mY(t[0]) + 0.002], [t[0], mY(t[0]) + 0.002 - t[1]]], COL.teeth);
+        for (const t of D.teethLo) poly(c, P, [[t[0], mY(t[0]) - 0.002], [t[0], mY(t[0]) - 0.002 + t[1]]], COL.teeth);
+        poly(c, P, [...D.barbel.map((q) => [q[0], q[1]]), [D.lure.x, D.lure.y + 0.02]], COL.barbels); ring(c, P, D.lure.x, D.lure.y, D.lure.r, COL.lure);
+      },
+      top: () => hRowsTop(DRK.body), front: () => [], sec: () => rowAt(DRK.body, 0.32), frontNote: 'the body at x 0.32',
+      final: () => DRK.body.sort((a, b) => a[0] - b[0]),
+      numKeys: ['eye', 'mouth', 'dorsal', 'anal', 'tail', 'lure'],
+      where: byPart(['teeth', 'lure', 'barbel', 'fins', 'body'], 'teeth'),
+    }),
+    big({
+      id: 'marlin', name: 'Blue marlin', short: 'Marlin', stK: 1, len: 3.4, kind: 'kind == 1',
+      say: 'Blue marlin, 3.4 m.',
+      spec: MRK, specName: 'MRK', specFile: 'source/src/world.js', specNote: 'meshMarlin reads it; eye: MRK_EYE in source/src/shaders.js',
+      specKey: (k) => (k === 'eye' ? 'MRK_EYE /* ' + js(MRK.eye) + ' */' : null),
+      about: ['The blue marlin of Atoll: Outer reef: its mesh is meshMarlin (world.js), its colours the marlin\'s branch of fsBig (shaders.js).'],
+      build: () => meshMarlin(MRK), mesh: MARLIN,
+      cut: ['  } else if (kind == 1) {\n', '  } else if (kind == 2) {\n'], cutFile: 'source/src/shaders.js', cutNote: 'fsBig: the branch from "} else if (kind == 1) {" up to "} else if (kind == 2) {"',
+      eye: { name: 'MRE', val: (S) => [S.eye.x, S.eye.y, S.eye.r / 0.0098] },
+      rows: () => MRK.body,
+      sideNote: 'body outline, eye, the jaws and bill (their top and bottom edges), the fins (points along their edge), pectoral and pelvic tips, the keels, the tail\'s edges',
+      side: () => {
+        const M = MRK, H = hEye(M.eye, hRows(M.body, [])), tp = (x) => topAt(M.body, x), bt = (x) => botAt(M.body, x);
+        M.jawUp.forEach((q, i) => H.push({ id: q, grp: 'mouth', get: () => [q[0], q[1] + q[2]], set: (x, y) => { q[0] = x; q[2] = max(0, y - q[1]); } }));
+        M.jawLo.forEach((q, i) => H.push({ id: q, grp: 'mouth', get: () => [q[0], q[1] - q[3]], set: (x, y) => { q[0] = x; q[3] = max(0, q[1] - y); } }));
+        for (const [nm, sy] of [['dorsal', 1], ['dorsal2', 1], ['anal', -1], ['anal2', -1]]) {
+          const F = M[nm], ed = (x) => (sy > 0 ? tp(x) - 0.004 : bt(x) + 0.004);
+          F.H.forEach((q) => H.push({ id: q, grp: nm.replace('2', ''), list: F.H, get: () => [q[0], ed(q[0]) + sy * (q[1] || 0)], set: (x, y) => { q[0] = x; q[1] = max(0, sy * (y - ed(x))); } }));
+        }
+        const C = M.pec, V = M.pel, K = M.keel;
+        H.push({ id: 'pec.R', grp: 'pec', get: () => [C.R[0], C.R[1]], set: (x, y) => { C.R[0] = x; C.R[1] = y; } }, { id: 'pec.T', grp: 'pec', get: () => [C.T[0], C.T[1]], set: (x, y) => { C.T[0] = x; C.T[1] = y; } });
+        H.push({ id: 'pel.x0', grp: 'pel', get: () => [V.x0, bt(V.x0)], set: (x) => { V.x0 = x; } }, { id: 'pel.tip', grp: 'pel', get: () => [V.x1, V.y1], set: (x, y) => { V.x1 = x; V.y1 = y; } });
+        H.push({ id: 'keel.x0', grp: 'tail', rad: 1, get: () => [K.x0, rowAt(M.body, K.x0).yc], set: (x) => { K.x0 = x; } }, { id: 'keel.x1', grp: 'tail', rad: 1, get: () => [K.x1, rowAt(M.body, K.x1).yc], set: (x) => { K.x1 = x; } });
+        for (const L of [M.tailUp, M.tailLo]) for (const E of [L.outer, L.inner]) E.forEach((q) => H.push({ id: q, grp: 'tail', list: E, get: () => q, set: (x, y) => { q[0] = x; q[1] = y; } }));
+        return H;
+      },
+      extra: (c, P) => {
+        const M = MRK, tp = (x) => topAt(M.body, x), bt = (x) => botAt(M.body, x), srt = (L) => L.slice().sort((a, b) => a[0] - b[0]);
+        poly(c, P, srt(M.jawUp).map((q) => [q[0], q[1] + q[2]]), COL.mouth); poly(c, P, srt(M.jawUp).map((q) => [q[0], q[1] - q[3]]), COL.mouth, false, [3, 3]);
+        poly(c, P, srt(M.jawLo).map((q) => [q[0], q[1] - q[3]]), COL.mouth);
+        for (const [nm, sy] of [['dorsal', 1], ['dorsal2', 1], ['anal', -1], ['anal2', -1]]) { const ed = (x) => (sy > 0 ? tp(x) - 0.004 : bt(x) + 0.004); poly(c, P, srt(M[nm].H).map((q) => [q[0], ed(q[0]) + sy * q[1]]), COL[nm]); }
+        const C = M.pec, V = M.pel; poly(c, P, [[C.R[0] - C.chord * 0.62, C.R[1]], [C.T[0], C.T[1]], [C.R[0] + C.chord * 0.38, C.R[1]]], COL.pec, true);
+        poly(c, P, [[V.x0, bt(V.x0)], [V.x1, V.y1]], COL.pel);
+        for (const L of [M.tailUp, M.tailLo]) { poly(c, P, srt(L.outer), COL.tail); poly(c, P, srt(L.inner), COL.tail); }
+      },
+      top: () => hRowsTop(MRK.body),
+      front: () => {
+        const C = MRK.pec, V = MRK.pel;
+        return [{ id: 'pec.Rz', grp: 'pec', get: () => [C.R[2], C.R[1]], set: (z, y) => { C.R[2] = max(0, z); C.R[1] = y; } }, { id: 'pec.Tz', grp: 'pec', get: () => [C.T[2], C.T[1]], set: (z, y) => { C.T[2] = max(0, z); C.T[1] = y; } },
+          { id: 'pel.z', grp: 'pel', get: () => [V.z1, V.y1], set: (z, y) => { V.z1 = max(0, z); V.y1 = y; } }];
+      },
+      extraFront: (c, P) => { const C = MRK.pec, V = MRK.pel; for (const s of [1, -1]) { poly(c, P, [[s * C.R[2], C.R[1]], [s * C.T[2], C.T[1]]], COL.pec); poly(c, P, [[s * V.z0, botAt(MRK.body, V.x0) + 0.006], [s * V.z1, V.y1]], COL.pel); } },
+      sec: () => rowAt(MRK.body, 0.13), frontNote: 'the body at the pectorals, the pectorals\' root and tip and the pelvic tip (their spread and droop)',
+      final: () => { const S = (L) => L.sort((a, b) => a[0] - b[0]); S(MRK.body); for (const k of ['dorsal', 'dorsal2', 'anal', 'anal2']) S(MRK[k].H); for (const L of [MRK.tailUp, MRK.tailLo]) { S(L.outer); S(L.inner); } },
+      numKeys: ['eye', 'pec', 'pel', 'keel', 'dorsal', 'dorsal2', 'anal', 'anal2'],
+      where: byPart(['part 0', 'tail', 'pectoral and pelvic fins', 'dorsal and anal fins', 'body'], 'body and fins'),
+    }),
+    big({
+      id: 'humpback', name: 'Humpback whale (and its calf)', short: 'Humpback', stK: 0, len: 13, kind: 'kind == 0',
+      say: 'Humpback whale, 13 m (the calf is the same whale, smaller).',
+      spec: HBK, specName: 'HBK', specFile: 'source/src/humpback.js', specNote: 'buildHumpback and HBK_WGSL\'s constants read it',
+      about: ['The humpback of Atoll: Outer reef (cow and calf: one mesh): its mesh is buildHumpback (humpback.js), its colours hbkBody and hbkSkin in HBK_WGSL. The flippers\' flap hinge (hbkFlap) stays where it was.'],
+      build: () => { const m = buildHumpback(Mesh, LV > 1, HBK); if (buildHumpback.flipRoot) HBK.flipper.zr = +buildHumpback.flipRoot[2].toFixed(4); return m; }, mesh: WHALE,
+      cut: ['fn hbkBody(', '// ==== END HUMPBACK SKIN'], cutFile: 'source/src/humpback.js', cutNote: 'HBK_WGSL: hbkBody and hbkSkin, from "fn hbkBody(" up to "// ==== END HUMPBACK SKIN"',
+      consts: hbkConsts, eye: { name: 'HBE', val: (S) => [S.eye.x, S.eye.y, S.eye.r / 0.015] },
+      rows: () => { const H = HBK, X = [...new Set([...H.top, ...H.bot].map((q) => q[0]))].sort((a, b) => a - b); return X.map((x) => { const T = whT(x), B = pl(srt(H.bot), x); return [x, (T - B) / 2, pl(srt(H.hw), x), (T + B) / 2]; }); },
+      side: () => {
+        const H = HBK, L = hEye(H.eye, []), F = H.flipper, D = H.dorsal, M = H.mouth;
+        for (const [E, grp] of [[H.top, 'top'], [H.bot, 'bot']]) E.forEach((q) => L.push({ id: q, grp, list: E, get: () => q, set: (x, y) => { q[0] = x; q[1] = y; } }));
+        L.push({ id: 'hump', grp: 'dorsal', rad: 1, get: () => [H.hump.x, pl(srt(H.top), H.hump.x) + H.hump.h], set: (x, y) => { H.hump.x = x; H.hump.h = max(0, y - pl(srt(H.top), x)); } });
+        L.push({ id: 'mouth', grp: 'mouth', get: () => [M.x0, M.y0], set: (x, y) => { M.x0 = x; M.y0 = y; } }, { id: 'mouth.tip', grp: 'mouth', rad: 1, get: () => [0.5, M.y0 + M.rise - 0.008], set: (x, y) => { M.rise = y - M.y0 + 0.008; } });
+        L.push({ id: 'flip.root', grp: 'pec', get: () => [F.x, F.y], set: (x, y) => { F.x = x; F.y = y; } }, { id: 'flip.tip', grp: 'pec', get: () => flipTip().slice(0, 2), set: (x, y) => { const t = flipTip(); setFlip([x, y, t[2]]); } });
+        L.push({ id: 'dorsal.x0', grp: 'dorsal', get: () => [D.x0, whT(D.x0 - 0.012) - 0.01], set: (x) => { D.x0 = x; } }, { id: 'dorsal.tip', grp: 'dorsal', get: () => [D.x1, whT(D.x0 - 0.012) - 0.01 + D.h], set: (x, y) => { D.x1 = x; D.h = max(0.005, y - whT(D.x0 - 0.012) + 0.01); } });
+        L.push({ id: 'fluke', grp: 'tail', get: () => [H.fluke.dx - 0.48, 0], set: (x) => { H.fluke.dx = x + 0.48; } });
+        return L;
+      },
+      drawSide: (P, c) => {
+        const H = HBK, R = BC.rows(), x0 = R[0][0], x1 = R[R.length - 1][0], N = 200, up = [], dn = [];
+        for (let k = 0; k <= N; k++) { const x = x0 + (x1 - x0) * k / N; up.push([x, whT(x)]); dn.push([x, pl(srt(H.bot), x)]); }
+        c.beginPath(); [...up, ...dn.reverse()].forEach((q, k) => (k ? c.lineTo(...toS(P, ...q)) : c.moveTo(...toS(P, ...q)))); c.closePath(); c.fillStyle = 'rgba(127,211,255,.12)'; c.fill(); c.strokeStyle = '#7fd3ff'; c.lineWidth = 1.2; c.stroke();
+        const M = H.mouth, m = []; for (let k = 0; k <= 30; k++) { const x = M.x0 + (0.5 - M.x0) * k / 30, t = (x - M.x0) / (0.5 - M.x0); m.push([x, M.y0 + M.rise * (1 - Math.pow(1 - t, 2.2)) - 0.008 * t * t * t]); } poly(c, P, m, COL.mouth);
+        const F = H.flipper, t = flipTip(); poly(c, P, [[F.x + 0.03, F.y], t.slice(0, 2), [F.x - 0.04, F.y]], COL.pec, true);
+        const D = H.dorsal, Tb = whT(D.x0 - 0.012) - 0.01; poly(c, P, [[D.x0, Tb], [D.x1, Tb + D.h], [D.x1 - 0.014, Tb + D.h + 0.004], [D.x0 - 0.07, Tb]], COL.dorsal);
+        const fx = H.fluke.dx; poly(c, P, [[fx - 0.44, 0.01], [fx - 0.55, 0.012], [fx - 0.52, 0], [fx - 0.44, -0.01]], COL.tail);
+        ring(c, P, H.eye.x, H.eye.y, H.eye.r); dots(c, P); label(c, 'Side · Humpback: the back and belly lines, the hump, eye, mouth line, the flipper\'s root and tip, the dorsal fin, the tail (drag along)');
+      },
+      top: () => {
+        const H = HBK, L = H.hw.map((q) => ({ id: q, grp: 'wid', list: H.hw, get: () => q, set: (x, y) => { q[0] = x; q[1] = max(0.001, abs(y)); } }));
+        L.push({ id: 'fluke.span', grp: 'tail', get: () => [H.fluke.dx - 0.48, H.fluke.span], set: (x, y) => { H.fluke.span = max(0.05, abs(y)); } });
+        return L;
+      },
+      drawTop: (P, c) => {
+        const H = HBK, W = srt(H.hw), x0 = W[0][0], x1 = W[W.length - 1][0], N = 200, up = [];
+        for (let k = 0; k <= N; k++) { const x = x0 + (x1 - x0) * k / N; up.push([x, pl(W, x)]); }
+        c.beginPath(); [...up, ...up.slice().reverse().map(([x, y]) => [x, -y])].forEach((q, k) => (k ? c.lineTo(...toS(P, ...q)) : c.moveTo(...toS(P, ...q)))); c.closePath(); c.fillStyle = 'rgba(127,211,255,.12)'; c.fill(); c.strokeStyle = '#7fd3ff'; c.stroke();
+        const fx = H.fluke.dx, S = H.fluke.span; for (const s of [1, -1]) poly(c, P, [[fx - 0.44, 0], [fx - 0.51 - 0.03, s * S], [fx - 0.52 - 0.022, s * S * 0.9], [fx - 0.49, 0]], COL.tail);
+        dots(c, P); label(c, 'Top · half width of the body, the flukes\' span');
+      },
+      front: () => { const F = HBK.flipper; return [{ id: 'flip.tipz', grp: 'pec', get: () => { const t = flipTip(); return [t[2], t[1]]; }, set: (z, y) => { const t = flipTip(); setFlip([t[0], y, z]); } }]; },
+      extraFront: (c, P) => { const F = HBK.flipper, t = flipTip(); for (const s of [1, -1]) poly(c, P, [[s * F.zr, F.y], [s * t[2], t[1]]], COL.pec); },
+      sec: () => { const x = 0.165, T = whT(x), B = pl(srt(HBK.bot), x); return { yc: (T + B) / 2, h: (T - B) / 2, w: pl(srt(HBK.hw), x) }; }, frontNote: 'the body at the flippers, the flipper\'s tip (its spread and droop)',
+      final: () => { for (const L of [HBK.top, HBK.bot, HBK.hw]) L.sort((a, b) => a[0] - b[0]); },
+      numKeys: ['eye', 'hump', 'mouth', 'flipper', 'fluke', 'dorsal'],
+      where: byPart(['tubercles', 'flukes', 'flippers', 'dorsal fin', 'body'], 'body'),
+    }),
+    ...(DOLPHIN ? [big({
+      id: 'dolphin', name: 'Spinner dolphin', short: 'Dolphin', stK: 5, len: 2, kind: '',
+      say: 'Spinner dolphin, 2 m (it swims on from the studio\'s spot, leaping; the camera follows it).',
+      spec: DLK, specName: 'DLK', specFile: 'source/src/dolphin.js', specNote: 'buildSpinnerDolphin reads it; if H or C changed, also DLP_T, DLP_C and DLP_H in DLP_WGSL (the shader tables below)',
+      about: ['The spinner dolphin of Atoll: Outer reef (High detail only): its mesh is buildSpinnerDolphin (dolphin.js), its colours dlpSkin in DLP_WGSL, its own pipeline (vsDolphin, fsDolphin). The flippers\' flap hinge stays where it was.'],
+      build: () => buildSpinnerDolphin(Mesh, false, DLK), mesh: DOLPHIN,
+      own: {
+        code: () => W_SURF + DLP_WGSL, lookAt: '  let mat = dlpSkin(o, on, pt, i.sd);',
+        look: (a, b) => `  var mat = dlpSkin(o, on, pt, i.sd);\n  { let lka = ${a}; let lkb = ${b}; mat.gloss = sat(mat.gloss * lka.x); let lu = dot(mat.alb, vec3f(.3, .59, .11)); mat.alb = max(mix(vec3f(lu), mat.alb, lkb.y) * lkb.x, vec3f(0.)); }`,
+        desc: (m) => ({ layout: pl0, vertex: { module: m, entryPoint: 'vsDolphin', buffers: [vbSolid, ibDlp] }, fragment: { module: m, entryPoint: 'fsDolphin', targets: [{ format: HDR }] },
+          primitive: { topology: 'triangle-list', cullMode: 'none' }, depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'greater' }, multisample: { count: AA } }),
+        set: (p) => { pDolphin = p; },
+      },
+      cut: ['fn dlpSkin(', '@fragment fn fsDolphin'], cutFile: 'source/src/dolphin.js', cutNote: 'DLP_WGSL: the function dlpSkin, from "fn dlpSkin(" up to "@fragment fn fsDolphin"',
+      consts: (D) => dlpTabs(D), eye: { name: 'DLE', val: (S) => [S.eye.t, S.eye.s, S.eye.r / 0.0066] },
+      rows: () => { const D = DLK, T = [...new Set(D.H.map((q) => q[0]))].sort((a, b) => a - b); return T.map((t) => [t - 0.5, pl(srt(D.H), t), pl(srt(D.W), t), pl(srt(D.C), t)]); },
+      side: () => {
+        const D = DLK, L = [], cc = (t) => pl(srt(D.C), t), hh = (t) => pl(srt(D.H), t), E = D.eye, Fd = D.dorsal, F = D.flipper;
+        D.H.forEach((q) => L.push({ id: q, grp: 'top', list: D.H, get: () => [q[0] - 0.5, cc(q[0]) + q[1]], set: (x, y) => { q[0] = x + 0.5; q[1] = max(0.001, y - cc(q[0])); } }));
+        D.C.forEach((q) => L.push({ id: q, grp: 'bot', list: D.C, get: () => [q[0] - 0.5, q[1]], set: (x, y) => { q[0] = x + 0.5; q[1] = y; } }));
+        L.push({ id: 'eye', grp: 'eye', get: () => [E.t - 0.5, cc(E.t) + E.s * hh(E.t)], set: (x, y) => { E.t = x + 0.5; E.s = (y - cc(E.t)) / max(hh(E.t), 1e-4); } },
+          { id: 'eye.r', grp: 'eye', rad: 1, get: () => [E.t - 0.5 + E.r * 1.28, cc(E.t) + E.s * hh(E.t)], set: (x) => { E.r = max(0.002, (x - E.t + 0.5) / 1.28); } });
+        const bk = (t) => cc(t) + hh(t);
+        L.push({ id: 'd.le', grp: 'dorsal', get: () => [Fd.le - 0.5, bk(Fd.le)], set: (x) => { Fd.le = x + 0.5; } }, { id: 'd.te', grp: 'dorsal', get: () => [Fd.te - 0.5, bk(Fd.te)], set: (x) => { Fd.te = x + 0.5; } },
+          { id: 'd.apex', grp: 'dorsal', get: () => [Fd.apex - 0.5, bk(0.55) + Fd.h], set: (x, y) => { Fd.apex = x + 0.5; Fd.h = max(0.01, y - bk(0.55)); } });
+        L.push({ id: 'flip.root', grp: 'pec', get: () => [F.t - 0.5, cc(F.t) + F.s * hh(F.t)], set: (x, y) => { F.t = x + 0.5; F.s = clamp((y - cc(F.t)) / max(hh(F.t), 1e-4), -1, 1); } },
+          { id: 'flip.tip', grp: 'pec', get: () => dlpTip().slice(0, 2), set: (x, y) => { const t = dlpTip(); dlpSetTip([x, y, t[2]]); } });
+        L.push({ id: 'fluke', grp: 'tail', get: () => [D.fluke.dt + 0.075 - 0.5, cc(0.07)], set: (x) => { D.fluke.dt = x + 0.5 - 0.075; } });
+        return L;
+      },
+      drawSide: (P, c) => {
+        const D = DLK, cc = (t) => pl(srt(D.C), t), hh = (t) => pl(srt(D.H), t), up = [], dn = [];
+        for (let k = 0; k <= 200; k++) { const t = 0.05 + 0.95 * k / 200; up.push([t - 0.5, cc(t) + hh(t)]); dn.push([t - 0.5, cc(t) - hh(t)]); }
+        c.beginPath(); [...up, ...dn.reverse()].forEach((q, k) => (k ? c.lineTo(...toS(P, ...q)) : c.moveTo(...toS(P, ...q)))); c.closePath(); c.fillStyle = 'rgba(127,211,255,.12)'; c.fill(); c.strokeStyle = '#7fd3ff'; c.lineWidth = 1.2; c.stroke();
+        poly(c, P, srt(D.C).map((q) => [q[0] - 0.5, q[1]]), 'rgba(127,211,255,.4)', false, [3, 3]);
+        const Fd = D.dorsal, bk = (t) => cc(t) + hh(t); poly(c, P, [[Fd.le - 0.5, bk(Fd.le)], [Fd.apex - 0.5, bk(0.55) + Fd.h], [Fd.te - 0.5 + 0.012, bk(Fd.te) + Fd.h * 0.4], [Fd.te - 0.5, bk(Fd.te)]], COL.dorsal);
+        const F = D.flipper, r = [F.t - 0.5, cc(F.t) + F.s * hh(F.t)], t = dlpTip(); poly(c, P, [[r[0] + 0.02, r[1]], t.slice(0, 2), [r[0] - 0.02, r[1]]], COL.pec, true);
+        const fx = D.fluke.dt - 0.5; poly(c, P, [[fx + 0.105, cc(0.07)], [fx + 0.022, cc(0.07) + 0.004], [fx + 0.046, cc(0.07)]], COL.tail);
+        const E = D.eye; ring(c, P, E.t - 0.5, cc(E.t) + E.s * hh(E.t), E.r); dots(c, P);
+        label(c, 'Side · Dolphin: the back (half height over the centre line), the centre line (dashed), eye, dorsal fin, the flipper\'s root and tip, the flukes (drag along)');
+      },
+      top: () => { const D = DLK, L = D.W.map((q) => ({ id: q, grp: 'wid', list: D.W, get: () => [q[0] - 0.5, q[1]], set: (x, y) => { q[0] = x + 0.5; q[1] = max(0.001, abs(y)); } })); L.push({ id: 'fluke.span', grp: 'tail', get: () => [D.fluke.dt + 0.06 - 0.5, D.fluke.span], set: (x, y) => { D.fluke.span = max(0.03, abs(y)); } }); return L; },
+      drawTop: (P, c) => {
+        const D = DLK, W = srt(D.W), up = []; for (let k = 0; k <= 200; k++) { const t = W[0][0] + (W[W.length - 1][0] - W[0][0]) * k / 200; up.push([t - 0.5, pl(W, t)]); }
+        c.beginPath(); [...up, ...up.slice().reverse().map(([x, y]) => [x, -y])].forEach((q, k) => (k ? c.lineTo(...toS(P, ...q)) : c.moveTo(...toS(P, ...q)))); c.closePath(); c.fillStyle = 'rgba(127,211,255,.12)'; c.fill(); c.strokeStyle = '#7fd3ff'; c.stroke();
+        const fx = D.fluke.dt - 0.5, S = D.fluke.span; for (const s of [1, -1]) poly(c, P, [[fx + 0.105, 0], [fx + 0.022, s * S], [fx + 0.008, s * S * 0.95], [fx + 0.046, 0]], COL.tail);
+        dots(c, P); label(c, 'Top · half width of the body, the flukes\' span');
+      },
+      front: () => [{ id: 'flip.tipz', grp: 'pec', get: () => { const t = dlpTip(); return [t[2], t[1]]; }, set: (z, y) => { const t = dlpTip(); dlpSetTip([t[0], y, z]); } }],
+      extraFront: (c, P) => { const t = dlpTip(), r = dlpRoot(); for (const s of [1, -1]) poly(c, P, [[s * r[2], r[1]], [s * t[2], t[1]]], COL.pec); },
+      sec: () => { const D = DLK, t = 0.8; return { yc: pl(srt(D.C), t), h: pl(srt(D.H), t), w: pl(srt(D.W), t) }; }, frontNote: 'the body at the flippers, the flipper\'s tip (its spread and droop)',
+      final: () => { for (const L of [DLK.H, DLK.C, DLK.W]) L.sort((a, b) => a[0] - b[0]); },
+      numKeys: ['eye', 'dorsal', 'flipper', 'fluke'],
+      where: byPart(['part 0', 'flukes', 'flippers', 'dorsal fin', 'body'], 'body'),
+    })] : []),
+  ];
+  const BIGS_NEXT = [];
   let hot = null, undo = [], selS = new Set(), selV = null, op = null, lastV = SV;
   const soft = { on: false, r: .05 };
   const snap = () => { undo.push(JSON.stringify(clone(geoObj()))); if (undo.length > 80) undo.shift(); };
@@ -481,6 +769,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     const pos = e => { const r = P.c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     P.c.addEventListener('contextmenu', e => e.preventDefault());
     P.c.addEventListener('pointerdown', e => {
+      if (!P.s) { redraw(); return; } // (not fitted yet: nothing to pick)
       const [sx, sy] = pos(e), m = toM(P, sx, sy); lastV = P;
       if (op && (op.type === 'scale' || op.type === 'rotate')) { if (e.button === 0) { op = null; afterShape(true); } else cancelOp(); return; }
       const h = panOn() ? null : near(P, sx, sy);
@@ -539,7 +828,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   }
   function afterShape(final) {
     const g = geoObj();
-    if (final && mode === 'shark') { SHK.body.sort((a, b) => a[0] - b[0]); SHK.tailUp.sort((a, b) => a[0] - b[0]); SHK.tailLo.sort((a, b) => a[0] - b[0]); }
+    if (final && BC) { if (BC.final) BC.final(); }
     else if (final) { for (const k of ['top', 'bot', 'wid']) if (g[k]) g[k].sort((a, b) => a[0] - b[0]); if (g.sect) g.sect.sort((a, b) => a.x - b.x); }
     remesh(); pushED(); redraw();
     if (final) { buildNums(); compile(); }
@@ -565,7 +854,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   $('fe-soft').onchange = () => { soft.on = $('fe-soft').checked; redraw(); };
   $('fe-softr').oninput = () => { soft.r = +$('fe-softr').value; softUI(); redraw(); };
   function stBar() {
-    $('stbar').hidden = mode === 'shark';
+    $('stbar').hidden = !!BC;
     const has = stations().length > 0;
     $('fe-st-start').hidden = has; ['fe-st-prev', 'fe-st-next', 'fe-st-add', 'fe-st-del', 'fe-st-copy', 'fe-st-all', 'fe-st-off'].forEach(id => ($(id).hidden = !has));
   }
@@ -609,7 +898,11 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   function buildNums() {
     const b = $('fe-nums'); b.textContent = '';
     const h1 = document.createElement('h4'); h1.textContent = 'Shape values'; b.append(h1);
-    if (mode === 'shark') { for (const k of ['throat', 'tailThick']) b.append(numRow(k, () => SHK[k], (x) => { SHK[k] = x; afterShape(true); })); numInputs(b, { eye: SHK.eye, dorsal: SHK.dorsal, dorsal2: SHK.dorsal2, anal: SHK.anal, pec: SHK.pec, pel: SHK.pel, lowLobe: SHK.lowLobe }, '', () => afterShape(true)); return; }
+    if (BC) {
+      const S = BC.spec;
+      for (const k of BC.numKeys) { if (typeof S[k] === 'number') b.append(numRow(k, () => S[k], (x) => { S[k] = x; afterShape(true); })); else numInputs(b, { [k]: S[k] }, '', () => afterShape(true)); }
+      return;
+    }
     numInputs(b, SP[sel].geo, '', () => afterShape(true));
     const h2 = document.createElement('h4'); h2.textContent = 'Swimming'; b.append(h2);
     numInputs(b, SP[sel].swim, 'swim', () => compile());
@@ -635,8 +928,8 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   }
   function buildLook() {
     const b = $('fe-look'); b.textContent = '';
-    if (mode === 'shark') {
-      const h = document.createElement('h4'); h.textContent = 'Body and fins'; b.append(h);
+    if (BC) {
+      const SHLK = BC.look, h = document.createElement('h4'); h.textContent = 'Body and fins'; b.append(h);
       LOOKS.forEach(([k, name, a, z, d]) => {
         const r = document.createElement('label'), i = document.createElement('input'), o = document.createElement('output');
         i.type = 'range'; i.min = a; i.max = z; i.step = .01; i.value = SHLK[k]; o.textContent = (+SHLK[k]).toFixed(2);
@@ -644,7 +937,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
         i.ondblclick = () => { i.value = d; i.oninput(); };
         r.append(name, i, o); b.append(r);
       });
-      const p = document.createElement('p'); p.className = 'n'; p.textContent = 'Double-click a slider to reset it. These are added after the shark\'s colours (in the studio only): Export gives them as a line to add to fsBig.'; b.append(p);
+      const p = document.createElement('p'); p.className = 'n'; p.textContent = 'Double-click a slider to reset it. These are added after the creature\'s colours (in the studio only): Export gives them as a line to add to fsBig.'; b.append(p);
       return;
     }
     const L = lookOf(SP[sel]);
@@ -674,15 +967,14 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     return JSON.stringify(v);
   };
   function exportText() {
-    if (mode === 'shark') {
-      const out = ['// Blacktip reef shark (and the grey reef shark, the same mesh): changes from the fish editor.'];
-      const ch = Object.keys(SHK).filter((k) => k !== 'eye' && JSON.stringify(SHK[k]) !== JSON.stringify(ORIGSHK[k]));
-      out.push(ch.length ? `// shape changed: ${ch.join(', ')}. In source/src/world.js: SHK (and S, UP, LO in meshShark for body, tailUp, tailLo)\nconst SHK = {\n  eye: SHK_EYE, // (in shaders.js: the shader reads it as SHE)\n${Object.keys(SHK).filter((k) => k !== 'eye').map((k) => `  ${k}: ${js(SHK[k])},`).join('\n')}\n};` : '// shape: unchanged');
-      out.push(JSON.stringify(SHK.eye) !== JSON.stringify(ORIGSHK.eye) ? `// eye moved or resized. In source/src/shaders.js:\nconst SHK_EYE = ${js(SHK.eye)};` : '// eye: unchanged');
-      const lk = LOOKS.filter(([k, , , , d]) => Math.abs(SHLK[k] - d) > 1e-4);
-      out.push(lk.length ? `// look: add to fsBig in source/src/shaders.js, just before "let E = sunE(i.wp.y, z) * min(lt + .3, 1.);":\n  if (kind == 2) { gloss = sat(gloss * ${fnum(SHLK.gloss)}); sv = sv * ${fnum(SHLK.sheen)}; met = met * ${fnum(SHLK.metal)}; let lu = dot(alb, vec3f(.3, .59, .11)); alb = max(mix(vec3f(lu), alb, ${fnum(SHLK.sat)}) * ${fnum(SHLK.bright)}, vec3f(0.)); }` : '// look: unchanged');
+    if (BC) {
+      const C = BC, S = C.spec, out = [`// ${C.name}: changes from the fish editor.`];
+      const ch = Object.keys(S).filter((k) => JSON.stringify(S[k]) !== JSON.stringify(C.orig[k]));
+      out.push(ch.length ? `// shape changed: ${ch.join(', ')}. In ${C.specFile}: ${C.specName}${C.specNote ? ' (' + C.specNote + ')' : ''}\nconst ${C.specName} = {\n${Object.keys(S).map((k) => `  ${k}: ${C.specKey ? C.specKey(k) || js(S[k]) : js(S[k])},`).join('\n')}\n};` : '// shape: unchanged');
+      out.push(lookOn(C) ? (C.own ? `// look: in ${C.cutFile}, fsDolphin, replace "${C.own.lookAt.trim()}" with:\n${lookText(C)}` : `// look: add to fsBig in source/src/shaders.js, just before "let E = sunE(i.wp.y, z) * min(lt + .3, 1.);":\n${lookText(C)}`) : '// look: unchanged');
+      if (C.consts && C.consts(C.spec) !== C.consts(C.orig)) out.push(`// ---- the shader's constants written from the shape (in ${C.cutFile}; normally made from ${C.specName} by the build) ----\n${C.consts(C.spec)}`);
       const w = baked();
-      out.push(w !== SHKW0 ? `// ---- shader: in source/src/shaders.js, fsBig, replace the branch from "} else if (kind == 2) {" up to "} else {  // dragonfish" with ----\n${w}` : '// shader: unchanged');
+      out.push(w !== C.W0 ? `// ---- shader: in ${C.cutFile}, replace ${C.cutNote} with ----\n${w}` : '// shader: unchanged');
       return out.join('\n');
     }
     const s = SP[sel], o = ORIG[sel], out = [`// ${s.name} (${s.id}): changes from the fish editor. Replace these fields in source/src/reef/species/NN_<name>.js (its wgsl: the whole shader).`];
@@ -699,18 +991,20 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   $('fe-export').onclick = () => ($('fe-out').value = exportText());
   $('fe-copy').onclick = async () => { $('fe-out').value = exportText(); try { await navigator.clipboard.writeText($('fe-out').value); say('Changes copied.'); } catch { $('fe-out').select(); say('Copy blocked by the browser: the text is selected, press Ctrl+C.'); } };  // ---------------- the creature file: the whole species, for the simulation and the LLM that adds it ----------------
   function creatureFile() {
-    if (mode === 'shark') return {
-      format: 'atoll-creature', version: 1, kind: 'big-creature', id: 'blacktip', name: 'Blacktip reef shark (and grey reef shark)', made: new Date().toISOString(),
-      engine: 'Atoll: Outer reef, creature-editor (big creatures: source/src/world.js, shaders.js)',
-      howToAdd: [
-        'The blacktip reef shark of Atoll: Outer reef; the grey reef shark uses the same mesh (meshShark) and the same colour branch, with its own tints where gry says so.',
-        'spec: replaces SHK in source/src/world.js (body, tailUp and tailLo are the S, UP and LO tables meshShark fills in when SHK has none: put them in SHK directly).',
-        'shader.text: replaces the blacktip\'s branch of fsBig in source/src/shaders.js (shader.where says which). look: if not all 1, the line in lookLine goes just before "let E = sunE(i.wp.y, z) * min(lt + .3, 1.);" in fsBig.',
-        'Then run npm run build in source/.',
-      ],
-      spec: clone(SHK), shader: { file: 'source/src/shaders.js', where: 'fsBig: from "} else if (kind == 2) {" up to "} else {" before "// dragonfish"', text: baked() },
-      look: { ...SHLK }, lookLine: `if (kind == 2) { gloss = sat(gloss * ${fnum(SHLK.gloss)}); sv = sv * ${fnum(SHLK.sheen)}; met = met * ${fnum(SHLK.metal)}; let lu = dot(alb, vec3f(.3, .59, .11)); alb = max(mix(vec3f(lu), alb, ${fnum(SHLK.sat)}) * ${fnum(SHLK.bright)}, vec3f(0.)); }`,
-    };
+    if (BC) {
+      const C = BC;
+      return {
+        format: 'atoll-creature', version: 1, kind: 'big-creature', id: C.id, name: C.name, made: new Date().toISOString(),
+        engine: `Atoll: Outer reef, creature-editor (big creatures: ${C.specFile}, ${C.cutFile})`,
+        howToAdd: [...C.about,
+          `spec: replaces ${C.specName} in ${C.specFile}${C.specNote ? ' (' + C.specNote + ')' : ''}.`,
+          `shader.text: replaces, in ${C.cutFile}, ${C.cutNote}. look: if not all 1, the line in lookLine goes just before "let E = sunE(i.wp.y, z) * min(lt + .3, 1.);" in fsBig (source/src/shaders.js).`,
+          'Then run npm run build in source/.'],
+        spec: clone(C.spec), shader: { file: C.cutFile, where: C.cutNote, text: baked() },
+        look: { ...C.look }, lookLine: lookText(C), lookWhere: C.own ? `in fsDolphin, replacing "${C.own.lookAt.trim()}"` : 'in fsBig, just before "let E = sunE(i.wp.y, z) * min(lt + .3, 1.);"',
+        ...(C.consts && C.consts(C.spec) !== C.consts(C.orig) ? { shaderConsts: C.consts(C.spec) } : {}),
+      };
+    }
     const s = SP[sel], e = clone({ ...s, wgsl: baked() });
     return {
       format: 'atoll-creature', version: 1, kind: 'reef-fish', id: s.id, name: s.name, made: new Date().toISOString(),
@@ -727,9 +1021,9 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     };
   }
   $('fe-reset').onclick = () => {
-    if (mode === 'shark') {
-      if (!confirm('Undo every edit of the blacktip?')) return;
-      for (const k in ORIGSHK) SHK[k] = JSON.parse(JSON.stringify(ORIGSHK[k])); SHKW = SHKW0; Object.assign(SHLK, { gloss: 1, sheen: 1, metal: 1, bright: 1, sat: 1 }); touched = false; selectShark(); return;
+    if (BC) {
+      const C = BC; if (!confirm(`Undo every edit of the ${C.short.toLowerCase()}?`)) return;
+      for (const k in C.orig) C.spec[k] = clone(C.orig[k]); C.W = C.W0; Object.assign(C.look, { gloss: 1, sheen: 1, metal: 1, bright: 1, sat: 1 }); touched = false; BC = null; selectBig(C); return;
     }
     if (!confirm(`Undo every edit of ${SP[sel].name}?`)) return;
     const o = ORIG[sel], s = SP[sel]; s.geo = clone(o.geo); s.swim = clone(o.swim); s.look = clone(o.look); s.wgsl = o.wgsl; touched = false; select(sel);
@@ -752,25 +1046,26 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     const g1 = document.createElement('optgroup'); g1.label = 'Reef fish'; spSel.append(g1);
     SP.forEach((s, k) => { const o = document.createElement('option'); o.value = k; o.textContent = `${s.name} (${s.id})`; g1.append(o); });
     const g2 = document.createElement('optgroup'); g2.label = 'Big creatures'; spSel.append(g2);
-    const sh = document.createElement('option'); sh.value = 'shark'; sh.textContent = 'Blacktip reef shark (and grey reef shark)'; g2.append(sh);
-    for (const n of ['humpback (next)', 'blue marlin (next)', 'dragonfish (next)', 'spinner dolphin (next)']) { const o = document.createElement('option'); o.disabled = true; o.textContent = n; g2.append(o); }
+    for (const C of BIGS) { const o = document.createElement('option'); o.value = 'big:' + C.id; o.textContent = C.name; g2.append(o); }
+    for (const n of BIGS_NEXT) { const o = document.createElement('option'); o.disabled = true; o.textContent = n + ' (next)'; g2.append(o); }
   }
-  spSel.onchange = () => (spSel.value === 'shark' ? selectShark() : select(+spSel.value));
-  function selectShark() {
-    leave(); mode = 'shark'; spSel.value = 'shark';
-    cols = scan(SHKW); undo = []; SV.s = TV.s = FV.s = 0; selS.clear(); selV = null; curSt = null; op = null;
-    if (!stu) studioOn(true); studioPick(2);
+  spSel.onchange = () => (spSel.value.startsWith('big:') ? selectBig(BIGS.find((C) => 'big:' + C.id === spSel.value)) : select(+spSel.value));
+  function selectBig(C) {
+    leave(); mode = 'big'; BC = C; spSel.value = 'big:' + C.id;
+    cols = scan(C.W); undo = []; SV.s = TV.s = FV.s = 0; selS.clear(); selV = null; curSt = null; op = null;
+    if (!stu) studioOn(true); studioPick(C.stK);
     remesh(); buildNums(); buildCols(); buildLook(); pushED(); refreshCode(); redraw(); compile();
-    say('Blacktip reef shark, 3.8 m (the grey reef shark shares its shape and colours). Compiling...');
+    say(`${C.say} Compiling...`);
   }
+  const selectShark = () => selectBig(BIGS[0]);
   function select(k) {
-    leave(); mode = 'reef';
+    leave(); mode = 'reef'; BC = null;
     sel = k; spSel.value = k; cols = scan(SP[k].wgsl); undo = []; SV.s = TV.s = FV.s = 0; selS.clear(); selV = null; curSt = null; op = null;
     studioReef(k);
     remesh(); buildNums(); buildCols(); buildLook(); pushED(); refreshCode(); redraw(); compile();
     const b = SP[k].beh; say(`${SP[k].name}: ${Math.round(b.size[0] * 100)}-${Math.round(b.size[1] * 100)} cm. Compiling...`);
   }
-  $('fe-fit').onclick = () => { stOff = 0; stY = -12; stD = mode === 'shark' ? 3.8 * 1.5 + 0.8 : reefL(sel) * 2.4 + 0.25; VIEWS.forEach((P) => (P.s = 0)); redraw(); };
+  $('fe-fit').onclick = () => { stOff = 0; stY = -12; stD = BC ? BC.len * 1.5 + 0.8 : reefL(sel) * 2.4 + 0.25; VIEWS.forEach((P) => (P.s = 0)); redraw(); };
   // keys: over the outline views they are the editor's (not the game's); Ctrl+Z anywhere in the editor; Space pans
   document.addEventListener('keydown', (e) => {
     if (SX.cur() !== 'editor' || typing()) return;
@@ -781,6 +1076,6 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   SX.recompileReef = () => compile(); // (the viewer's school settings: the shader again)
   softUI();
   let started = false;
-  SX.onShow('editor', () => { if (!started) { started = true; select(0); } else { if (!stu) studioOn(true); if (mode === 'shark') studioPick(2); else studioReef(sel); redraw(); } });
-  self.FEDEV = { handles, frontHandles, SV, FV, TV, toS, geo: () => geoObj(), sel: () => selS, select, selectShark, mode: () => mode, creatureFile, compile: () => compile() }; // (for tests)
+  SX.onShow('editor', () => { if (!started) { started = true; select(0); } else { if (!stu) studioOn(true); if (BC) studioPick(BC.stK); else studioReef(sel); redraw(); } });
+  self.FEDEV = { handles, frontHandles, SV, FV, TV, toS, geo: () => geoObj(), sel: () => selS, select, selectShark, selectBig, BIGS: () => BIGS, mode: () => mode, creatureFile, compile: () => compile() }; // (for tests)
 }

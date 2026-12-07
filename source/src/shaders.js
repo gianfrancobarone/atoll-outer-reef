@@ -819,9 +819,12 @@ const MARLIN_I = BIGS.findIndex((b) => b[1] === 1 && b[11] < 0);
 // the blacktip's (and the grey reef shark's) eye on the mesh: its centre (x, y) and the blacktip's eye radius (the grey's
 // in proportion). The studio's fish editor moves and sizes it
 const SHK_EYE = { x: 0.425, y: 0.004, r: 0.0115 };
+// the marlin's eye (an ellipse, its rim at r): the same, for the shader's MRE
+const MRK_EYE = { x: 0.266, y: 0.013, r: 0.0098 };
 const W_ANIM = S_B + HBK_WGSL + DRG_WGSL + /*wgsl*/`
 // hashes for placing the creatures of the deep (the same as the terrain's)
 const SHE = vec3f(${SHK_EYE.x}, ${SHK_EYE.y}, ${SHK_EYE.r / 0.0115}); // (SHK_EYE: x, y, size)
+const MRE = vec3f(${MRK_EYE.x}, ${MRK_EYE.y}, ${MRK_EYE.r / 0.0098}); // (MRK_EYE)
 fn ah31(p: vec3f) -> f32 { var q = fract(p * vec3f(.1031, .1030, .0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 fn ah33(p: vec3f) -> vec3f { var q = fract(p * vec3f(.1031, .1030, .0973)); q += dot(q, q.yxz + 33.33); return fract((q.xxy + q.yxx) * q.zyx); }
 struct VI { @location(0) p: vec3f, @location(1) n: vec4f, @location(2) a: vec4f, @location(3) b: vec4f };
@@ -1123,7 +1126,7 @@ fn place(o: ptr<function, BO>, P: vec3f, T: vec3f, l: vec3f, ln: vec3f, p: vec3f
 // a raised contour across a distance d from its line: (the groove's shade, the ridge's light) for a contour w wide
 fn emb(d: f32, w: f32) -> vec2f { return vec2f(ss(w, w * .2, abs(d + w * .3)), ss(w, w * .2, abs(d - w * .9))); }
 // the marlin's eye: how far from its middle, in an ellipse half as wide again as it is tall (its rim at .0098)
-fn marlinEye(o: vec3f) -> f32 { return length(vec2f((o.x - .266) * .8, (o.y - .013) * 1.2)); }
+fn marlinEye(o: vec3f) -> f32 { return length(vec2f((o.x - MRE.x) * .8, (o.y - MRE.y) * 1.2)) / MRE.z; }
 // an eye's dome lighting: the normal n tilted by the slope of the dome's height (ehx, ehy: its screen derivatives;
 // wpx, wpy the world position's; esc world metres per model unit), bump mapping without tangents, the tilt held to at
 // most about 30 degrees (at the dome's edge, seen edge on, the screen's slopes can be wild)

@@ -159,7 +159,7 @@ const pManta = scenePipe(mAnim, 'vsManta', 'fsManta', [vbSolid, ibAnim]);
 // let what is behind them through, without sorting; with no multisampling they are simply opaque)
 let pBig = scenePipe(mAnim, 'vsBig', 'fsBig', [vbSolid], { a2c: true }); // (let: the studio's editor swaps these for new ones as you edit a big creature)
 let pShark = scenePipe(mAnim, 'vsShark', 'fsBig', [vbSolid, ibAnim], { a2c: true }); // (a2c: the open mouth's gap, as pBig)
-const pDragon = scenePipe(mAnim, 'vsDragon', 'fsBig', [vbSolid], { a2c: true }); // (see-through fins)
+let pDragon = scenePipe(mAnim, 'vsDragon', 'fsBig', [vbSolid], { a2c: true }); // (see-through fins; let: the studio's editor swaps it)
 const pSard = scenePipe(mAnim, 'vsSard', 'fsFish', [vbSolid]), pLantern = scenePipe(mAnim, 'vsLantern', 'fsFish', [vbSolid]);
 // (the surface: blended over what is under it, the colour it gives plus what is there times its alpha (from above, how
 // much shows through; from below, 0: none), drawn last)
@@ -167,7 +167,7 @@ const pSard = scenePipe(mAnim, 'vsSard', 'fsFish', [vbSolid]), pLantern = sceneP
 const pJelly = LV ? null : scenePipe(mod(S_B + JLY_WGSL), 'vsJelly', 'fsJelly', [vbSolid, ibAnim], { blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } });
 // the dolphins (dolphin.js): their own shader, after the surface's (it uses its sky); 3 x vec4 per dolphin
 const ibDlp = { arrayStride: 48, stepMode: 'instance', attributes: [A(2, 0, 'float32x4'), A(3, 16, 'float32x4'), A(4, 32, 'float32x4')] };
-const pDolphin = LV ? null : scenePipe(mod(W_SURF + DLP_WGSL), 'vsDolphin', 'fsDolphin', [vbSolid, ibDlp]);
+let pDolphin = LV ? null : scenePipe(mod(W_SURF + DLP_WGSL), 'vsDolphin', 'fsDolphin', [vbSolid, ibDlp]); // (let: the studio's editor swaps it)
 // the reef fish (reef/): one shader for every species (with the swimmers' module, so it shares their skin, lights and
 // fog; alpha to coverage for the see-through fins), two pipelines: REEF's own groups (4 vec4 per fish), and the old reef
 // fish drawn as a species (their 2 vec4, then the predators (8 vec4, the same for all) and each one's pitch (1 vec4))
@@ -1202,14 +1202,14 @@ function render() {
     const k = BIGS[i][1]; bigDraw(r, k === 4 ? SHARK : k ? MARLIN : WHALE, 1, i);
   }
   if (nBT && !stu) { r.setPipeline(pShark); r.setVertexBuffer(1, ibShark); bigDraw(r, SHARK, nBT, 0); }
-  if (nD) { r.setPipeline(pDolphin); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, ibDolph); r.setIndexBuffer(ibMesh, 'uint32'); r.drawIndexed(DOLPHIN.ib.length, nD, DOLPHIN.i0, DOLPHIN.v0, 0); }
+  if (nD) { r.setPipeline(pDolphin); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, ibDolph); r.setIndexBuffer(ibMesh, 'uint32'); bigDraw(r, DOLPHIN, nD, 0); }
   // the reef fish's own groups: one instanced draw per species and detail with fish in view (sent once a frame, render())
   if (RFON && REEF.n) { r.setPipeline(pReef); r.setVertexBuffer(1, ibRFB); for (const k of REEF.segs) rfDraw(r, k.s, k.lod, k.n, k.o); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32'); }
   if (!stu && UB[SCO + 3] > 0 && inView(UB[SCO], UB[SCO + 1], UB[SCO + 2], 30, 200)) { r.setPipeline(pSard); r.drawIndexed(FISH.ib.length, NSARD, FISH.i0, FISH.v0, 0); }
   // the deep ones below 150 m, lanternfish and dragonfish (cells round the camera, in the shaders)
   // (one more cell / instance: the ones called up in developer mode)
   if (F[CY] < -100 || DV[3]) { r.setPipeline(pLantern); r.drawIndexed(FISH.ib.length, 28 * 24, FISH.i0, FISH.v0, 0); }
-  if (F[CY] < -100 || DV[7]) { r.setPipeline(pDragon); r.drawIndexed(DRAGON.ib.length, 28, DRAGON.i0, DRAGON.v0, 0); }
+  if (F[CY] < -100 || DV[7]) { r.setPipeline(pDragon); bigDraw(r, DRAGON, 28, 0); }
   // the old reef fish: the kinds a reef species replaces (REEF_SPECIES[k].old) drawn as that species (same home points,
   // numbers and loops), the others as they were (REEF.oldSort: sorted by species, each one's pitch in REEF.oldPitch)
   if (nFv && !RFON) { Q.writeBuffer(ibFi, 0, FV, 0, nFv * 8); r.setPipeline(pFish); r.setVertexBuffer(1, ibFi); r.drawIndexed(FISH.ib.length, nFv, FISH.i0, FISH.v0, 0); }

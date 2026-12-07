@@ -653,7 +653,43 @@ function blade(m, root, dir, ch, len, chord, thick, aux, NK = 14, M = 10) {
 // Humpback whale, 1 long: head +x, back +y (humpback.js). aux (normal.w) marks the parts for the shaders: 1 body,
 // .75 dorsal fin, .4-.6 flippers (how much of the flap a vertex follows), .25 flukes, 0 the head's tubercles
 function meshWhale() { return buildHumpback(Mesh, LV > 1); }
-function meshMarlin() {
+// MRK: the blue marlin's shape as numbers (head +x, back +y, 1 long), the studio's creature editor edits them and
+// meshMarlin reads them. body: [x, half depth, half width, axis height]; jawUp / jawLo: the jaws' stations [x, plane,
+// height above it, depth below it, half width] (the upper jaw runs on into the bill); the fins standing on the outline
+// (dorsal, dorsal2, anal, anal2): H their height [x, h] along their root (the first and last x: where the root starts
+// and ends), t their half thickness at the root; pec: root R and tip T [x, y, z], chord at the root; pel: from x0 back to
+// x1, its tip y1 down, z0 to z1 out; keel: on the tail stock, x0 to x1; tailUp / tailLo: each lobe's outer and inner
+// edges [x, y]; eye: MRK_EYE (shaders.js, the shader's MRE)
+const MRK = {
+  eye: MRK_EYE,
+  body: [[-0.372, 0.011, 0.0054, -0.001], [-0.345, 0.0173, 0.0117, -0.001], [-0.309, 0.019, 0.016, -0.001], [-0.273, 0.0236, 0.02, -0.0036],
+    [-0.236, 0.0309, 0.024, -0.0055], [-0.2, 0.0418, 0.031, -0.0055], [-0.164, 0.0545, 0.036, -0.0055], [-0.127, 0.0627, 0.042, -0.0082],
+    [-0.091, 0.0673, 0.047, -0.0091], [-0.055, 0.069, 0.051, -0.0073], [-0.018, 0.0709, 0.054, -0.0036], [0.018, 0.0745, 0.0565, 0],
+    [0.055, 0.08, 0.057, 0.0009], [0.09, 0.0818, 0.0585, 0.0009], [0.127, 0.079, 0.0585, 0.0018], [0.164, 0.0773, 0.055, 0.0009],
+    [0.2, 0.0664, 0.052, 0.0036], [0.236, 0.0518, 0.046, 0.0018], [0.273, 0.0336, 0.036, -0.0036],
+    [0.285, 0.027, 0.029, -0.006]],
+  jawUp: [[0.255, -0.014, 0.042, 0, 0.034], [0.285, -0.0118, 0.0335, 0, 0.0298], [0.3, -0.0095, 0.0235, 0, 0.025], [0.32, -0.0082, 0.0195, 0, 0.018],
+    [0.335, -0.0066, 0.016, 0, 0.0125], [0.345, -0.005, 0.0145, 0.0004, 0.0105], [0.36, 0.001, 0.0085, 0.003, 0.0065], [0.375, 0.0045, 0.005, 0.005, 0.005],
+    [0.39, 0.005, 0.0044, 0.0044, 0.0044], [0.43, 0.0054, 0.003, 0.003, 0.003], [0.47, 0.0054, 0.0019, 0.0019, 0.0019], [0.5, 0.0054, 0.0004, 0.0004, 0.0004]],
+  jawLo: [[0.255, -0.014, 0, 0.024, 0.034], [0.285, -0.0118, 0, 0.0218, 0.0298], [0.3, -0.0095, 0, 0.016, 0.025], [0.32, -0.0082, 0, 0.011, 0.017],
+    [0.333, -0.0068, 0, 0.0068, 0.011], [0.34, -0.0072, 0, 0.0042, 0.007], [0.346, -0.0078, 0, 0.0012, 0.0025], [0.348, -0.008, 0, 0.0003, 0.0008]],
+  dorsal: { t: 0.0055, nu: 48, nv: 12, H: [[-0.19, 0.001], [-0.1, 0.006], [-0.07, 0.011], [0.04, 0.013], [0.064, 0.015], [0.082, 0.0195], [0.1, 0.029], [0.109, 0.037],
+    [0.118, 0.06], [0.127, 0.079], [0.136, 0.093], [0.145, 0.09], [0.155, 0.079], [0.164, 0.065], [0.173, 0.047], [0.182, 0.019], [0.19, 0]] },
+  dorsal2: { t: 0.003, nu: 8, nv: 4, H: [[-0.302, 0], [-0.29, 0.012], [-0.279, 0.022], [-0.268, 0.02], [-0.258, 0.012], [-0.25, 0]] },
+  anal: { t: 0.0045, nu: 20, nv: 8, H: [[-0.175, 0], [-0.17, 0.035], [-0.164, 0.08], [-0.155, 0.075], [-0.145, 0.069], [-0.136, 0.061], [-0.127, 0.051],
+    [-0.118, 0.042], [-0.109, 0.034], [-0.1, 0.025], [-0.091, 0.0145], [-0.082, 0]] },
+  anal2: { t: 0.003, nu: 8, nv: 4, H: [[-0.266, 0], [-0.255, 0.015], [-0.245, 0.022], [-0.236, 0.018], [-0.227, 0.0137], [-0.218, 0.0073], [-0.207, 0]] },
+  pec: { R: [0.153, -0.014, 0.054], T: [0.055, -0.064, 0.115], chord: 0.034 },
+  pel: { x0: 0.165, x1: 0.06, y1: -0.128, z0: 0.008, z1: 0.02 },
+  keel: { x0: -0.372, x1: -0.298 },
+  tailUp: { outer: [[-0.499, 0.145], [-0.491, 0.144], [-0.476, 0.14], [-0.462, 0.133], [-0.447, 0.124], [-0.433, 0.113], [-0.418, 0.1], [-0.404, 0.085],
+    [-0.389, 0.069], [-0.375, 0.051], [-0.36, 0.035], [-0.345, 0.016]], inner: [[-0.499, 0.145], [-0.491, 0.137], [-0.476, 0.124], [-0.462, 0.107], [-0.447, 0.089], [-0.433, 0.069], [-0.418, 0.045], [-0.411, 0.033],
+    [-0.405, 0.002], [-0.345, 0]] },
+  tailLo: { outer: [[-0.506, -0.176], [-0.491, -0.173], [-0.476, -0.165], [-0.462, -0.156], [-0.447, -0.145], [-0.433, -0.133], [-0.418, -0.12],
+    [-0.404, -0.104], [-0.389, -0.085], [-0.375, -0.067], [-0.36, -0.049], [-0.345, -0.029]], inner: [[-0.506, -0.174], [-0.491, -0.158], [-0.476, -0.144], [-0.462, -0.124], [-0.447, -0.102], [-0.433, -0.078], [-0.418, -0.053],
+    [-0.411, -0.04], [-0.405, -0.002], [-0.345, 0]] },
+};
+function meshMarlin(MK = MRK) {
   // Blue marlin, 1 long from the bill's tip (x .5) to the tips of the tail (x -.5): head +x, back +y. Measured off side,
   // top, bottom and front views of the animal: the body deepest just behind the head (x .09) and slightly flattened
   // sideways, tapering long and straight to a slender tail stock with a keel on either side; the head ending in the
@@ -664,14 +700,9 @@ function meshMarlin() {
   // anal fins, .5 pectoral and pelvic fins, .25 the tail.
   const m = new Mesh();
   // x, half depth, half width, axis height
-  const P = [[-0.372, 0.011, 0.0054, -0.001], [-0.345, 0.0173, 0.0117, -0.001], [-0.309, 0.019, 0.016, -0.001], [-0.273, 0.0236, 0.02, -0.0036],
-    [-0.236, 0.0309, 0.024, -0.0055], [-0.2, 0.0418, 0.031, -0.0055], [-0.164, 0.0545, 0.036, -0.0055], [-0.127, 0.0627, 0.042, -0.0082],
-    [-0.091, 0.0673, 0.047, -0.0091], [-0.055, 0.069, 0.051, -0.0073], [-0.018, 0.0709, 0.054, -0.0036], [0.018, 0.0745, 0.0565, 0],
-    [0.055, 0.08, 0.057, 0.0009], [0.09, 0.0818, 0.0585, 0.0009], [0.127, 0.079, 0.0585, 0.0018], [0.164, 0.0773, 0.055, 0.0009],
-    [0.2, 0.0664, 0.052, 0.0036], [0.236, 0.0518, 0.046, 0.0018], [0.273, 0.0336, 0.036, -0.0036],
-    [0.285, 0.027, 0.029, -0.006]];
+  const P = MK.body.slice().sort((a, b) => a[0] - b[0]), X0 = P[0][0], X1 = P[P.length - 1][0];
   // (the head ends where the jaws begin; they grow out of it)
-  const at = (x) => profAt(P, clamp(x, -0.372, 0.285)), top = (x) => { const q = at(x); return q[3] + q[1]; }, bot = (x) => { const q = at(x); return q[3] - q[1]; };
+  const at = (x) => profAt(P, clamp(x, X0, X1)), top = (x) => { const q = at(x); return q[3] + q[1]; }, bot = (x) => { const q = at(x); return q[3] - q[1]; };
   loft(m, P, 110, 26);
   // The jaws, each a half cone: the upper domed above and flat beneath, the lower flat above and domed beneath, the two
   // flat faces on the one plane, from y -.0118 at x .285 (where the head ends and they take over, just as wide and as
@@ -680,11 +711,8 @@ function meshMarlin() {
   // (from x .328) dropping a little away from the upper, open by 0.003 at its tip. The upper jaw flat beneath as far as
   // that, then rounding out underneath into the bill, round to its point. Stations: x, the plane (or for the bill its
   // axis), height above it, depth below it, half width
-  halfCone(m, [[0.255, -0.014, 0.042, 0, 0.034], [0.285, -0.0118, 0.0335, 0, 0.0298], [0.3, -0.0095, 0.0235, 0, 0.025], [0.32, -0.0082, 0.0195, 0, 0.018],
-    [0.335, -0.0066, 0.016, 0, 0.0125], [0.345, -0.005, 0.0145, 0.0004, 0.0105], [0.36, 0.001, 0.0085, 0.003, 0.0065], [0.375, 0.0045, 0.005, 0.005, 0.005],
-    [0.39, 0.005, 0.0044, 0.0044, 0.0044], [0.43, 0.0054, 0.003, 0.003, 0.003], [0.47, 0.0054, 0.0019, 0.0019, 0.0019], [0.5, 0.0054, 0.0004, 0.0004, 0.0004]], 1);
-  halfCone(m, [[0.255, -0.014, 0, 0.024, 0.034], [0.285, -0.0118, 0, 0.0218, 0.0298], [0.3, -0.0095, 0, 0.016, 0.025], [0.32, -0.0082, 0, 0.011, 0.017],
-    [0.333, -0.0068, 0, 0.0068, 0.011], [0.34, -0.0072, 0, 0.0042, 0.007], [0.346, -0.0078, 0, 0.0012, 0.0025], [0.348, -0.008, 0, 0.0003, 0.0008]], 1);
+  halfCone(m, MK.jawUp, 1);
+  halfCone(m, MK.jawLo, 1);
   const th = (u) => pow(sin(PI * u), 0.75); // thickness across a chord: none at either edge
   // a fin standing on the body's outline: from x0 back to x1 (u across, 1 the leading edge), its height above (sy 1) or
   // below (sy -1) the outline at each x from the table H, its half thickness t at the root
@@ -692,23 +720,23 @@ function meshMarlin() {
     const x = mix(x1, x0, u), h = pl(H, x), y = sy > 0 ? top(x) - 0.004 + v * h : bot(x) + 0.004 - v * h;
     return [[x, y, 0], [0, 0, t * pow(1 - v, 0.7) * th(u) + 0.0003]];
   }, aux);
+  // (a fin from its table H: its root from the first x to the last)
+  const fin = (F, sy) => { const H = F.H.slice().sort((a, b) => a[0] - b[0]); crest(H[H.length - 1][0], H[0][0], H, sy, F.t, F.nu, F.nv, 0.75); };
   // first dorsal: rising from x .19 to the apex (x .136, 0.093 above the back), its back edge falling steeply and
   // hollow to x .105, then low along the back, ever lower, to x -.19 (heights measured column by column off the side view)
-  crest(0.19, -0.19, [[-0.19, 0.001], [-0.1, 0.006], [-0.07, 0.011], [0.04, 0.013], [0.064, 0.015], [0.082, 0.0195], [0.1, 0.029], [0.109, 0.037],
-    [0.118, 0.06], [0.127, 0.079], [0.136, 0.093], [0.145, 0.09], [0.155, 0.079], [0.164, 0.065], [0.173, 0.047], [0.182, 0.019], [0.19, 0]], 1, 0.0055, 48, 12, 0.75);
-  crest(-0.25, -0.302, [[-0.302, 0], [-0.29, 0.012], [-0.279, 0.022], [-0.268, 0.02], [-0.258, 0.012], [-0.25, 0]], 1, 0.003, 8, 4, 0.75); // second dorsal
+  fin(MK.dorsal, 1);
+  fin(MK.dorsal2, 1); // second dorsal
   // first anal fin: a triangle pointing down and back, from x -.082 down to its point (x -.164, 0.08 below the belly),
   // the back edge falling almost straight to x -.174
-  crest(-0.082, -0.175, [[-0.175, 0], [-0.17, 0.035], [-0.164, 0.08], [-0.155, 0.075], [-0.145, 0.069], [-0.136, 0.061], [-0.127, 0.051],
-    [-0.118, 0.042], [-0.109, 0.034], [-0.1, 0.025], [-0.091, 0.0145], [-0.082, 0]], -1, 0.0045, 20, 8, 0.75);
-  crest(-0.207, -0.266, [[-0.266, 0], [-0.255, 0.015], [-0.245, 0.022], [-0.236, 0.018], [-0.227, 0.0137], [-0.218, 0.0073], [-0.207, 0]], -1, 0.003, 8, 4, 0.75); // second anal
+  fin(MK.anal, -1);
+  fin(MK.anal2, -1); // second anal
   for (const sd of [1, -1]) {
     // pectorals: long, narrow and pointed, curving back like a sickle; root x .13-.17 a little below the middle of the flank, just behind
     // the gill cover's edge (not under it), the tip out
     // 0.115 to the side and down at x .07
-    const R = [0.153, -0.014, sd * 0.054], T = [0.055, -0.064, sd * 0.115];
+    const R = [MK.pec.R[0], MK.pec.R[1], sd * MK.pec.R[2]], T = [MK.pec.T[0], MK.pec.T[1], sd * MK.pec.T[2]];
     foil(m, 8, 16, (u, v) => {
-      const c = 0.034 * pow(1 - v, 0.85) + 0.002, bx = -0.012 * sin(PI * v) * v;
+      const c = MK.pec.chord * pow(1 - v, 0.85) + 0.002, bx = -0.012 * sin(PI * v) * v;
       const cx = mix(R[0], T[0], v) + bx, cy = mix(R[1], T[1], pow(v, 0.9)), cz = mix(R[2], T[2], v);
       const sy = T[1] - R[1], sz = T[2] - R[2], nl = hypot(sy, sz);
       const t = (0.005 * pow(1 - v, 0.7) * th(u)) + 0.0003;
@@ -716,30 +744,23 @@ function meshMarlin() {
     }, 0.5);
     // pelvic fins: two slender rods under the pectorals, from x .165 back to x .06
     foil(m, 4, 10, (u, v) => {
-      const c = 0.012 * pow(1 - v, 0.6) + 0.001, x = mix(0.165, 0.06, v), y = mix(bot(0.165) + 0.006, -0.128, pow(v, 0.85)), z = sd * mix(0.008, 0.02, v);
+      const c = 0.012 * pow(1 - v, 0.6) + 0.001, x = mix(MK.pel.x0, MK.pel.x1, v), y = mix(bot(MK.pel.x0) + 0.006, MK.pel.y1, pow(v, 0.85)), z = sd * mix(MK.pel.z0, MK.pel.z1, v);
       return [[x - c * 0.5 + c * u, y, z], [0, 0, (0.003 * pow(1 - v, 0.6) * th(u) + 0.0003) * sd]];
     }, 0.5);
     // the keels on the tail stock, x -.30 to -.37
     foil(m, 8, 4, (u, v) => {
-      const x = mix(-0.372, -0.298, u), w = at(x)[2], e = sstep(0, 0.25, u) * sstep(1, 0.6, u);
+      const x = mix(MK.keel.x0, MK.keel.x1, u), w = at(x)[2], e = sstep(0, 0.25, u) * sstep(1, 0.6, u);
       return [[x, at(x)[3], sd * (w - 0.002 + v * 0.008 * e)], [0, 0.0025 * (1 - v) * th(u) + 0.0002, 0]];
     }, 1);
   }
   // the tail: a tall, thin crescent; a fan from the tail stock to the fork at x -.405, then two slender lobes to tips at
   // x -.5 (0.145 up, 0.176 down). Each lobe a foil reaching back column by column between its inner and outer edges, as
   // measured off the side view
-  const UO = [[-0.499, 0.145], [-0.491, 0.144], [-0.476, 0.14], [-0.462, 0.133], [-0.447, 0.124], [-0.433, 0.113], [-0.418, 0.1], [-0.404, 0.085],
-    [-0.389, 0.069], [-0.375, 0.051], [-0.36, 0.035], [-0.345, 0.016]];
-  const UI = [[-0.499, 0.145], [-0.491, 0.137], [-0.476, 0.124], [-0.462, 0.107], [-0.447, 0.089], [-0.433, 0.069], [-0.418, 0.045], [-0.411, 0.033],
-    [-0.405, 0.002], [-0.345, 0]];
-  const LO = [[-0.506, -0.176], [-0.491, -0.173], [-0.476, -0.165], [-0.462, -0.156], [-0.447, -0.145], [-0.433, -0.133], [-0.418, -0.12],
-    [-0.404, -0.104], [-0.389, -0.085], [-0.375, -0.067], [-0.36, -0.049], [-0.345, -0.029]];
-  const LI = [[-0.506, -0.174], [-0.491, -0.158], [-0.476, -0.144], [-0.462, -0.124], [-0.447, -0.102], [-0.433, -0.078], [-0.418, -0.053],
-    [-0.411, -0.04], [-0.405, -0.002], [-0.345, 0]];
-  for (const [O, I, xt] of [[UO, UI, -0.499], [LO, LI, -0.506]]) foil(m, 8, 24, (u, v) => {
+  const srt = (L) => L.slice().sort((a, b) => a[0] - b[0]);
+  for (const L of [MK.tailUp, MK.tailLo]) { const O = srt(L.outer), I = srt(L.inner), xt = O[0][0]; foil(m, 8, 24, (u, v) => {
     const x = mix(-0.35, xt, v);
     return [[x, mix(pl(I, x), pl(O, x), u), 0], [0, 0, 0.006 * pow(1 - v, 0.6) * th(u) + 0.0003]];
-  }, 0.25);
+  }, 0.25); }
   return m;
 }
 // A jaw or bill: a ring at each station [x, y0, up, down, w], its upper half an ellipse (w wide, up high above y0) and

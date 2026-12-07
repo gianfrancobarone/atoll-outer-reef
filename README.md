@@ -141,7 +141,11 @@ sharks and the sardines are put away.
 - **Fish editor:** a reef fish species held in the studio's spot; its shape edited in side, front (cross-section, by
   stations along the body) and top views under the scene (select several points, move, scale, rotate, soft selection),
   its colours, look sliders and shader code live. Export copies the changes, or downloads the whole species as a
-  creature file (`<id>.atoll-creature.json`) to give the simulation (and an LLM) to add it. The big creatures come next.
+  creature file (`<id>.atoll-creature.json`) to give the simulation (and an LLM) to add it. The big creatures too: the
+  blacktip (and grey reef shark), the dragonfish, the blue marlin, the humpback (cow and calf) and, on High detail, the
+  spinner dolphin. Each one's shape is a table of numbers the editor works on (`SHK` in `world.js`, `DRK` in
+  `dragonfish.js`, `MRK` in `world.js`, `HBK` in `humpback.js`, `DLK` in `dolphin.js`; their eyes `SHK_EYE` and
+  `MRK_EYE` in `shaders.js`), and its colours are its part of the shaders.
 - **Fish viewer:** pick a creature and get its own actions: the dolphin's leaps, the blacktip's surface swim, a reef
   species alone or as a school on the reef (scared by a passing shark or manta, its school settings tried live), the
   splash sounds, slow motion, and the things that come by out in the world (whales, marlin, sharks, dolphins, sardines).
