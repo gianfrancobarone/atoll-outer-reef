@@ -155,7 +155,7 @@
   }
   function go() {
     if (sel < 0) return; if (stu) studioOn(false); if (document.pointerLockElement) document.exitPointerLock();
-    const [x, y, z, d] = where(); OB.t = [x, y, z]; OB.d = Math.max(10, d * 1.6); OB.on = true; aimCam();
+    const [x, y, z, d] = where(); OB.t = [x, y, z]; OB.d = Math.max(4, d * 0.9); OB.on = true; aimCam();
   }
   $('bh-go').onclick = go;
   {
@@ -171,7 +171,7 @@
       aimCam();
     });
     canvas.addEventListener('pointerup', () => { od = null; });
-    canvas.addEventListener('wheel', (e) => { if (!mine()) return; e.preventDefault(); e.stopImmediatePropagation(); OB.d = Math.max(2, Math.min(300, OB.d * Math.exp(e.deltaY * 0.0012))); aimCam(); }, { capture: true, passive: false });
+    canvas.addEventListener('wheel', (e) => { if (!mine()) return; e.preventDefault(); e.stopImmediatePropagation(); OB.d = Math.max(0.3, Math.min(300, OB.d * Math.exp(e.deltaY * (e.shiftKey ? 0.0005 : 0.002)))); aimCam(); }, { capture: true, passive: false });
     canvas.addEventListener('dblclick', (e) => { if (!mine()) return; e.stopImmediatePropagation(); const [x, y, z] = where(); OB.t = [x, y, z]; aimCam(); }, true);
     canvas.addEventListener('contextmenu', (e) => { if (mine()) e.preventDefault(); });
   }
