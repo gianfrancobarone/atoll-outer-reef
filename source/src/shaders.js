@@ -218,9 +218,17 @@ const WK = array<vec3f, 10>(vec3f(1., 2., 1.), vec3f(-2., 1., .9), vec3f(3., 1.,
 // the rest blacktips, 3-5 (with only 4, 1 manta and 3 blacktips; the grey reef shark is not counted). The mantas swim these circles (picked from the candidates below at
 // random); the blacktips' paths are worked out in main.js, so the shaders need only the mantas.
 const MANTA_C = [[100, -9.5, 12, 6, 0.029, -0.08, 3.0, 0.4], [-18, -9, 30, 8, 1, 0.09, 2.5, 0.1], [140, -14, -60, 22, 0.3, 0.06, 4.8, 0.7], [-130, -18, 130, 20, 5, -0.075, 3.8, 0.55], [40, -20, -134, 18, 2.2, 0.07, 4.4, 0.85]];
-const NREEF = 4 + (Math.random() * 3 | 0), NMANTA = NREEF > 4 && Math.random() < 0.5 ? 2 : 1;
-const MANTAS = MANTA_C.map((m) => [Math.random(), m]).sort((a, b) => a[0] - b[0]).slice(0, NMANTA).map((m) => m[1]);
-const NSHARK = NREEF - NMANTA;
+// MTB, BTB: the mantas' and the blacktips' behaviour as edited in the studio (its Behaviours tab; empty: as they always
+// were). MTB by manta (its place in MANTA_C): path [[x, y, z], ...], a closed loop it swims instead of its circle;
+// speed (m/s); bob [height (m), rises per lap]. BTB by blacktip (1st: the circle or figure-eight over the reef; 2nd and
+// 3rd: round the lagoon; 4th and 5th: circles over the reef): path, its waypoints each at their own depth; speed (its
+// pace, m/s). In the studio all five of each are there, to edit any; the game still picks some at random.
+const MTB = {}, BTB = {};
+const NREEF = 4 + (Math.random() * 3 | 0), NMANTA = self.STUDIO ? MANTA_C.length : NREEF > 4 && Math.random() < 0.5 ? 2 : 1;
+const MANTAS = self.STUDIO ? MANTA_C.slice() : MANTA_C.map((m) => [Math.random(), m]).sort((a, b) => a[0] - b[0]).slice(0, NMANTA).map((m) => m[1]);
+const NSHARK = self.STUDIO ? 5 : NREEF - NMANTA;
+// (the mantas whose shadow the shaders work out from their circle: those that swim one)
+const MSH = MANTAS.filter((m) => !(MTB[MANTA_C.indexOf(m)] && MTB[MANTA_C.indexOf(m)].path)), MSH1 = MSH.length ? MSH : [[1e5, 0, 1e5, 1, 0, 0, 1, 0]];
 // The big swimmers live out over deep water only, where the floor is 100 m down or more (from about 420 m off the
 // centre of the atoll, far beyond the reef). While you are out there, now and then one comes by: a long straight pass
 // with a gentle weave, roughly along the slope and on its seaward side, that begins about 150 m away (where the water
@@ -313,9 +321,9 @@ fn mduneG(p: vec2f) -> vec2f { let e = .07; return vec2f(mdune(p + vec2f(e, 0.))
 // The shadow map is baked once, so what moves is not in it. Mantas get theirs here: each is where its circle puts it
 // at this moment (as in vsManta), and darkens what lies under it along the sun, softer the higher it swims.
 fn mantaSh(p: vec3f) -> f32 {
-  var M = array<vec4f, ${MANTAS.length * 2}>(${MANTAS.map((m) => `vec4f(${m.slice(0, 4).map((v) => v.toFixed(3)).join(',')}),vec4f(${m.slice(4).map((v) => v.toFixed(3)).join(',')})`).join(',')});
+  var M = array<vec4f, ${MSH1.length * 2}>(${MSH1.map((m) => `vec4f(${m.slice(0, 4).map((v) => v.toFixed(3)).join(',')}),vec4f(${m.slice(4).map((v) => v.toFixed(3)).join(',')})`).join(',')});
   var sh = 1.; let L = g.sun.xyz;
-  for (var i = 0; i < ${MANTAS.length}; i++) {
+  for (var i = 0; i < ${MSH1.length}; i++) {
     let a = M[i * 2]; let b = M[i * 2 + 1];
     if (abs(p.x - a.x) > a.w + 30. || abs(p.z - a.z) > a.w + 30.) { continue; }
     let ta = g.cam.w * b.y + b.x;
@@ -923,8 +931,11 @@ fn skin(p: vec3f, n: vec3f, V: vec3f, z: f32, sky: f32, E: vec3f, sd: f32) -> ve
   var o: VO;
   let t = g.cam.w; let R = i.a.w; let sz = i.b.z;
   let ta = t * i.b.y + i.b.x;
-  let P = i.a.xyz + vec3f(R * cos(ta), 2.5 * sin(2. * ta + i.b.w), R * .75 * sin(ta));
-  let T = normalize(vec3f(-R * sin(ta), 5. * cos(2. * ta + i.b.w) * 1., R * .75 * cos(ta))) * sign(i.b.y);
+  var P = i.a.xyz + vec3f(R * cos(ta), 2.5 * sin(2. * ta + i.b.w), R * .75 * sin(ta));
+  var T = normalize(vec3f(-R * sin(ta), 5. * cos(2. * ta + i.b.w) * 1., R * .75 * cos(ta))) * sign(i.b.y);
+  // a manta edited in the studio (MTB, main.js): main.js has it where its path takes it (a.w < -1: a.w + 2 its pitch,
+  // b.x its heading, b.y's sign the way it turns)
+  if (R < -1.) { let pt = R + 2.; P = i.a.xyz; T = vec3f(cos(pt) * cos(i.b.x), sin(pt), cos(pt) * sin(i.b.x)); }
   var S = normalize(cross(vec3f(0., 1., 0.), T)); var Up = cross(T, S);
   let bank = -.28 * sign(i.b.y);
   let S2 = S * cos(bank) + Up * sin(bank); Up = Up * cos(bank) - S * sin(bank); S = S2;

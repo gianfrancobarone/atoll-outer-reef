@@ -153,7 +153,9 @@ sharks and the sardines are put away.
   and the species that take their place on Ultra share their schools). Pick a fish and which of its schools; a big
   school's path from above over the sea floor (drag, add or remove waypoints) and its depth along the path between
   the surface and the bottom; a cloud over the coral grazes round a point you move. Size, spread, speed, depth and
-  bobbing (height, bobs per lap) per school. The edits (`SCHB` in `world.js`) are kept only when downloaded
+  bobbing (height, bobs per lap) per school. The blacktips and the mantas too (all five candidates of each are in the
+  studio; the game still picks some at random): their own waypoint loops, depth along them, pace, the mantas' rise
+  and fall (`BTB`, `MTB` in `shaders.js`). The edits (`SCHB` in `world.js`) are kept only when downloaded
   (`atoll-behaviours.json`, for the game and the LLM that adds it); the last download is the studio's default.
 - **Sound editor:** every sound's settings (`SNDP` in `audio.js`) as sliders, with buttons to play each one; copy the
   changed values back into `audio.js`.

@@ -524,7 +524,50 @@ function fishRebuild() {
   ibRFT0 = buf(new Float32Array(Wd.fish.length / 2 + 512), BU.VERTEX); ibRFTM = ULT ? buf(new Float32Array(Wd.fish.length / 2 + 512), BU.VERTEX) : null;
   if (RFON) REEF.setOld(Wd.fish, true);
 }
-if (self.STUDIO) self.SCHDEV = { set: schoolsSet, rebuild: fishRebuild, fish: schFish, pos: schPos, loop: schLoop, E: () => SCHE, schb: SCHB, nFish: () => nFish };
+// A closed path through waypoints (as the schools': schPos samples it): the length along it to each point, and round
+const mkLoop = (P0) => { const P = P0.map((p) => [+p[0], +p[1], +p[2]]), n = P.length, C = [0]; for (let i = 0; i < n; i++) { const a = P[i], c = P[(i + 1) % n]; C.push(C[i] + hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2])); } return { P, n, C, L: max(C[n], 0.5) }; };
+// ---- the mantas edited in the studio (MTB, shaders.js): each on its path, worked out here (cullMantaE: vsManta takes
+// them with a.w < -1; the reef fish shy from them where they are; their shadows as the blacktips' are cast). MTE: by
+// their circle's centre, as Wd.mantas has it
+let MTE = null;
+// a manta's circle as a path of 16 points (the way round it swims)
+const mantaLoop = (m) => { const P = [], dir = m[5] < 0 ? -1 : 1; for (let k = 0; k < 16; k++) { const a = dir * k / 16 * TAU; P.push([m[0] + m[3] * cos(a), m[1], m[2] + m[3] * 0.75 * sin(a)]); } return P; };
+function mantasSet() {
+  MTE = null;
+  for (const i in MTB) {
+    const b = MTB[i], m = MANTA_C[i];
+    if (!b || !m || !(b.path || b.speed != null || b.bob)) continue;
+    const E = mkLoop(b.path && b.path.length >= 3 ? b.path : mantaLoop(m));
+    Object.assign(E, { i: +i, v: b.speed ?? abs(m[5]) * m[3] * 0.884, bobA: b.bob ? b.bob[0] : 2.5, bobN: b.bob ? b.bob[1] : 2, ph: schHash(+i + 0.9) * 1000, phb: m[7], sz: m[6] });
+    (MTE || (MTE = new Map())).set(Math.fround(m[0]) * 7919 + Math.fround(m[2]), E);
+  }
+}
+// where an edited manta is at time t: M6 = x, y, z, pitch, heading, the way it turns (+-1)
+const MQ2 = [0, 0, 0, 0, 0, 0];
+function mantaAt(E, t, M6) {
+  const d = t * E.v + E.ph, u = (((d % E.L) + E.L) % E.L) / E.L;
+  schPos(E, d + 1, MQ2); const a2 = atan2(MQ2[5], MQ2[3]);
+  schPos(E, d, SQ);
+  const tl = hypot(SQ[3], SQ[5]) || 1, a1 = atan2(SQ[5], SQ[3]), sl = SQ[4] / tl + E.bobA * cos(TAU * E.bobN * u + E.phb) * TAU * E.bobN / E.L;
+  M6[0] = SQ[0]; M6[1] = min(SQ[1] + E.bobA * sin(TAU * E.bobN * u + E.phb), -0.8); M6[2] = SQ[2];
+  M6[3] = clamp(atan2(sl, 1), -0.5, 0.5); M6[4] = a1; M6[5] = wrapA(a2 - a1) < 0 ? -1 : 1;
+  return M6;
+}
+mantasSet();
+const MQ = [0, 0, 0, 0, 0, 0];
+function cullMantaE(src, n, dst) {
+  if (!MTE) return cullCopy(src, n, dst, 4, 1, 250);
+  const t = F[TIME]; let m = 0;
+  for (let i = 0; i < n; i++) {
+    const o = i * 8, E = MTE.get(src[o] * 7919 + src[o + 2]);
+    if (!E) { if (!inView(src[o], src[o + 1], src[o + 2], 4 + src[o + 3], 250)) continue; const d = m++ * 8; for (let k = 0; k < 8; k++) dst[d + k] = src[o + k]; continue; }
+    mantaAt(E, t, MQ);
+    if (!inView(MQ[0], MQ[1], MQ[2], 4 + E.sz, 250)) continue;
+    const d = m++ * 8; dst[d] = MQ[0]; dst[d + 1] = MQ[1]; dst[d + 2] = MQ[2]; dst[d + 3] = -2 + MQ[3]; dst[d + 4] = MQ[4]; dst[d + 5] = MQ[5]; dst[d + 6] = src[o + 6]; dst[d + 7] = src[o + 7];
+  }
+  return m;
+}
+if (self.STUDIO) self.SCHDEV = { set: schoolsSet, rebuild: fishRebuild, fish: schFish, pos: schPos, loop: schLoop, E: () => SCHE, schb: SCHB, nFish: () => nFish, mtb: MTB, btb: BTB, mantasSet, mantaAt, MTE: () => MTE, mantaLoop, BT: () => BT, btRemake: (i) => btRemake(i) };
 if (RFON) {
   const ob = (d, o, n, M) => n && REEF.addObstacles(d, o, n, M.vb);
   for (let i = 0; i < 12; i++) { const g = Wd.solids.ranges[i]; ob(Wd.solids.data, g[0], g[1], meshes[i]); }
@@ -1286,7 +1329,7 @@ function render() {
   }
   brk(4);
   // (the mantas and the reef fish: only those in view are sent, copied each frame into the buffers)
-  const nMv = stu ? 0 : cullCopy(Wd.mantas, nManta, MV, 4, 1, 250), nFv = RFON ? REEF.cullFish(Wd.fish, nFish, FV, inView) : cullFishE(Wd.fish, nFish, FV); // (the reef fish: schools on a path tested round their whole path)
+  const nMv = stu ? 0 : cullMantaE(Wd.mantas, nManta, MV), nFv = RFON ? REEF.cullFish(Wd.fish, nFish, FV, inView) : cullFishE(Wd.fish, nFish, FV); // (the reef fish: schools on a path tested round their whole path)
   const ibMa = MM ? ibMantaM : ibManta, ibFi = MM ? ibFishM : ibFish;
   if (nMv) { Q.writeBuffer(ibMa, 0, MV, 0, nMv * 8); r.setPipeline(pManta); r.setVertexBuffer(1, ibMa); r.drawIndexed(MANTA.ib.length, nMv, MANTA.i0, MANTA.v0, 0); }
   // the whales and the marlin: the instance number picks the swimmer
@@ -1399,7 +1442,7 @@ function floorBelow(x, y, z) {
 //  - the 3rd: the same way round the lagoon, the other way round, 3 m under the surface.
 // Paths are points every 0.5 m (x, z): M, the round it keeps to (closed), X, the eight's way out and back (from M's
 // first point to M's point iX).
-const BT = []; let nShark = 0;
+const BT = []; let nShark = 0, btRole = 0, btRemake = () => null;
 // a blacktip at the surface: its back 12 cm under, so its first dorsal (its tip .166 of its length above its middle,
 // the back .071) stands out of the water. Rising to it and sinking from it takes RMP m of swimming each way.
 const SURFY = (L) => -0.12 - 0.071 * L, RMP = 24;
@@ -1454,7 +1497,32 @@ function wakeUB() {
     return true;
   };
   const add = (M, X, iX, y, dir) => BT.push({ M, X, nM: M.length / 2, nX: X ? X.length / 2 : 0, iX, y, sp: rr(0.6, 0.8) * (1 + rnd() * 0.2), vw: rr(0, TAU), L: rr(3.4, 4.2),
-    s: rr(0, M.length / 2), onX: false, ph: rr(0, 99), K: 0, tx: 1, tz: 0, on: 0, dir });
+    s: rr(0, M.length / 2), onX: false, ph: rr(0, 99), K: 0, tx: 1, tz: 0, on: 0, dir, role: btRole });
+  // one edited in the studio (BTB, shaders.js): its own loop through its waypoints, a point every 0.5 m, each with its
+  // depth (Y: it swims up and down along it), no figure-eight, no surfacing
+  const addEd = (i) => {
+    const E = mkLoop(BTB[i].path), nM = max(8, Math.ceil(E.L / 0.5)), M = new Float32Array(nM * 2), Y = new Float32Array(nM), Q = [0, 0, 0, 0, 0, 0];
+    let ys = 0; for (let k = 0; k < nM; k++) { schPos(E, k * E.L / nM, Q); M[k * 2] = Q[0]; M[k * 2 + 1] = Q[2]; Y[k] = min(Q[1], -0.8); ys += Y[k]; }
+    add(M, null, 0, ys / nM, 1); BT[BT.length - 1].Y = Y; BT[BT.length - 1].ed = true;
+  };
+  const make = (i) => {
+    btRole = i;
+    if (BTB[i] && BTB[i].path && BTB[i].path.length >= 3) { addEd(i); return true; }
+    if (i === 1) { if (lagoon(false, rnd() < 0.5 ? 1 : -1)) return true; }
+    else if (i === 2 && BT[1] && BT[1].k) { if (lagoon(true, -BT[1].dir)) return true; }
+    return reefPath(false) || reefPath(true);
+  };
+  // (the studio: blacktip i made again, as edited or as new; it keeps its pace and where it is along)
+  btRemake = (i) => {
+    const j = BT.findIndex((b) => b.role === i); if (j < 0) return null;
+    const old = BT[j], n0 = BT.length; BT.splice(j, 1);
+    if (!make(i)) { BT.splice(j, 0, old); return null; }
+    const b = BT.pop(); BT.splice(j, 0, b);
+    for (const k of ['sp', 'wf', 'bt', 'b0', 'L', 'vw']) b[k] = old[k];
+    if (BTB[i] && BTB[i].speed != null) b.sp = BTB[i].speed;
+    if (!b.ed && i === 2 && b.shallow) b.sw = old.sw;
+    b.s = Math.min(old.s, b.nM - 1); return b;
+  };
   // circle (and eight) about (cx, cz), radius R, the second circle towards angle psi, swum dir (1: anticlockwise
   // seen from above, as x, z go)
   const eight = (cx, cz, R, psi, dir) => {
@@ -1501,19 +1569,13 @@ function wakeUB() {
     }
     return false;
   };
-  for (let i = 0; i < NSHARK; i++) {
-    let done = false;
-    if (i === 1) done = lagoon(false, rnd() < 0.5 ? 1 : -1);
-    else if (i === 2 && BT[1] && BT[1].k) done = lagoon(true, -BT[1].dir);
-    if (!done) done = reefPath(false) || reefPath(true);
-    if (done) nShark++;
-  }
+  for (let i = 0; i < NSHARK; i++) if (make(i)) nShark++;
   // their paces, all different: the range 0.6-1.3 m/s cut into as many equal bands as there are sharks, and the
   // bands dealt out at random, one each (a pace somewhere in its band); each also changes its pace by up to 15% either
   // way, over its own 40-120 s, and every 1-3 min puts on a short sprint (blacktips()). (bt: when the next one is due)
   {
     const n = BT.length, order = BT.map((_, k) => k).sort(() => rnd() - 0.5);
-    BT.forEach((b, k) => { b.sp = 0.6 + (order[k] + rr(0.1, 0.9)) * 0.7 / n; b.wf = TAU / rr(40, 120); b.bt = rr(60, 180); b.b0 = -1e9; });
+    BT.forEach((b, k) => { b.sp = 0.6 + (order[k] + rr(0.1, 0.9)) * 0.7 / n; b.wf = TAU / rr(40, 120); b.bt = rr(60, 180); b.b0 = -1e9; if (BTB[b.role] && BTB[b.role].speed != null) b.sp = BTB[b.role].speed; });
   }
   // the 3rd (round the lagoon 3 m down): on one stretch of each lap, a third of it and where the water is clear right
   // up to the surface, it rises until its fin cuts the surface, cruises so, its back just under, and sinks back again.
@@ -1556,6 +1618,8 @@ let nBSh = 0;
 const btShadow = (x, y, z, L, tx, tz) => { if (nBSh >= 6) return; const o = BTO + nBSh++ * 8; UB[o] = x; UB[o + 1] = y; UB[o + 2] = z; UB[o + 3] = L; const h = hypot(tx, tz) || 1; UB[o + 4] = tx / h; UB[o + 5] = tz / h; };
 function blacktips() {
   nBT = 0; nBSh = 0; UB.fill(0, BTO, BTO + 48);
+  // (the edited mantas' shadows: the shaders know only the circles)
+  if (MTE && !stu) for (const E of MTE.values()) { mantaAt(E, F[TIME], MQ); if (hypot(MQ[0] - F[CX], MQ[2] - F[CZ]) < 120) btShadow(MQ[0], MQ[1], MQ[2], E.sz, cos(MQ[4]), sin(MQ[4])); }
   if (stu) return;
   const dt = min(F[DT], 0.1);
   if (SFC.on) {
@@ -1593,6 +1657,7 @@ function blacktips() {
     b.ph = (b.ph + sp * dt / (b.L * 0.7) * TAU) % (TAU * 64);
     // (on its surfacing stretch: up and down, pitched along the slope, and its fin's wake recorded)
     let y = b.y, pit = 0;
+    if (b.Y) { const n = b.nM, yA = (q) => { q = ((q % n) + n) % n; const k = q | 0, f = q - k; return mix(b.Y[k], b.Y[(k + 1) % n], f); }; y = yA(b.s); pit = Math.atan((yA(b.s + 2) - yA(b.s - 2)) / 2); }
     if (b.sw) {
       const lap = b.nM * 0.5, d = ((b.s * 0.5 - b.sw[0]) % lap + lap) % lap, W = b.sw[1], dy = b.sw[2] - b.y;
       y += dy * surfW(d, W); pit = Math.atan(dy * (surfW(d + 0.5, W) - surfW(d - 0.5, W)));
@@ -1617,7 +1682,7 @@ function reefPreds() {
   for (let i = 0; i < nShark; i++) { const b = BT[i]; if (b.px !== undefined) P.push(b.px, b.py, b.pz, 2.5 + 1.2 * b.L); }
   if (SFC.on && SFC.px !== undefined) P.push(SFC.px, SFC.py, SFC.pz, 2.5 + 1.2 * SFC.L);
   const t = F[TIME], M = Wd.mantas;
-  for (let o = 0; o < M.length; o += 8) { const a = t * M[o + 5] + M[o + 4], R = M[o + 3]; P.push(M[o] + R * cos(a), M[o + 1] + 2.5 * sin(2 * a + M[o + 7]), M[o + 2] + R * 0.75 * sin(a), -(1.5 + 0.8 * M[o + 6])); }
+  for (let o = 0; o < M.length; o += 8) { const a = t * M[o + 5] + M[o + 4], R = M[o + 3], ME = MTE && MTE.get(M[o] * 7919 + M[o + 2]); if (ME) mantaAt(ME, t, MQ); P.push(ME ? MQ[0] : M[o] + R * cos(a), ME ? MQ[1] : M[o + 1] + 2.5 * sin(2 * a + M[o + 7]), ME ? MQ[2] : M[o + 2] + R * 0.75 * sin(a), -(1.5 + 0.8 * M[o + 6])); }
   for (let k = 0; k < BIGS.length; k++) { const o = 68 + k * 12, z = UB[o + 3]; if (z > 0) P.push(UB[o], UB[o + 1], UB[o + 2], k === 1 || z >= 12 ? -(2 + 0.6 * z) : 2.5 + 1.2 * z); }
   return P;
 }
