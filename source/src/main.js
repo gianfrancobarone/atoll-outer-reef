@@ -50,7 +50,7 @@ const tMap = tex(512, 512, 'rgba8unorm', TU.TEXTURE_BINDING | TU.COPY_DST);
 const tCloud = tex(CLW, CLH, HDR, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING);
 
 // the uniforms (struct G in shaders.js): 60 floats of camera, sun and settings, 8 of torch, 12 per big swimmer
-const SCO = 68 + BIGS.length * 12, DVO = SCO + 8, MTO = DVO + 8, WKO = MTO + 24, SPO = WKO + 196, BTO = SPO + 768, UBN = BTO + 48, UB = new Float32Array(UBN), UBS = new Float32Array(UBN); // SCO: the sardine school
+const SCO = 68 + BIGS.length * 12, DVO = SCO + 8, MTO = DVO + 8, WKO = MTO + 24, SPO = WKO + 196, BTO = SPO + 768, RLO = BTO + 48, UBN = RLO + 12, UB = new Float32Array(UBN), UBS = new Float32Array(UBN); // SCO: the sardine school
 const ubo = device.createBuffer({ size: UBN * 4, usage: BU.UNIFORM | BU.COPY_DST }), uboS = device.createBuffer({ size: UBN * 4, usage: BU.UNIFORM | BU.COPY_DST });
 const WT = new Float32Array(4), uboW = device.createBuffer({ size: 16, usage: BU.UNIFORM | BU.COPY_DST });
 
@@ -567,7 +567,7 @@ function cullMantaE(src, n, dst) {
   }
   return m;
 }
-if (self.STUDIO) self.SCHDEV = { set: schoolsSet, rebuild: fishRebuild, fish: schFish, pos: schPos, loop: schLoop, E: () => SCHE, schb: SCHB, nFish: () => nFish, mtb: MTB, btb: BTB, mantasSet, mantaAt, MTE: () => MTE, mantaLoop, BT: () => BT, btRemake: (i) => btRemake(i), rules: RULES, grb: GRB, sc: () => (SC[0] ? [schoolX(), SC[5], schoolZ(), scR()] : null), dp: () => DP, nsard: NSARD, call: { whale: () => callPass(WHALE_I), marlin: () => callPass(MARLIN_I), grey: () => callPass(GREY_I), sardines: () => newSchool(true), dolphins: () => callDolphins() } };
+if (self.STUDIO) self.SCHDEV = { set: schoolsSet, rebuild: fishRebuild, fish: schFish, pos: schPos, loop: schLoop, E: () => SCHE, schb: SCHB, nFish: () => nFish, mtb: MTB, btb: BTB, mantasSet, mantaAt, MTE: () => MTE, mantaLoop, BT: () => BT, btRemake: (i) => btRemake(i), rules: RULES, grb: GRB, sc: () => (SC[0] ? [schoolX(), SC[5], schoolZ(), scR()] : null), dp: () => DP, dv: () => DV, jcall: () => JCALL, nsard: NSARD, call: { whale: () => callPass(WHALE_I), marlin: () => callPass(MARLIN_I), grey: () => callPass(GREY_I), sardines: () => newSchool(true), dolphins: () => callDolphins(), dragonfish: () => callDeep(true), lanternfish: () => callDeep(false), jellies: () => callJellies() } };
 if (RFON) {
   const ob = (d, o, n, M) => n && REEF.addObstacles(d, o, n, M.vb);
   for (let i = 0; i < 12; i++) { const g = Wd.solids.ranges[i]; ob(Wd.solids.data, g[0], g[1], meshes[i]); }
@@ -1267,7 +1267,7 @@ function render() {
   let uw = (cy + 0.15) / 0.3; uw = uw < 0 ? 0 : uw > 1 ? 1 : uw;
   opnE = opnE < 0 ? m[51] : opnE + (m[51] - opnE) * min(1, F[DT] / TSC / 2.5);
   m[56] = NIGHTX * EXPO * (0.6 + 0.4 * ek) * (1 + 0.9 * ed) * (UWL + (1 - UWL) * uw) * F[LITE] * (1 + (OPENX - 1) * opnE * (1 - uw)); m[57] = RAYS; m[58] = det;
-  torchAim(); swimmers(); blacktips(); jellies(); dolphins(); if (stu) studioUB(); wakeUB();
+  torchAim(); swimmers(); blacktips(); jellies(); dolphins(); deepUB(); if (stu) studioUB(); wakeUB();
   // the reef fish: the big animals they shy from, then their swimming (REEF.inst sent once for the mirror and the scene)
   if (RFON) {
     REEF.setPreds(reefPreds()); Q.writeBuffer(ibRFPB, 0, REEF.preds);
@@ -1717,25 +1717,34 @@ function jellyAdd(x, y, z, S, seed) {
   if (nJ >= 220 || !inView(x, y - S * 0.6, z, S + 1.6, 34)) return;
   const o = nJ++ * 8; JB[o] = x; JB[o + 1] = y; JB[o + 2] = z; JB[o + 3] = S; JB[o + 4] = seed;
 }
+// the deep fish's rules for the shaders (RULES, shaders.js: g.rl), as the game had them where not set
+function deepUB() {
+  const D = RULES.dragonfish, L = RULES.lanternfish, o = RLO;
+  UB[o] = D.chance ?? 0.4; UB[o + 1] = D.floor ?? 154; UB[o + 2] = D.height ?? 2.5; UB[o + 3] = D.radius ?? 9;
+  UB[o + 4] = D.speed ?? 0.12; UB[o + 5] = L.chance ?? 0.45; UB[o + 6] = L.depth ?? 150; UB[o + 7] = L.clear ?? 10;
+  UB[o + 8] = min(24, L.count ?? 24); UB[o + 9] = (L.radius || [2.5, 7.5])[0]; UB[o + 10] = (L.radius || [2.5, 7.5])[1] - (L.radius || [2.5, 7.5])[0]; UB[o + 11] = L.speed ?? 0.15;
+}
 function jellies() {
   nJ = 0;
   if (!JELLY || stu) return;
   const CELL = 30, X0 = floor(F[CX] / CELL), Z0 = floor(F[CZ] / CELL);
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
     const X = X0 + dx, Z = Z0 + dz, hc = jh3(X * 1.13 + 41, 7.31 * 1.13 + 41, Z * 1.13 + 41, JH);
-    if (hc[0] >= 0.225) continue; // (a group in about 1 cell in 4.5)
+    const JR = RULES.jellies;
+    if (hc[0] >= (JR.chance ?? 0.225)) continue; // (a group in about 1 cell in 4.5)
     const hk = jh3(X * 2.17 + 9, 3.7 * 2.17 + 9, Z * 2.17 + 9, JK);
-    const gn = hk[0] < 0.6 ? 1 : hk[0] < 0.9 ? 2 + (hk[1] * 1.99 | 0) : 15 + (hk[1] * 5.99 | 0), big = gn > 3;
-    const cx = (X + 0.5 + (hc[2] - 0.5) * 0.5) * CELL, cy = mix(-26, -6, hc[1]), cz = (Z + 0.5 + (hk[2] - 0.5) * 0.5) * CELL;
+    const sw = 1 - (JR.swarm ?? 0.1), gn = hk[0] < sw * 0.667 ? 1 : hk[0] < sw ? 2 + (hk[1] * 1.99 | 0) : 15 + (hk[1] * 5.99 | 0), big = gn > 3;
+    const cx = (X + 0.5 + (hc[2] - 0.5) * 0.5) * CELL, cy = mix(-(JR.bottom ?? 26), -(JR.top ?? 6), hc[1]), cz = (Z + 0.5 + (hk[2] - 0.5) * 0.5) * CELL;
     if (hypot(cx - F[CX], cy - F[CY], cz - F[CZ]) > 60) continue;
     for (let s = 0; s < gn; s++) {
       const hs = jh3(X * 2.71 + 5, Z * 1.37 + 5, s * 3.3 + 5, JS);
       const ang = s * 2.39996 + hc[2] * 6.28, rad = (big ? 1.25 : 1.4) * sqrt(s + 0.3 * hs[0]);
       const x = cx + cos(ang) * rad, y = cy + (hs[1] - 0.5) * (big ? 4 : 1.5), z = cz + sin(ang) * rad;
-      if (y > -2.5 || y < -30 || y < sandH(x, z) + 3) continue;
+      if (y > -2.5 || y < -max(30, (JR.bottom ?? 26) + 4) || y < sandH(x, z) + 3) continue;
       // (clear of the reef: a metre and more from the rock where it is, and 1.5 m below it, where the tentacles hang)
       if (abs(x) < 146 && abs(z) < 146 && (sdAt(x, y, z) > -0.95 || sdAt(x, y - 1.5, z) > -0.95)) continue;
-      jellyAdd(x, y, z, 0.16 + 0.14 * hs[0], (hs[2] + s * 0.31 + hc[2]) % 1);
+      const jz = JR.size || [0.16, 0.3];
+      jellyAdd(x, y, z, jz[0] + (jz[1] - jz[0]) * hs[0], (hs[2] + s * 0.31 + hc[2]) % 1);
     }
   }
   for (let k = 0; k < JCALL.length; k += 5) jellyAdd(JCALL[k], JCALL[k + 1], JCALL[k + 2], JCALL[k + 3], JCALL[k + 4]);

@@ -158,7 +158,9 @@ sharks and the sardines are put away.
   and fall (`BTB`, `MTB` in `shaders.js`). The grey reef shark can have a loop of its own round the reef (`GRB`); the
   swimmers that come by wherever you are have their rules: the whales and the marlin (their `BIGS` rows: speed, pass,
   depth, how near, pauses, the calf's place), the sardines and the dolphins (`RULES`: size, depth, rise and fall,
-  patrol ring, pace, pauses, leaps). The edits (`SCHB` in `world.js`) are kept only when downloaded
+  patrol ring, pace, pauses, leaps), and the deep and drifting ones (`RULES` too): the dragonfish and the lanternfish
+  (how often, how deep, how high over the floor, their loops and pace, a shoal's size) and the crystal jellies (how
+  often, their depths, sizes, swarms). The edits (`SCHB` in `world.js`) are kept only when downloaded
   (`atoll-behaviours.json`, for the game and the LLM that adds it); the last download is the studio's default.
 - **Sound editor:** every sound's settings (`SNDP` in `audio.js`) as sliders, with buttons to play each one; copy the
   changed values back into `audio.js`.

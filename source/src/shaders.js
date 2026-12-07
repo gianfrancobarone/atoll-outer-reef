@@ -232,7 +232,13 @@ const MTB = {}, BTB = {};
 // (The whales, the marlin and the grey reef shark: their rows of BIGS below.) GRB: the grey reef shark's own route,
 // { path: [[x, y, z], ...] }, a closed loop round the reef; each pass it swims the stretch of it by you, instead of a
 // new route round the atoll.
-const RULES = { sardines: {}, dolphins: {} }, GRB = {};
+//   dragonfish: { chance (that a 40 m square of the deep floor has one), floor (m: only where it is deeper), height (m
+//   over the floor), radius (m, its loop), speed (m/s) };
+//   lanternfish: { chance (that a 40 m cell of dark water has a shoal), depth (m: only below), clear (m over the floor),
+//   count (in a shoal, up to 24), radius: [least, most] (m, their loops), speed (m/s) };
+//   jellies: { chance (that a 30 m column of the upper water has a group), top, bottom (m: the depths they hang
+//   between), size: [least, most] (m across), swarm (the chance a group is a swarm of 15-20) }.
+const RULES = { sardines: {}, dolphins: {}, dragonfish: {}, lanternfish: {}, jellies: {} }, GRB = {};
 const NREEF = 4 + (Math.random() * 3 | 0), NMANTA = self.STUDIO ? MANTA_C.length : NREEF > 4 && Math.random() < 0.5 ? 2 : 1;
 const MANTAS = self.STUDIO ? MANTA_C.slice() : MANTA_C.map((m) => [Math.random(), m]).sort((a, b) => a[0] - b[0]).slice(0, NMANTA).map((m) => m[1]);
 const NSHARK = self.STUDIO ? 5 : NREEF - NMANTA;
@@ -266,7 +272,7 @@ const S_G = /*wgsl*/`
 // sc0: the sardine school's centre and radius (0: none), sc1: its seed; dv0, dv1: a lanternfish shoal and a dragonfish
 // called up in developer mode (w > 0: there); mt: where the hunting marlin is and was 0.6, 1.2 ... 3 s ago (w: how
 // hard the sardines still shy from that spot)
-struct G { vp: mat4x4f, sm: mat4x4f, cam: vec4f, right: vec4f, up: vec4f, fwd: vec4f, sun: vec4f, res: vec4f, mis: vec4f, tp: vec4f, td: vec4f, bg: array<vec4f, ${BIGS.length * 3}>, sc0: vec4f, sc1: vec4f, dv0: vec4f, dv1: vec4f, mt: array<vec4f, 6>, wk: array<vec4f, 49>, sp: array<vec4f, 192>, bt: array<vec4f, 12> }; // (sp: the live splashes, splash.js)
+struct G { vp: mat4x4f, sm: mat4x4f, cam: vec4f, right: vec4f, up: vec4f, fwd: vec4f, sun: vec4f, res: vec4f, mis: vec4f, tp: vec4f, td: vec4f, bg: array<vec4f, ${BIGS.length * 3}>, sc0: vec4f, sc1: vec4f, dv0: vec4f, dv1: vec4f, mt: array<vec4f, 6>, wk: array<vec4f, 49>, sp: array<vec4f, 192>, bt: array<vec4f, 12>, rl: array<vec4f, 3> }; // (sp: the live splashes, splash.js)
 const SIG = vec3f(.058, .0235, .0195);
 const KD = vec3f(.056, .0245, .0170);
 const WCOL = vec3f(.16, .58, .90);
@@ -1124,7 +1130,7 @@ fn place(o: ptr<function, BO>, P: vec3f, T: vec3f, l: vec3f, ln: vec3f, p: vec3f
 // developer mode (25 and 26 are unused). It swims slowly on a wide loop, rippling like an eel.
 @vertex fn vsDragon(@builtin(instance_index) ii: u32, @location(0) p: vec3f, @location(1) n: vec4f) -> BO {
   var o: BO;
-  let called = ii == 27u; var R = 9.;
+  let called = ii == 27u; var R = g.rl[0].w; // (g.rl: RULES.dragonfish and lanternfish, main.js deepUB)
   if (!called && ii > 24u) { o.cp = vec4f(0., 0., 2., 1.); return o; }
   let off = vec2f(f32(ii % 5u), f32(ii / 5u)) - 2.;
   let c2 = floor(g.cam.xz / 40.) + off; var c = vec3f(c2.x, 0., c2.y); var C = vec3f(0.);
@@ -1133,13 +1139,13 @@ fn place(o: ptr<function, BO>, P: vec3f, T: vec3f, l: vec3f, ln: vec3f, p: vec3f
   if (!called) {
     let cx = (c2 + .5 + (hc.xz - .5) * .5) * 40.;
     C = vec3f(cx.x, 0., cx.y);
-    if (ah31(c * 2.3 + 17.) > .4 || sandH(cx) > -154.) { o.cp = vec4f(0., 0., 2., 1.); return o; }
+    if (ah31(c * 2.3 + 17.) > g.rl[0].x || sandH(cx) > -g.rl[0].y) { o.cp = vec4f(0., 0., 2., 1.); return o; }
   }
   let t = g.cam.w; let sz = .45 + .25 * hc.y; let dir = select(-1., 1., hc.z > .5);
   // .12 m/s round its loop (the called one turns on the spot, nearly still)
-  let ta = t * .12 / R * dir + hc.x * TAU;
+  let ta = t * g.rl[1].x / R * dir + hc.x * TAU;
   var P = C + vec3f(R * cos(ta), sin(t * .1 + hc.y * 9.) * .6, R * sin(ta));
-  if (!called) { P.y = sandH(P.xz) + 2.5 + sin(t * .1 + hc.y * 9.) * .6; } // (2-3 m above the floor beneath it)
+  if (!called) { P.y = sandH(P.xz) + g.rl[0].z + sin(t * .1 + hc.y * 9.) * .6; } // (2-3 m above the floor beneath it)
   let T = normalize(vec3f(-sin(ta), .0, cos(ta))) * dir;
   var l = p; var ln = n.xyz;
   bend(&l, &ln, t * 2.2 + hc.z * 20., 3, 1.);
@@ -1529,10 +1535,11 @@ fn sardAt(h: vec3f, t: f32, R: f32) -> vec3f {
   let hc = ah33(c * 1.37 + 11.);
   if (!called) {
     C = (c + .5 + (hc - .5) * .5) * 40.;
-    if (ah31(c * 2.3 + 5.) > .45 || C.y > -150. || C.y < sandH(C.xz) + 10.) { o.cp = vec4f(0., 0., 2., 1.); return o; }
+    if (ah31(c * 2.3 + 5.) > g.rl[1].y || C.y > -g.rl[1].z || C.y < sandH(C.xz) + g.rl[1].w) { o.cp = vec4f(0., 0., 2., 1.); return o; }
   }
   let hj = ah33(vec3f(j * .37, c.x * .13 + c.z * .71, c.y * .29)); let t = g.cam.w;
-  let R = 2.5 + 5. * hj.x; let dir = select(-1., 1., hc.z > .5); let ta = t * (.15 + .1 * hj.y) * dir + hj.z * TAU;
+  if (!called && j >= g.rl[2].x) { o.cp = vec4f(0., 0., 2., 1.); return o; }
+  let R = g.rl[2].y + g.rl[2].z * hj.x; let dir = select(-1., 1., hc.z > .5); let ta = t * g.rl[2].w * (1. + .667 * hj.y) * dir + hj.z * TAU;
   let P = C + vec3f(R * cos(ta), (hj.y - .5) * 4. + sin(t * .3 + hj.x * 9.) * .6, R * .7 * sin(ta));
   let T = normalize(vec3f(-R * sin(ta), .1 * cos(t * .3 + hj.x * 9.), R * .7 * cos(ta))) * dir;
   let S = normalize(cross(vec3f(0., 1., 0.), T)); let Up = cross(T, S);
