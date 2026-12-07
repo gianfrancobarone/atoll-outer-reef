@@ -567,7 +567,7 @@ function cullMantaE(src, n, dst) {
   }
   return m;
 }
-if (self.STUDIO) self.SCHDEV = { set: schoolsSet, rebuild: fishRebuild, fish: schFish, pos: schPos, loop: schLoop, E: () => SCHE, schb: SCHB, nFish: () => nFish, mtb: MTB, btb: BTB, mantasSet, mantaAt, MTE: () => MTE, mantaLoop, BT: () => BT, btRemake: (i) => btRemake(i) };
+if (self.STUDIO) self.SCHDEV = { set: schoolsSet, rebuild: fishRebuild, fish: schFish, pos: schPos, loop: schLoop, E: () => SCHE, schb: SCHB, nFish: () => nFish, mtb: MTB, btb: BTB, mantasSet, mantaAt, MTE: () => MTE, mantaLoop, BT: () => BT, btRemake: (i) => btRemake(i), rules: RULES, grb: GRB, sc: () => (SC[0] ? [schoolX(), SC[5], schoolZ(), scR()] : null), dp: () => DP, nsard: NSARD, call: { whale: () => callPass(WHALE_I), marlin: () => callPass(MARLIN_I), grey: () => callPass(GREY_I), sardines: () => newSchool(true), dolphins: () => callDolphins() } };
 if (RFON) {
   const ob = (d, o, n, M) => n && REEF.addObstacles(d, o, n, M.vb);
   for (let i = 0; i < 12; i++) { const g = Wd.solids.ranges[i]; ob(Wd.solids.data, g[0], g[1], meshes[i]); }
@@ -872,6 +872,16 @@ function greyPath(called) {
   const rc = called ? clamp(rcam, 30, 260) : clamp(rcam + rr(-20, 20), 120, 220), h = 3 * J(), yTop = -10 * J(), Ru = 50 * J(), Lo = 30 * J(), Rq = 20 * J();
   const uturn = rnd() < 0.5, LA = called ? 25 : 280 * rr(0.9, 1.1), LB = 250 * J(), wph = rr(0, TAU);
   let dir = rnd() < 0.5 ? 1 : -1, a = ac - dir * LA / rc, x = cos(a) * rc, z = sin(a) * rc, hd = a + dir * PI / 2, n = 0;
+  // its own route (GRB, the studio): the stretch of its loop by you, from LA m back to LB on, each point at the depth
+  // its waypoints give (never under 1.5 m over the bottom), a point every metre
+  if (GRB.path && GRB.path.length >= 3) {
+    const E = mkLoop(GRB.path), Q = [0, 0, 0, 0, 0, 0], N = 400; let best = 0, bd = 1e18;
+    for (let k = 0; k < N; k++) { schPos(E, k * E.L / N, Q); const d = (Q[0] - cx) ** 2 + (Q[2] - cz) ** 2; if (d < bd) { bd = d; best = k * E.L / N; } }
+    const len = min(GPN, called ? 300 : LA + LB, E.L * 3 | 0), d0 = best - (called ? 25 : min(LA, E.L * 0.45)), Yw = GR.Yw || (GR.Yw = new Float64Array(GPN));
+    for (let k = 0; k < len; k++) { schPos(E, d0 + k, Q); GP[k * 3] = Q[0]; GP[k * 3 + 2] = Q[2]; GU[k] = 0; Yw[k] = Q[1]; }
+    routeFinish(GR, len, h, yTop, Yw);
+    return;
+  }
   const put = (u) => { if (n < GPN) { GP[n * 3] = x; GP[n * 3 + 2] = z; GU[n] = u; n++; } };
   const step = () => { x += cos(hd); z += sin(hd); };
   // along the ring: heading for its tangent, steering back towards a radius that wanders 12 m in and out, never
@@ -909,7 +919,7 @@ function greyPath(called) {
   routeFinish(GR, n, h, yTop);
 }
 // A route's finishing: its line smoothed, then its heights (h over the bottom, the U's lift towards yTop)
-function routeFinish(R, n, h, yTop) {
+function routeFinish(R, n, h, yTop, Yw) {
   const GP = R.P, GU = R.U, GF = R.F, GT = R.T, GW = R.W, GL = R.L;
   // the line smoothed (three times over 11 m), so it turns evenly, not by the walker's little steps; its first point
   // put back where it began (and the next 20 m eased onto it)
@@ -932,7 +942,7 @@ function routeFinish(R, n, h, yTop) {
   //    is raised until it is, and Y is worked out again (up to five times)
   const S = 0.125;
   for (let k = 0; k < n; k++) { const px = GP[k * 3], pz = GP[k * 3 + 2]; if (abs(px) < 150 && abs(pz) < 150) floorBelow(px, -1.5, pz); else F[FLR] = sandH(px, pz); GF[k] = F[FLR]; }
-  for (let k = 0; k < n; k++) GT[k] = max(min(mix(GF[k] + h, yTop, GU[k]), -3), GF[k] + 1.5); // R (kept in GT)
+  for (let k = 0; k < n; k++) GT[k] = Yw ? max(min(Yw[k], -1.5), GF[k] + 1.5) : max(min(mix(GF[k] + h, yTop, GU[k]), -3), GF[k] + 1.5); // R (kept in GT; Yw: an edited route's own depths)
   const env = () => {
     for (let k = 1; k < n; k++) GP[k * 3 + 1] = max(GP[k * 3 + 1], GP[k * 3 - 2] - S);
     for (let k = n - 2; k >= 0; k--) GP[k * 3 + 1] = max(GP[k * 3 + 1], GP[k * 3 + 4] - S);
@@ -1057,8 +1067,9 @@ function callDeep(angler) {
 // the schools come with a marlin hunting round them (and then no other marlin comes by).
 // (Over deep water with no school, a 3 in 4 chance every 10 s; the first try 30 s in, the next 45 s after one is left.)
 // SC: on, start x, z, where it settles x, z, depth, start time, seed, with a marlin, when to try for the next
-const SC = new Float64Array(10), SCR = 7, TR = new Float64Array(33 * 4); let TRT = 0, TRI = 0;
-const schoolK = () => exp(-(F[TIME] - SC[6]) / 50);
+const SC = new Float64Array(10), TR = new Float64Array(33 * 4); let TRT = 0, TRI = 0;
+const RS = RULES.sardines, scR = () => RS.radius ?? 7; // (the school's radius: RULES, shaders.js)
+const schoolK = () => exp(-(F[TIME] - SC[6]) / (RS.arrive ?? 50));
 const schoolX = () => SC[3] + (SC[1] - SC[3]) * schoolK(), schoolZ = () => SC[4] + (SC[2] - SC[4]) * schoolK();
 function newSchool(called) {
   const cx = F[CX], cz = F[CZ], rl = hypot(cx, cz) || 1;
@@ -1066,7 +1077,7 @@ function newSchool(called) {
   if (called) { const fl = sqrt(F[FX] * F[FX] + F[FZ] * F[FZ]) || 1; ox = F[FX] / fl; oz = F[FZ] / fl; }
   const tx = cx + ox * (called ? 45 : 40), tz = cz + oz * (called ? 45 : 40), sx = called ? tx : tx + ox * 110, sz = called ? tz : tz + oz * 110;
   if (!called && (sandH(tx, tz) > -100 || sandH(sx, sz) > -100)) return;
-  SC[0] = 1; SC[1] = sx; SC[2] = sz; SC[3] = tx; SC[4] = tz; SC[5] = called ? min(F[CY], -10) : -18; SC[6] = F[TIME]; SC[7] = rnd(); SC[8] = rnd() < 0.5 ? 1 : 0;
+  SC[0] = 1; SC[1] = sx; SC[2] = sz; SC[3] = tx; SC[4] = tz; SC[5] = called ? min(F[CY], -10) : -(RS.depth ?? 18); SC[6] = F[TIME]; SC[7] = rnd(); SC[8] = rnd() < 0.5 ? 1 : 0;
   // called up in developer mode, its marlin (if it has one) is there at once
   const o = MARLIN_I * SWN;
   if (called && SC[8]) { SW[o] = 3; SW[o + 8] = 0; SW[o + 10] = BIGS[MARLIN_I][0] * rr(0.8, 1.2); SW[o + 12] = rr(0.95, 1.05); huntStart(); }
@@ -1074,7 +1085,7 @@ function newSchool(called) {
 function school() {
   const t = F[TIME];
   if (SC[0] && hypot(schoolX() - F[CX], schoolZ() - F[CZ]) > 500) { SC[0] = 0; SC[9] = t + 45; }
-  if (!SC[0] && t >= SC[9]) { SC[9] = t + 10; if (sandH(F[CX], F[CZ]) <= -100 && rnd() < 0.75) newSchool(false); }
+  if (!SC[0] && t >= SC[9]) { SC[9] = t + 10; if (sandH(F[CX], F[CZ]) <= -100 && rnd() < (RS.chance ?? 0.75)) newSchool(false); }
   // its marlin: it joins the hunt only out of sight, and leaves with the school
   const o = MARLIN_I * SWN;
   if (SW[o] === 3 && !(SC[0] && SC[8])) { SW[o] = 0; SW[o + 7] = t + 30; }
@@ -1100,7 +1111,7 @@ function school() {
     for (let c = 0; c < 3; c++) UB[u + c] = TR[q0 * 4 + c] + (TR[q1 * 4 + c] - TR[q0 * 4 + c]) * g;
     UB[u + 3] = (w0 + (w1 - w0) * f) * wk * wk;
   }
-  UB[SCO] = schoolX(); UB[SCO + 1] = SC[5]; UB[SCO + 2] = schoolZ(); UB[SCO + 3] = SC[0] ? SCR : 0; UB[SCO + 4] = SC[7];
+  UB[SCO] = schoolX(); UB[SCO + 1] = SC[5] + (RS.bob ? RS.bob[0] * sin(TAU * F[TIME] / max(RS.bob[1], 1)) : 0); UB[SCO + 2] = schoolZ(); UB[SCO + 3] = SC[0] ? scR() : 0; UB[SCO + 4] = SC[7];
   for (let k = 0; k < 8; k++) UB[DVO + k] = DV[k];
 }
 // The marlin's hunt round the sardines, swum for real (position, heading and speed carried from frame to frame, the
@@ -1109,10 +1120,10 @@ function school() {
 // charges it leaves on a pass of its own, and the sardines are left in peace.
 // HT: x, y, z, heading x, z, speed, state (0 circling, 1 charging, 2 turning back), time in it, charges, charges
 // before it leaves, aim off the centre
-const HT = new Float64Array(11), HR = SCR + 18;
+const HT = new Float64Array(11), hR = () => scR() + 18;
 function huntStart() {
   const a = rr(0, TAU), d = rnd() < 0.5 ? 1 : -1;
-  HT[0] = schoolX() + HR * cos(a); HT[1] = SC[5]; HT[2] = schoolZ() + HR * sin(a); HT[3] = -sin(a) * d; HT[4] = cos(a) * d;
+  HT[0] = schoolX() + hR() * cos(a); HT[1] = SC[5]; HT[2] = schoolZ() + hR() * sin(a); HT[3] = -sin(a) * d; HT[4] = cos(a) * d;
   HT[5] = 1.6; HT[6] = 0; HT[7] = rr(-6, 0); HT[8] = 0; HT[9] = 5 + (rnd() * 2 | 0);
 }
 function hunt(t, dt) {
@@ -1120,7 +1131,7 @@ function hunt(t, dt) {
   let hx = HT[3], hz = HT[4], wx, wz, vt, turn;
   HT[7] += dt;
   // the way round the school it is going, and the line back to its circle
-  const s = (hx * -dz + hz * dx) >= 0 ? 1 : -1, k = clamp((r - HR) / 10, -1, 1);
+  const s = (hx * -dz + hz * dx) >= 0 ? 1 : -1, k = clamp((r - hR()) / 10, -1, 1);
   const cwx = -dz / r * s - dx / r * k, cwz = dx / r * s - dz / r * k;
   if (HT[6] === 0) {
     wx = cwx; wz = cwz; vt = 1.6; turn = 0.3;
@@ -1128,7 +1139,7 @@ function hunt(t, dt) {
   } else if (HT[6] === 1) {
     const ax = cx - hz * HT[10] - HT[0], az = cz + hx * HT[10] - HT[2], al = hypot(ax, az) || 1;
     wx = ax / al; wz = az / al; vt = 8; turn = 0.45;
-    if ((HT[7] > 2 && r > SCR + 6 && hx * dx + hz * dz > 0) || HT[7] > 12) { HT[6] = 2; HT[7] = 0; HT[8]++; }
+    if ((HT[7] > 2 && r > scR() + 6 && hx * dx + hz * dz > 0) || HT[7] > 12) { HT[6] = 2; HT[7] = 0; HT[8]++; }
   } else {
     wx = cwx; wz = cwz; vt = 2.5; turn = 2.5 / 16; // a turn 16 m across... wide
     if (HT[7] > 9) {
@@ -1344,7 +1355,7 @@ function render() {
   if (nD) { r.setPipeline(pDolphin); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, ibDolph); r.setIndexBuffer(ibMesh, 'uint32'); bigDraw(r, DOLPHIN, nD, 0); }
   // the reef fish's own groups: one instanced draw per species and detail with fish in view (sent once a frame, render())
   if (RFON && REEF.n) { r.setPipeline(pReef); r.setVertexBuffer(1, ibRFB); for (const k of REEF.segs) rfDraw(r, k.s, k.lod, k.n, k.o); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32'); }
-  if (!stu && UB[SCO + 3] > 0 && inView(UB[SCO], UB[SCO + 1], UB[SCO + 2], 30, 200)) { r.setPipeline(pSard); r.drawIndexed(FISH.ib.length, NSARD, FISH.i0, FISH.v0, 0); }
+  if (!stu && UB[SCO + 3] > 0 && inView(UB[SCO], UB[SCO + 1], UB[SCO + 2], 30, 200)) { r.setPipeline(pSard); r.drawIndexed(FISH.ib.length, RS.count ?? NSARD, FISH.i0, FISH.v0, 0); }
   // the deep ones below 150 m, lanternfish and dragonfish (cells round the camera, in the shaders)
   // (one more cell / instance: the ones called up in developer mode)
   if (F[CY] < -100 || DV[3]) { r.setPipeline(pLantern); r.drawIndexed(FISH.ib.length, 28 * 24, FISH.i0, FISH.v0, 0); }
@@ -1875,13 +1886,13 @@ function dlpPlace() {
 function dlpPass(called) {
   const cx = F[CX], cz = F[CZ], rcam = hypot(cx, cz);
   if (!called && rcam > 380) return false;
-  DP.rP = called ? clamp(rcam, 40, 320) : clamp(rcam + rr(-20, 20), 120, 220) + 50;
+  DP.rP = called ? clamp(rcam, 40, 320) : clamp(rcam + rr(-20, 20), 120, 220) + (RULES.dolphins.ring ?? 50);
   DP.dir = rnd() < 0.5 ? 1 : -1;
   const LA = called ? 30 : rr(200, 240);
   DP.a = atan2(cz, cx) - DP.dir * LA / DP.rP; DP.s = 0; DP.sEnd = LA + (called ? 260 : rr(200, 240)); DP.wph = rr(0, TAU);
-  DP.st = 1; DP.v = 1.5; DP.y = -2.8;
+  DP.st = 1; DP.v = RULES.dolphins.speed ?? 1.5; DP.y = -(RULES.dolphins.depth ?? 2.8);
   DP.x = cos(DP.a) * DP.rP; DP.z = sin(DP.a) * DP.rP; DP.hx = -sin(DP.a) * DP.dir; DP.hz = cos(DP.a) * DP.dir;
-  dlpPlace(); DP.jumpT = F[TIME] + rr(20, 80);
+  dlpPlace(); DP.jumpT = F[TIME] + rr(...(RULES.dolphins.leap || [20, 80]));
   return true;
 }
 // to the sardines (from out of sight, 150 m off on the atoll's side, if the pod is not near; called: 60 m off)
@@ -2005,8 +2016,8 @@ function dolphinsPod(t, dt) {
     const r = DP.rP + 8 * sin(DP.s / 60 + DP.wph);
     const nx = cos(DP.a) * r, nz = sin(DP.a) * r, hl = hypot(nx - DP.x, nz - DP.z);
     if (hl > 1e-4) { DP.hx = (nx - DP.x) / hl; DP.hz = (nz - DP.z) / hl; }
-    DP.x = nx; DP.z = nz; DP.y = -2.8;
-    if (DP.s >= DP.sEnd) { DP.st = 0; DP.next = t + rr(60, 150); return; }
+    DP.x = nx; DP.z = nz; DP.y = -(RULES.dolphins.depth ?? 2.8);
+    if (DP.s >= DP.sEnd) { DP.st = 0; DP.next = t + rr(...(RULES.dolphins.gap || [60, 150])); return; }
   } else if (DP.st === 2) {
     const dx = sx - DP.x, dz = sz - DP.z, dl = hypot(dx, dz) || 1;
     DP.hx = dx / dl; DP.hz = dz / dl; DP.x += DP.hx * DP.v * dt; DP.z += DP.hz * DP.v * dt;
@@ -2055,7 +2066,7 @@ function dolphinsPod(t, dt) {
   if (t >= DP.jumpT) {
     const lively = DP.st === 2 || DP.st === 4;
     if (DP.st !== 3) dlpLeap(t, -1);
-    DP.jumpT = t + (lively ? rr(2, 5) : rr(40, 90));
+    DP.jumpT = t + (lively ? rr(2, 5) : rr(...(RULES.dolphins.leap || [40, 90])));
   }
   // ---- each dolphin ----
   const pnx = -DP.hz, pnz = DP.hx;

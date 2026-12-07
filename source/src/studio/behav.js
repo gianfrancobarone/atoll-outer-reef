@@ -45,31 +45,45 @@
   };
   const schName = (j) => { const q = spOf(j); return (q ? q.name + ' · ' : '') + KIND[S[j][7]] + (q ? ' on Low / High' : ''); };
   // what is edited: a key, 's:<school>', 'b:<blacktip>' or 'm:<manta>'; their tables (SCHB world.js, BTB and MTB shaders.js)
-  const TAB = { s: SCHB, b: D.btb, m: D.mtb }, kOf = (k) => k[0], iOf = (k) => +k.slice(2);
-  const BTN = 'Blacktip reef shark', MAN = 'Manta ray';
-  const nameOf = (k) => (kOf(k) === 's' ? schName(iOf(k)) : kOf(k) === 'b' ? BTN : MAN);
+  // (and 'g:0' the grey reef shark's own route, GRB; 'r:<name>' the rules of a swimmer that comes by wherever you are:
+  // the sardines and the dolphins (RULES), the whales and the marlin (their rows of BIGS))
+  const TAB = { s: SCHB, b: D.btb, m: D.mtb, g: { 0: D.grb }, r: { sardines: D.rules.sardines, dolphins: D.rules.dolphins, bigs: BIGS } }, kOf = (k) => k[0], iOf = (k) => +k.slice(2), rOf = (k) => k.slice(2);
+  const BTN = 'Blacktip reef shark', MAN = 'Manta ray', GRY = 'Grey reef shark', WHN = 'Humpback whale (cow and calf)', MAR = 'Blue marlin', DLN = 'Spinner dolphins', SAR = 'Sardines';
+  const RNAME = { whale: WHN, marlin: MAR, sardines: SAR, dolphins: DLN };
+  const nameOf = (k) => (kOf(k) === 's' ? schName(iOf(k)) : kOf(k) === 'b' ? BTN : kOf(k) === 'm' ? MAN : kOf(k) === 'g' ? GRY : RNAME[rOf(k)]);
+  const BI = { whale: WHALE_I, marlin: MARLIN_I, grey: GREY_I }, CALF = BIGS.findIndex((b) => b[11] === WHALE_I);
   const ROLE = ['the circle (or figure-eight) over the reef', 'round the lagoon', 'round the lagoon, the other way, near the surface', 'a circle over the reef', 'a circle over the reef'];
   // fish -> what of it can be edited
   const FISH = new Map();
   S.forEach((s, j) => { const n = schName(j); if (!FISH.has(n)) FISH.set(n, []); FISH.get(n).push('s:' + j); });
   FISH.set(BTN, [0, 1, 2, 3, 4].map((i) => 'b:' + i)); FISH.set(MAN, MANTA_C.map((_, i) => 'm:' + i));
+  FISH.set(GRY, ['g:0']); FISH.set(WHN, ['r:whale']); FISH.set(MAR, ['r:marlin']); FISH.set(DLN, ['r:dolphins']); FISH.set(SAR, ['r:sardines']);
   const fishSel = $('bh-fish'), copySel = $('bh-copy');
-  const fishOrder = [BTN, MAN, ...[...FISH.keys()].filter((n) => n !== BTN && n !== MAN).sort()];
+  const TOPN = [BTN, MAN, GRY, WHN, MAR, DLN, SAR], fishOrder = [...TOPN, ...[...FISH.keys()].filter((n) => !TOPN.includes(n)).sort()];
   for (const n of fishOrder) { const o = document.createElement('option'); o.value = n; o.textContent = `${n} (${FISH.get(n).length})`; fishSel.append(o); }
   // the default: what was last downloaded (this browser), else as the game has it
-  let BASE = { s: {}, b: {}, m: {} };
-  try { const o = JSON.parse(localStorage.atollBehav || 'null'); if (o) BASE = { s: o.s || {}, b: o.b || {}, m: o.m || {} }; else BASE.s = JSON.parse(localStorage.atollSchb || '{}'); } catch {}
+  const R0 = () => ({ sardines: {}, dolphins: {}, bigs: clone(BIGS) });
+  let BASE = { s: {}, b: {}, m: {}, g: { 0: {} }, r: R0() };
+  try {
+    const o = JSON.parse(localStorage.atollBehav || 'null');
+    if (o) BASE = { s: o.s || {}, b: o.b || {}, m: o.m || {}, g: o.g || { 0: {} }, r: { ...R0(), ...(o.r || {}) } }; else BASE.s = JSON.parse(localStorage.atollSchb || '{}');
+  } catch {}
   const counts = () => S.map((s, j) => (SCHB[j] && SCHB[j].count != null ? SCHB[j].count : s[4]));
   const setAll = (o) => {
     const c0 = counts().join(), b0 = JSON.stringify(D.btb);
     for (const t of 'sbm') { const T = TAB[t]; for (const k in T) delete T[k]; Object.assign(T, clone(o[t] || {})); }
+    for (const k in D.grb) delete D.grb[k]; Object.assign(D.grb, clone((o.g || {})[0] || {}));
+    for (const n of ['sardines', 'dolphins']) { const T = D.rules[n]; for (const k in T) delete T[k]; Object.assign(T, clone((o.r || {})[n] || {})); }
+    ((o.r || {}).bigs || []).forEach((row, i) => { if (BIGS[i]) row.forEach((v, c) => (BIGS[i][c] = v)); });
     if (counts().join() !== c0) D.rebuild(); D.set(); D.mantasSet();
     if (JSON.stringify(D.btb) !== b0) for (let i = 0; i < 5; i++) D.btRemake(i);
   };
   setAll(BASE);
   let sel = null, dirty = false;
-  const ent = (k = sel) => { const T = TAB[kOf(k)], i = iOf(k); return T[i] || (T[i] = {}); };
-  const got = (k = sel) => TAB[kOf(k)][iOf(k)] || {};
+  const ent = (k = sel) => { if (kOf(k) === 'r') return TAB.r[rOf(k)]; const T = TAB[kOf(k)], i = iOf(k); return T[i] || (T[i] = {}); };
+  const got = (k = sel) => (kOf(k) === 'r' ? TAB.r[rOf(k)] || {} : TAB[kOf(k)][iOf(k)] || {});
+  // the grey reef shark's loop to start from: round the atoll by the reef's edge (170 m from its centre), 3 m over the bottom
+  const greyDefault = () => { const P = []; for (let k = 0; k < 24; k++) { const a = k / 24 * Math.PI * 2, x = 170 * Math.cos(a), z = 170 * Math.sin(a); P.push([r2(x), r2(Math.min(-4, floorAt(x, z) + 3)), r2(z)]); } return P; };
   const isGraze = (k = sel) => kOf(k) === 's' && typeOf(iOf(k)) !== 'school';
   const btOf = (i) => D.BT().find((b) => b.role === i);
   const r2 = (v) => +(+v).toFixed(2);
@@ -83,7 +97,7 @@
   const pathOf = (k = sel) => {
     const b = got(k), i = iOf(k);
     if (b.path && b.path.length >= 3) return b.path;
-    return kOf(k) === 's' ? D.loop(S[i], b.graze) : kOf(k) === 'b' ? btDefault(i) : D.mantaLoop(MANTA_C[i]);
+    return kOf(k) === 's' ? D.loop(S[i], b.graze) : kOf(k) === 'b' ? btDefault(i) : kOf(k) === 'g' ? greyDefault() : D.mantaLoop(MANTA_C[i]);
   };
   // the bottom: the sand, or the top of the rock and coral over it (searched down from the surface, half a metre at a
   // time, then narrowed)
@@ -102,7 +116,7 @@
     for (const t of 'sbm') { const T = TAB[t]; for (const k in T) if (!Object.keys(T[k]).length) delete T[k]; }
     if (sel && kOf(sel) === 's') { if (rebuild) D.rebuild(); D.set(); }
     else if (sel && kOf(sel) === 'b') D.btRemake(iOf(sel));
-    else D.mantasSet();
+    else if (sel && kOf(sel) === 'm') D.mantasSet();
     dirty = JSON.stringify(TAB) !== JSON.stringify(BASE); drawAll(); info();
   }
   function fillCopies(noPick) {
@@ -111,7 +125,8 @@
       const o = document.createElement('option'); o.value = k; const j = iOf(k);
       if (kOf(k) === 's') { const s = S[j]; o.textContent = `${typeOf(j)} ${i + 1} of ${L.length} · ${s[4]} fish · at ${Math.round(s[0])}, ${Math.round(s[2])} · ${Math.round(-s[1])} m down`; }
       else if (kOf(k) === 'b') { const b = btOf(j); o.textContent = `blacktip ${j + 1} of 5 · ${ROLE[j]}${b ? '' : ' · no room found this visit'}${j >= 3 ? ' · only on visits with ' + (j + 1) + '+' : ''}`; }
-      else { const m = MANTA_C[j]; o.textContent = `manta ${j + 1} of 5 · its circle at ${Math.round(m[0])}, ${Math.round(m[2])}, ${Math.round(m[3])} m round · ${Math.round(-m[1])} m down`; }
+      else if (kOf(k) === 'm') { const m = MANTA_C[j]; o.textContent = `manta ${j + 1} of 5 · its circle at ${Math.round(m[0])}, ${Math.round(m[2])}, ${Math.round(m[3])} m round · ${Math.round(-m[1])} m down`; }
+      else o.textContent = { 'g:0': 'its patrol round the reef', 'r:whale': 'the cow and her calf, out over deep water', 'r:marlin': 'out over deep water', 'r:sardines': 'a school out in open water', 'r:dolphins': 'the pod, round the atoll' }[k];
       copySel.append(o);
     });
     if (!noPick) pick(L[0]);
@@ -128,6 +143,7 @@
   const dflt = (k = sel) => {
     const i = iOf(k);
     if (kOf(k) === 'b') { const b = btOf(i); return { speed: b ? +b.sp.toFixed(2) : 0.8, bob: [0, 0] }; }
+    if (kOf(k) === 'g' || kOf(k) === 'r') return { speed: 0, bob: [0, 0] };
     if (kOf(k) === 'm') { const m = MANTA_C[i]; return { speed: Math.abs(m[5]) * m[3] * 0.884, bob: [2.5, 2] }; }
     const s = S[i], R0 = s[3], sm = Math.min(1, R0 / 9); return { speed: Math.abs(s[6] * 1.9 / s[3] * (s[8] || 1)) * R0 * 0.8246, bob: [2.2 * sm, 3] };
   };
@@ -151,7 +167,46 @@
       b.append(row('Height (m)', () => (got(k).bob || df.bob)[0], (v) => { const B = ent(k).bob || (ent(k).bob = df.bob.slice()); B[0] = r2(v); changed(); }, 0, 6, 0.05));
       b.append(row(per, () => (got(k).bob || df.bob)[1], (v) => { const B = ent(k).bob || (ent(k).bob = df.bob.slice()); B[1] = Math.max(0, Math.round(v)); changed(); }, 0, 12, 1));
     };
-    if (kOf(k) === 'b') {
+    const callRow = (t) => { const e = document.createElement('div'); e.className = 'bar'; e.style.padding = '4px 0'; e.style.border = '0'; const bt = document.createElement('button'); bt.className = 'b'; bt.textContent = t; bt.onclick = () => { D.call[rOf(k) === '0' ? 'grey' : rOf(k)](); setTimeout(() => { go(); say('Called: it comes by now (Follow it to stay with it).'); }, 300); }; e.append(bt); b.append(e); };
+    const bigRow = (bi, c, name, lo, hi, step, sg = 1) => b.append(row(name, () => sg * BIGS[bi][c], (v) => { BIGS[bi][c] = r2(sg * v); changed(); }, lo, hi, step));
+    if (kOf(k) === 'g') {
+      const gi = GREY_I;
+      p('The grey reef shark patrols round the atoll near the bottom, a long pass now and then while you are within 330 m of the centre. Untouched, each pass is a new route round the reef\'s edge (half the time with a U-turn out to sea near you). Edited, it has a loop of its own: each pass it swims the stretch of it by you, at the depths of its waypoints (never closer than 1.5 m to the bottom).');
+      callRow('Call it now');
+      h('Its loop'); depthRow(); pathNote();
+      h('Swimming'); bigRow(gi, 3, 'Speed (m/s)', 0.3, 4, 0.05);
+      h('Between passes'); bigRow(gi, 9, 'Pause, least (s)', 0, 300, 1); bigRow(gi, 10, 'Pause, most (s)', 0, 600, 1);
+    } else if (kOf(k) === 'r') {
+      const n = rOf(k);
+      if (n === 'whale' || n === 'marlin') {
+        const bi = BI[n];
+        p(n === 'whale' ? 'The humpback cow and her calf live out over deep water (the floor 100 m down or more). Now and then, while you are out there, she comes by: a long straight pass that starts some 150 m away, goes by you and on as far again; her calf keeps at her side. They pass near wherever you are, so these are her rules, not a path.' : 'The blue marlin lives out over deep water. Now and then, while you are out there, it comes by: a long straight pass that starts some 150 m away and goes by you (it also hunts the sardines). These are its rules, not a path.');
+        callRow('Call it now');
+        h('The pass'); bigRow(bi, 3, 'Speed (m/s)', 0.3, 8, 0.05); bigRow(bi, 4, 'Half its length (m)', 40, 400, 5);
+        bigRow(bi, 5, 'Depth (m)', 2, 60, 0.5, -1); bigRow(bi, 6, 'Depth swing (m)', 0, 15, 0.1);
+        h('How near it comes'); bigRow(bi, 7, 'Nearest, least (m)', 0, 120, 1); bigRow(bi, 8, 'Nearest, most (m)', 0, 160, 1);
+        h('Between passes'); bigRow(bi, 9, 'Pause, least (s)', 0, 300, 1); bigRow(bi, 10, 'Pause, most (s)', 0, 600, 1);
+        if (n === 'whale' && CALF >= 0) { h('Her calf'); bigRow(CALF, 12, 'Beside her (m)', 0, 15, 0.1); bigRow(CALF, 13, 'Above her (m)', -5, 8, 0.1); bigRow(CALF, 14, 'Behind her (s)', -5, 10, 0.1); }
+      } else if (n === 'sardines') {
+        const R = D.rules.sardines, set = (key, v) => { R[key] = v; changed(); };
+        p('A sardine school turns up now and then while you are out over deep water, drifting in towards you from farther out to sea. These are its rules (where one is now: the views below). On High and Low it has as many fish as that detail level allows unless set here.');
+        callRow('A school now');
+        h('The school'); b.append(row('Fish', () => R.count ?? D.nsard, (v) => set('count', Math.max(100, Math.round(v))), 500, 40000, 100, false));
+        b.append(row('Radius (m)', () => R.radius ?? 7, (v) => set('radius', r2(v)), 2, 25, 0.1)); b.append(row('Depth (m)', () => R.depth ?? 18, (v) => set('depth', r2(v)), 3, 60, 0.5));
+        h('Rising and falling'); b.append(row('Height (m)', () => (R.bob || [0, 20])[0], (v) => { R.bob = [r2(v), (R.bob || [0, 20])[1]]; changed(); }, 0, 10, 0.1));
+        b.append(row('Seconds per rise and fall', () => (R.bob || [0, 20])[1], (v) => { R.bob = [(R.bob || [0, 20])[0], Math.max(1, r2(v))]; changed(); }, 2, 120, 1));
+        h('Coming'); b.append(row('Drifting in (s)', () => R.arrive ?? 50, (v) => set('arrive', r2(v)), 5, 200, 1)); b.append(row('Chance it comes', () => R.chance ?? 0.75, (v) => set('chance', r2(v)), 0, 1, 0.01));
+        p('(It comes only where the floor is 100 m down or more. Changes to depth show on the next school: A school now.)');
+      } else {
+        const R = D.rules.dolphins, set = (key, v) => { R[key] = v; changed(); }, pair = (key, i, d) => (R[key] || d)[i], setPair = (key, i, v, d) => { const P = (R[key] || d).slice(); P[i] = v; R[key] = P; changed(); };
+        p('The spinner dolphins (High detail only) patrol round the atoll, farther out than the grey reef shark, now and then passing by you, leaping; they also come for the sardines. These are their rules (where the pod is now: the views below). Changes show on their next pass: Call them now.');
+        callRow('Call them now');
+        h('The patrol'); b.append(row('Ring: beyond the reef edge (m)', () => R.ring ?? 50, (v) => set('ring', r2(v)), 0, 200, 1));
+        b.append(row('Depth (m)', () => R.depth ?? 2.8, (v) => set('depth', r2(v)), 1, 20, 0.1)); b.append(row('Speed (m/s)', () => R.speed ?? 1.5, (v) => set('speed', r2(v)), 0.5, 6, 0.05));
+        h('Between passes'); b.append(row('Least (s)', () => pair('gap', 0, [60, 150]), (v) => setPair('gap', 0, r2(v), [60, 150]), 0, 600, 1)); b.append(row('Most (s)', () => pair('gap', 1, [60, 150]), (v) => setPair('gap', 1, r2(v), [60, 150]), 0, 900, 1));
+        h('Leaps on patrol'); b.append(row('Least between (s)', () => pair('leap', 0, [40, 90]), (v) => setPair('leap', 0, r2(v), [40, 90]), 2, 300, 1)); b.append(row('Most between (s)', () => pair('leap', 1, [40, 90]), (v) => setPair('leap', 1, r2(v), [40, 90]), 2, 600, 1));
+      }
+    } else if (kOf(k) === 'b') {
       p(`Blacktip ${j + 1}: ${ROLE[j]}.${btOf(j) ? '' : ' No room was found for it this visit: draw it a path and it will swim it.'} ${j >= 3 ? 'The game has 3 to 5 blacktips: this one only on visits with ' + (j + 1) + ' or more. ' : ''}An edited one swims its own loop, each waypoint at its own depth (no figure-eight${j === 2 ? ', no rising to the surface' : ''}); its pace still changes a little, and it still sprints now and then.`);
       h('Path'); depthRow(); pathNote();
       h('Swimming'); b.append(row('Pace (m/s)', () => got(k).speed ?? df.speed, (v) => { ent(k).speed = r2(v); changed(); }, 0.2, 2.5, 0.05));
@@ -185,6 +240,7 @@
   function info() {
     const kv = $('bh-info'); if (!kv || !sel) return;
     const e = E();
+    if (kOf(sel) === 'g' || kOf(sel) === 'r') { kv.textContent = kOf(sel) === 'g' ? (D.grb.path ? `Its own loop, about ${loopLen(pathOf()).toFixed(0)} m round: from its next pass on.` : 'A new route every pass (as in the game).') : 'Its rules: they apply from what it does next (Call it to see at once).'; say(dirty ? 'Changed: download the behaviours to keep it (else gone when the page is closed).' : 'As the default (the last download, or the game).'); return; }
     if (kOf(sel) === 'b') { const L = loopLen(pathOf()), v = got().speed ?? dflt().speed; kv.textContent = `${got().path ? 'Its own loop' : 'Its path this visit'}: about ${L.toFixed(0)} m round, a lap in ${(L / Math.max(v, 0.01)).toFixed(0)} s at its pace.`; }
     else kv.textContent = e ? `Path ${e.L.toFixed(0)} m round: a lap in ${(e.L / Math.max(e.v, 0.01)).toFixed(0)} s, ${kOf(sel) === 'm' ? 'a rise' : 'a bob'} every ${(e.L / Math.max(e.v, 0.01) / Math.max(e.bobN, 1)).toFixed(1)} s.` : 'As in the game (unchanged).';
     say(dirty ? 'Changed: download the behaviours to keep it (else gone when the page is closed).' : 'As the default (the last download, or the game).');
@@ -196,6 +252,13 @@
   // ---- the camera: to it, or following it
   const where = () => {
     const e = E(), t = F[TIME], i = iOf(sel);
+    if (kOf(sel) === 'g' || kOf(sel) === 'r') {
+      const n = kOf(sel) === 'g' ? 'grey' : rOf(sel), bi = BI[n];
+      if (bi != null) { const o = 68 + bi * 12; if (UB[o + 3] > 0) return [UB[o], UB[o + 1], UB[o + 2], Math.max(8, BIGS[bi][0] * 2.5)]; }
+      if (n === 'sardines') { const q = D.sc(); if (q) return [q[0], q[1], q[2], q[3] * 3]; }
+      if (n === 'dolphins') { const P = D.dp(); if (P.st) return [P.x, P.y, P.z, 12]; }
+      return [F[CX] + F[FX] * 20, F[CY], F[CZ] + F[FZ] * 20, 15];
+    }
     if (kOf(sel) === 'b') { const b = btOf(i); if (b && b.px != null) return [b.px, b.py, b.pz, 10]; const P = pathOf(); return [P[0][0], P[0][1], P[0][2], 10]; }
     if (kOf(sel) === 'm') {
       if (e) { const q = D.mantaAt(e, t, [0, 0, 0, 0, 0, 0]); return [q[0], q[1], q[2], 12]; }
@@ -239,7 +302,16 @@
     canvas.addEventListener('contextmenu', (e) => { if (mine()) e.preventDefault(); });
   }
   // ---- reset, download
-  $('bh-reset').onclick = () => { if (!sel) return; const T = TAB[kOf(sel)], i = iOf(sel), c0 = counts().join(); if (BASE[kOf(sel)][i]) T[i] = clone(BASE[kOf(sel)][i]); else delete T[i]; changed(counts().join() !== c0); build(); fitTop(); fitDep(); };
+  $('bh-reset').onclick = () => {
+    if (!sel) return;
+    if (kOf(sel) === 'g') { for (const k in D.grb) delete D.grb[k]; Object.assign(D.grb, clone(BASE.g[0] || {})); }
+    else if (kOf(sel) === 'r') {
+      const n = rOf(sel);
+      if (BI[n] != null) { for (const bi of [BI[n], ...(n === 'whale' && CALF >= 0 ? [CALF] : [])]) BASE.r.bigs[bi].forEach((v, c) => (BIGS[bi][c] = v)); }
+      else { const T = D.rules[n]; for (const k in T) delete T[k]; Object.assign(T, clone(BASE.r[n] || {})); }
+    } else { const T = TAB[kOf(sel)], i = iOf(sel), c0 = counts().join(); if (BASE[kOf(sel)][i]) T[i] = clone(BASE[kOf(sel)][i]); else delete T[i]; changed(counts().join() !== c0); build(); fitTop(); fitDep(); return; }
+    changed(); build(); fitTop(); fitDep();
+  };
   $('bh-resetall').onclick = () => { if (!confirm('Undo every behaviour edit since the last download?')) return; setAll(BASE); changed(); build(); fitTop(); fitDep(); };
   $('bh-dl').onclick = () => {
     const out = clone(TAB), schools = {};
@@ -252,9 +324,12 @@
         'To add it: replace const SCHB = {...} in source/src/world.js with code.SCHB, and const MTB = {}, BTB = {}; in source/src/shaders.js with code.MTB_BTB. Then run npm run build in source/.',
         'SCHB, by school number (the order of SCH in makeWorld: its 15 big schools, then the clouds over the coral, then the clownfish): count, path ([x, y, z] waypoints of the closed loop it swims), speed (m/s), spread (x), bob ([height m, bobs per lap]), graze ([x, y, z, radius]). schools: what each numbered school is (for checking only).',
         'MTB, by manta (its place in MANTA_C): path, speed, bob ([height, rises per lap]). BTB, by blacktip (1st: over the reef, 2nd and 3rd: round the lagoon, 4th and 5th: over the reef): path (each waypoint at its own depth), speed (its pace).',
+        'In source/src/shaders.js also: const RULES = {...}, GRB = {}; becomes code.RULES_GRB (the sardines\' and the dolphins\' rules; the grey reef shark\'s own loop), and the rows of const BIGS (humpback cow, her calf, blue marlin, grey reef shark, in that order) take the numbers of code.BIGS_rows (keep their comments).',
       ],
-      SCHB: out.s, MTB: out.m, BTB: out.b,
-      code: { SCHB: `const SCHB = ${JSON.stringify(out.s)};`, MTB_BTB: `const MTB = ${JSON.stringify(out.m)}, BTB = ${JSON.stringify(out.b)};` }, schools,
+      SCHB: out.s, MTB: out.m, BTB: out.b, GRB: out.g[0], RULES: { sardines: out.r.sardines, dolphins: out.r.dolphins }, BIGS: out.r.bigs,
+      code: { SCHB: `const SCHB = ${JSON.stringify(out.s)};`, MTB_BTB: `const MTB = ${JSON.stringify(out.m)}, BTB = ${JSON.stringify(out.b)};`,
+        RULES_GRB: `const RULES = ${JSON.stringify({ sardines: out.r.sardines, dolphins: out.r.dolphins })}, GRB = ${JSON.stringify(out.g[0])};`,
+        BIGS_rows: out.r.bigs.map((r) => '[' + r.join(', ') + '],').join('\n') }, schools,
     };
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(f, null, 1)], { type: 'application/json' }));
@@ -269,6 +344,7 @@
   const tS = (x, z) => [TV.w / 2 + (x - TV.cx) * TV.s, TV.h / 2 + (z - TV.cz) * TV.s], tM = (sx, sy) => [TV.cx + (sx - TV.w / 2) / TV.s, TV.cz + (sy - TV.h / 2) / TV.s];
   function fitTop() {
     if (!sel) return; size(TV);
+    if (kOf(sel) === 'r') { const n = rOf(sel); TV.cx = n === 'dolphins' ? 0 : F[CX]; TV.cz = n === 'dolphins' ? 0 : F[CZ]; const ext = n === 'dolphins' ? 260 + (D.rules.dolphins.ring ?? 50) : n === 'sardines' ? 170 : Math.max(BIGS[BI[n]][8], BIGS[BI[n]][4]) * 1.2 + 20; TV.s = Math.min(TV.w, TV.h) / 2 / ext; TV.bg = null; return; }
     const P = pathOf(sel); let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const q of P) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); z0 = Math.min(z0, q[2]); z1 = Math.max(z1, q[2]); }
     const m = 8; TV.cx = (x0 + x1) / 2; TV.cz = (z0 + z1) / 2; TV.s = Math.min((TV.w - 20) / (x1 - x0 + 2 * m), (TV.h - 30) / (z1 - z0 + 2 * m)); TV.bg = null;
   }
@@ -298,7 +374,7 @@
   }
   let hot = null, drag = null;
   function topHandles() {
-    if (!sel) return [];
+    if (!sel || kOf(sel) === 'r') return [];
     const j = iOf(sel);
     if (isGraze(sel)) {
       const g = SCHB[j]?.graze || [S[j][0], S[j][1], S[j][2], S[j][3]];
@@ -310,6 +386,7 @@
     const g = size(TV); g.fillStyle = '#0b1a24'; g.fillRect(0, 0, TV.w, TV.h);
     if (!sel) return;
     floorBg(g);
+    if (kOf(sel) === 'r') { drawRulesTop(g); return; }
     // the other schools near, faint
     g.lineWidth = 1;
     S.forEach((s, j) => { if ('s:' + j === sel) return; const [a, b] = tS(s[0], s[2]); if (a < -60 || b < -60 || a > TV.w + 60 || b > TV.h + 60) return; g.strokeStyle = 'rgba(255,255,255,.18)'; g.beginPath(); g.ellipse(a, b, s[3] * TV.s, s[3] * 0.6 * TV.s, 0, 0, Math.PI * 2); g.stroke(); });
@@ -339,11 +416,12 @@
   const dS = (d, y) => [10 + d * DV.s, 18 + (DV.y0 - y) * DV.k], dM = (sx, sy) => [(sx - 10) / DV.s, DV.y0 - (sy - 18) / DV.k];
   function fitDep() {
     if (!sel) return; size(DV);
+    if (kOf(sel) === 'r') return;
     const { C, L } = depthData(); let lo = 0; for (const q of C) lo = Math.min(lo, q[1] - 3, floorAt(q[0], q[2]) - 1);
     DV.s = (DV.w - 20) / Math.max(L[L.length - 1], 1); DV.y0 = 1.5; DV.k = (DV.h - 30) / (DV.y0 - lo);
   }
   function depHandles() {
-    if (!sel) return [];
+    if (!sel || kOf(sel) === 'r') return [];
     const j = iOf(sel), dd = depthData();
     if (isGraze(sel)) { const g = SCHB[j]?.graze || [S[j][0], S[j][1], S[j][2], S[j][3]]; return dd.P.map((q, i) => ({ id: i, get: () => [dd.at[i], g[1]], set: (d, y) => { grazeOf(j)[1] = r2(Math.min(-0.3, y)); } })); }
     return dd.P.map((q, i) => ({ id: i, get: () => [dd.at[i], q[1]], set: (d, y) => { ownPath()[i][1] = r2(Math.min(-0.3, y)); } }));
@@ -351,6 +429,7 @@
   function drawDep() {
     const g = size(DV); g.fillStyle = '#0b1a24'; g.fillRect(0, 0, DV.w, DV.h);
     if (!sel) return;
+    if (kOf(sel) === 'r') { drawRulesDep(g); return; }
     const { C, L } = depthData(), Lt = L[L.length - 1], e = E(), bob = e ? e.bobA : (got().bob || dflt().bob)[0];
     // the surface
     g.strokeStyle = '#4fb3e8'; g.lineWidth = 1.5; g.beginPath(); { const [a, b] = dS(0, 0), [c] = dS(Lt, 0); g.moveTo(a, b); g.lineTo(c, b); } g.stroke();
@@ -368,6 +447,39 @@
     $('bh-dl2').textContent = `Depth along the path (${Lt.toFixed(0)} m round): the surface, the bottom under it, the bobbing band · drag a waypoint up or down`;
   }
   let hotD = null;
+  // a swimmer that comes by wherever you are: what its rules mean, round you (or round the atoll, the dolphins)
+  function drawRulesTop(g) {
+    const n = rOf(sel), [ya, yb] = tS(F[CX], F[CZ]), ring = (x, z, r, col, dash) => { const [a, b] = tS(x, z); g.strokeStyle = col; g.setLineDash(dash || []); g.beginPath(); g.arc(a, b, Math.max(1, r * TV.s), 0, Math.PI * 2); g.stroke(); g.setLineDash([]); };
+    g.lineWidth = 1.5;
+    if (n === 'whale' || n === 'marlin') {
+      const B = BIGS[BI[n]]; ring(F[CX], F[CZ], B[7], '#ffe66b', [4, 3]); ring(F[CX], F[CZ], B[8], '#ffe66b'); ring(F[CX], F[CZ], B[4], 'rgba(255,255,255,.35)', [2, 4]);
+      $('bh-tl').textContent = 'From above · round you: how near its pass comes (dashed: least, solid: most), and half its length (faint) · the white dot: where it is now';
+    } else if (n === 'sardines') {
+      ring(F[CX], F[CZ], 40, 'rgba(255,230,107,.6)', [4, 3]); ring(F[CX], F[CZ], 150, 'rgba(255,255,255,.3)', [2, 4]);
+      const q = D.sc(); if (q) ring(q[0], q[2], q[3], '#ffe66b');
+      $('bh-tl').textContent = 'From above · a school turns up 150 m out to sea from you and drifts in to 40 m (dashed) · the yellow ring: the school now, its radius';
+    } else {
+      const R = D.rules.dolphins.ring ?? 50; ring(0, 0, 120 + R, '#ffe66b', [4, 3]); ring(0, 0, 220 + R, '#ffe66b');
+      const P = D.dp(); if (P.st) { const [a, b] = tS(P.x, P.z); g.fillStyle = '#fff'; g.beginPath(); g.arc(a, b, 5, 0, Math.PI * 2); g.fill(); }
+      $('bh-tl').textContent = 'From above · the atoll: the pod patrols a ring between the two circles (the reef\'s edge plus the ring setting) · the white dot: the pod now';
+    }
+    if (n === 'whale' || n === 'marlin') { const o = 68 + BI[n] * 12; if (UB[o + 3] > 0) { const [a, b] = tS(UB[o], UB[o + 2]); g.fillStyle = '#fff'; g.beginPath(); g.arc(a, b, 5, 0, Math.PI * 2); g.fill(); } }
+    g.strokeStyle = '#4fb3e8'; g.beginPath(); g.arc(ya, yb, 4, 0, Math.PI * 2); g.stroke(); g.beginPath(); g.moveTo(ya, yb); g.lineTo(ya + F[FX] * 14, yb + F[FZ] * 14); g.stroke();
+  }
+  function drawRulesDep(g) {
+    const n = rOf(sel), bottom = floorAt(F[CX], F[CZ]);
+    let mid = 0, half = 0, label = '';
+    if (n === 'whale' || n === 'marlin') { const B = BIGS[BI[n]]; mid = B[5]; half = B[6]; label = 'its depth and the swing round it'; }
+    else if (n === 'sardines') { const R = D.rules.sardines; mid = -(R.depth ?? 18); half = (R.radius ?? 7) * 0.8 + (R.bob ? R.bob[0] : 0); label = 'the school: its depth, its height and its rise and fall'; }
+    else { mid = -(D.rules.dolphins.depth ?? 2.8); half = 0.6; label = 'the pod\'s depth (leaping: up out of the water)'; }
+    const lo = Math.min(mid - half - 5, Math.max(bottom, -80)), k = (DV.h - 30) / (1.5 - lo), y = (v) => 18 + (1.5 - v) * k;
+    g.strokeStyle = '#4fb3e8'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(10, y(0)); g.lineTo(DV.w - 10, y(0)); g.stroke();
+    if (bottom > lo) { g.fillStyle = 'rgba(205,190,150,.35)'; g.fillRect(10, y(bottom), DV.w - 20, DV.h - y(bottom)); g.strokeStyle = '#cdbe96'; g.beginPath(); g.moveTo(10, y(bottom)); g.lineTo(DV.w - 10, y(bottom)); g.stroke(); }
+    g.fillStyle = 'rgba(255,230,107,.15)'; g.fillRect(10, y(mid + half), DV.w - 20, Math.max(2, y(mid - half) - y(mid + half)));
+    g.strokeStyle = '#ffe66b'; g.lineWidth = 2; g.beginPath(); g.moveTo(10, y(mid)); g.lineTo(DV.w - 10, y(mid)); g.stroke();
+    g.fillStyle = 'rgba(255,255,255,.45)'; g.font = '10px system-ui'; for (let v = 0; v > lo; v -= 10) g.fillText(`${-v} m`, DV.w - 34, y(v) + 3);
+    $('bh-dl2').textContent = `Depth · the surface, the bottom under you${bottom < -80 ? ' (far below)' : ''}, ${label}`;
+  }
   const drawAll = () => { if (SX.cur() !== 'behav') return; drawTop(); drawDep(); };
   // ---- pointer: drag points, add, remove, pan, zoom
   const pos = (e, c) => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };

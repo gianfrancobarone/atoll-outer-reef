@@ -224,6 +224,15 @@ const MANTA_C = [[100, -9.5, 12, 6, 0.029, -0.08, 3.0, 0.4], [-18, -9, 30, 8, 1,
 // 3rd: round the lagoon; 4th and 5th: circles over the reef): path, its waypoints each at their own depth; speed (its
 // pace, m/s). In the studio all five of each are there, to edit any; the game still picks some at random.
 const MTB = {}, BTB = {};
+// RULES: the open-water swimmers that come by wherever you are, as edited in the studio (their rules, not a path):
+//   sardines: { count (fish), radius (m), depth (m), bob: [height (m), seconds per rise and fall], arrive (s: how slowly
+//   it drifts in), chance (that one comes, each time it may) };
+//   dolphins: { ring (m beyond the grey reef shark's ring round the atoll), depth (m), speed (m/s), gap: [min, max] (s
+//   between passes), leap: [min, max] (s between leaps on patrol) }.
+// (The whales, the marlin and the grey reef shark: their rows of BIGS below.) GRB: the grey reef shark's own route,
+// { path: [[x, y, z], ...] }, a closed loop round the reef; each pass it swims the stretch of it by you, instead of a
+// new route round the atoll.
+const RULES = { sardines: {}, dolphins: {} }, GRB = {};
 const NREEF = 4 + (Math.random() * 3 | 0), NMANTA = self.STUDIO ? MANTA_C.length : NREEF > 4 && Math.random() < 0.5 ? 2 : 1;
 const MANTAS = self.STUDIO ? MANTA_C.slice() : MANTA_C.map((m) => [Math.random(), m]).sort((a, b) => a[0] - b[0]).slice(0, NMANTA).map((m) => m[1]);
 const NSHARK = self.STUDIO ? 5 : NREEF - NMANTA;
