@@ -18,7 +18,7 @@ const out = dev ? 'dev.html' : 'index.html';
 if (dev) FILES.push('dev.js');
 
 // the studio page's own tools (src/studio/: the creature editor, viewer and sound editor), only in studio.html
-const STUDIO = ['studio/ui.js', 'studio/editor.js', 'studio/viewer.js', 'studio/sound.js'];
+const STUDIO = ['studio/ui.js', 'studio/editor.js', 'studio/viewer.js', 'studio/sound.js', 'studio/behav.js'];
 const read = (files) => files.map((f) => readFileSync(path.join(here, 'src', f), 'utf8')).join('\n');
 const tpl = readFileSync(path.join(here, 'template.html'), 'utf8');
 // everything runs inside one async function; startup errors are shown on screen

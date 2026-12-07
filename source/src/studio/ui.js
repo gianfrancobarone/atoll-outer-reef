@@ -57,7 +57,7 @@ const SX = (() => {
   let cur = null;
   const show = (id) => {
     cur = id; for (const k in T) { T[k].b.classList.toggle('on', k === id); T[k].p.hidden = k !== id; }
-    root.classList.toggle('ed', id === 'editor');
+    root.classList.toggle('ed', id === 'editor' || id === 'behav'); root.dataset.tab = id;
     for (const f of T[id].on) f();
     try { localStorage.atollStudioTab = id; } catch {}
   };

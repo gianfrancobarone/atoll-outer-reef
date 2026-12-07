@@ -451,6 +451,8 @@ const REEF = (() => {
     let k = 0;
     for (let s = 0; s < cnt; s++) {
       const l = s * 8; let cx = e[l], cy = e[l + 1], cz = e[l + 2], r = 3 + e[l + 3];
+      const ES = REEF.edSchool && REEF.edSchool(e[l], e[l + 2]);   // (a school edited in the studio: round its whole path)
+      if (ES) { cx = ES.b[0]; cy = ES.b[1]; cz = ES.b[2]; r = ES.b[3]; }
       for (const pc of pathCull) if (Math.abs(e[l] - pc.x) < .6 && Math.abs(e[l + 2] - pc.z) < .6) {
         if (pc.c) { cx = pc.c[0]; cy = pc.c[1]; cz = pc.c[2]; r = pc.c[3]; } else r = 3 + e[l + 3] + 60;
         break;
@@ -578,7 +580,8 @@ const REEF = (() => {
   const fh = v => { const x = Math.sin(v * 127.1) * 43758.5453; return x - Math.floor(x); };
   // the full list of old fish (once): how many fish each school / group has, so variants come in the right numbers
   const oldCount = new Map(), oldHv = new Map();
-  function setOld(H) {
+  function setOld(H, fresh) {
+    if (fresh) { oldCount.clear(); oldHv.clear(); for (const G of oldGroup.values()) G.rules = null; }   // (the studio: a school's size changed)
     for (let i = 0; i < H.length; i += 8) {
       const k = H[i] * 7919 + H[i + 2];
       oldCount.set(k, (oldCount.get(k) || 0) + 1);
@@ -615,6 +618,18 @@ const REEF = (() => {
           arr[o + 7] += 10 * (sp + 1);                                   // the species travels to the shader in b.w
           if (REEF_SPECIES[sp].oldY != null && !REEF_SPECIES[sp].origMotion) arr[o + 1] = REEF_SPECIES[sp].oldY;   // a species' own depth for its schools
         }
+      }
+      // a school edited in the studio (SCHB, main.js): its fish where its path has them now, as a species on a path
+      // (onPath in vsReefOld), or for a kind no species takes over, as vsFish takes them (a.w < -1)
+      const ES = REEF.edSchool && REEF.edSchool(arr[o], arr[o + 2]);
+      if (ES) {
+        const q = REEF.edFish(ES, arr[o + 4], time);
+        arr[o] = q[0]; arr[o + 1] = q[1]; arr[o + 2] = q[2];
+        if (sp >= 0) { pitchTmp[i * 4] = q[3]; pitchTmp[i * 4 + 1] = q[4]; pitchTmp[i * 4 + 2] = 1; pitchTmp[i * 4 + 3] = q[5]; arr[o + 7] += 1000 * (REEF.motionOff | 0); }
+        else { arr[o + 3] = -2 + q[3]; arr[o + 5] = q[4]; }
+        const dd = hypot(q[0] - CAM[0], q[1] - CAM[1], q[2] - CAM[2]) - 1, k = sp < 0 ? -1 : sp * 3 + (dd < 8 ? 0 : dd < 30 ? 1 : 2);
+        let L = B.get(k); if (!L) B.set(k, (L = [])); L.push(i);
+        continue;
       }
       // where this fish is on its loop now (the same loop as the shader): detail level, and the lift over the rock
       if (sp >= 0 && REEF_SPECIES[sp].origMotion) {   // the game's own motion (vsReefOld does it all): only the detail level here

@@ -149,6 +149,12 @@ sharks and the sardines are put away.
 - **Fish viewer:** pick a creature and get its own actions: the dolphin's leaps, the blacktip's surface swim, a reef
   species alone or as a school on the reef (scared by a passing shark or manta, its school settings tried live), the
   splash sounds, slow motion, and the things that come by out in the world (whales, marlin, sharks, dolphins, sardines).
+- **Behaviours:** how the reef fish schools swim, the same at every detail level (the old reef fish on Low and High
+  and the species that take their place on Ultra share their schools). Pick a fish and which of its schools; a big
+  school's path from above over the sea floor (drag, add or remove waypoints) and its depth along the path between
+  the surface and the bottom; a cloud over the coral grazes round a point you move. Size, spread, speed, depth and
+  bobbing (height, bobs per lap) per school. The edits (`SCHB` in `world.js`) are kept only when downloaded
+  (`atoll-behaviours.json`, for the game and the LLM that adds it); the last download is the studio's default.
 - **Sound editor:** every sound's settings (`SNDP` in `audio.js`) as sliders, with buttons to play each one; copy the
   changed values back into `audio.js`.
 

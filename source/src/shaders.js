@@ -836,14 +836,18 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
   let ta = t * i.b.y + i.b.w * 6.3 + (h.x - .5) * (26. / R);
   let ph = i.b.w * 17.;
   let sm = min(1., R / 9.); let vy = 2.2 * sm;
-  let P = i.a.xyz + vec3f(R * cos(ta), vy * sin(3. * ta + ph), R * .6 * sin(ta));
-  let T = normalize(vec3f(-R * sin(ta), 3. * vy * cos(3. * ta + ph), R * .6 * cos(ta))) * sign(i.b.y);
+  var P = i.a.xyz + vec3f(R * cos(ta), vy * sin(3. * ta + ph), R * .6 * sin(ta));
+  var T = normalize(vec3f(-R * sin(ta), 3. * vy * cos(3. * ta + ph), R * .6 * cos(ta))) * sign(i.b.y);
+  // a school edited in the studio (SCHB, main.js): main.js has each fish where its path takes it (a.w < -1: a.xyz the
+  // place, a.w + 2 the pitch, b.y the heading), its place in the school already in it
+  let ed = R < -1.;
+  if (ed) { let pt = R + 2.; P = i.a.xyz; T = vec3f(cos(pt) * cos(i.b.y), sin(pt), cos(pt) * sin(i.b.y)); }
   var S = normalize(cross(vec3f(0., 1., 0.), T)); var Up = cross(T, S);
   // each fish rolls a little now and then, so its mirror flanks catch the light from above (that is when fish flash)
   let rl = .32 * sin(t * (.9 + h.x) + s * 40.) * sin(t * .37 + s * 17.);
   let S2 = S * cos(rl) + Up * sin(rl); Up = Up * cos(rl) - S * sin(rl); S = S2;
   // clownfish (kind 6) keep within a hand's breadth of their anemone
-  let off = (S * ((h.y - .5) * 5. + sin(t * .6 + s * 40.) * .5) + Up * ((h.z - .5) * 3.2 + cos(t * .5 + s * 31.) * .4)) * mix(.45, 1., sm) * select(1., .1, i.b.w * 6. >= 6.);
+  let off = (S * ((h.y - .5) * 5. + sin(t * .6 + s * 40.) * .5) + Up * ((h.z - .5) * 3.2 + cos(t * .5 + s * 31.) * .4)) * mix(.45, 1., sm) * select(1., .1, i.b.w * 6. >= 6.) * select(1., 0., ed);
   // no two alike: 15% either way in size, and in length, depth and girth
   var l = i.p * i.b.z * (.85 + .3 * h.z) * (vec3f(.85) + .3 * vec3f(hs(s + .13), hs(s + .53), hs(s + .91)));
   l.z += sin(t * 9. + s * 50. + l.x * 5.) * .22 * (.25 * i.b.z - l.x);

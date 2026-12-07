@@ -93,6 +93,14 @@ function buildTerrain(D) {
 }
 
 // ---------------------------------------------------------------- instance stores
+// SCHB: the reef fish schools' behaviour, as edited in the studio (Behaviours tab; empty: as they always were). By
+// school number, in the order of SCH below (its 15 big schools, then the small clouds over the coral, then the
+// clownfish at their anemones: Wd.sch lists them). Each entry may give:
+//   count: fish in the school; path: [[x, y, z], ...], a closed loop the school swims round instead of its circle (a
+//   cloud's loop round its grazing point too); speed: m/s along it; spread: how loose the school is (1 as it was);
+//   bob: [height (m), bobs per lap]; graze: [x, y, z, radius], a cloud's grazing point (the studio makes its path)
+// The same at every detail level: the old reef fish (Low, High) and the species that take their place (Ultra).
+const SCHB = {};
 function makeWorld(D, T, flyPts, POSES) {
   const gi = (x, y, z) => x + NX * (y + NY * z);
   const smp = T.smp;
@@ -402,7 +410,8 @@ function makeWorld(D, T, flyPts, POSES) {
     SCH.push([x, y + rr(1.6, 2.6), z, R, 30 + rnd() * 50 | 0, rr(0.12, 0.17), rnd() < 0.5 ? 1 : -1, 1 + (rnd() * 4 | 0), rr(0.1, 0.22)]);
   }
   SCH.push(...clowns);
-  for (const s of SCH) { const ss = ((s[7] || 0) + rr(0.2, 0.8)) / 6; for (let i = 0; i < s[4]; i++) fish.push(s[0], s[1], s[2], s[3], rnd(), s[6] * 1.9 / s[3] * (s[8] || 1), s[5], ss); }
+  const schR = [];
+  SCH.forEach((s, j) => { const ss = ((s[7] || 0) + rr(0.2, 0.8)) / 6, n = SCHB[j] && SCHB[j].count != null ? SCHB[j].count : s[4]; schR.push([fish.length / 8, n]); for (let i = 0; i < n; i++) fish.push(s[0], s[1], s[2], s[3], rnd(), s[6] * 1.9 / s[3] * (s[8] || 1), s[5], ss); });
   const mantas = [];
   for (const m of MANTAS) mantas.push(...m);
 
@@ -421,7 +430,7 @@ function makeWorld(D, T, flyPts, POSES) {
     for (let c = 0; c < nCells; c++) { const a = L[c]; for (let i = 0; i < a.length; i += 12) { for (let j = 0; j < 12; j++) data[k++] = a[i + j]; lo[c] = min(lo[c], a[i + 1] - 3); hi[c] = max(hi[c], a[i + 1] + 3); } }
     return { data, n, start, lo, hi };
   };
-  return { gy, glints: new Float32Array(glints), chunks: chunks.map(packC), props: props.map(packC), big: pack(big), bigF: pack(big, 2, 1.5), small: pack(small), solids: { data: new Float32Array(sol.data), ranges: sol.ranges }, bubbles: new Float32Array(bubbles), volD, gm, fish: new Float32Array(fish), mantas: new Float32Array(mantas), anem: new Float32Array(anem), snow };
+  return { gy, glints: new Float32Array(glints), chunks: chunks.map(packC), props: props.map(packC), big: pack(big), bigF: pack(big, 2, 1.5), small: pack(small), solids: { data: new Float32Array(sol.data), ranges: sol.ranges }, bubbles: new Float32Array(bubbles), volD, gm, fish: new Float32Array(fish), sch: SCH, schR, mantas: new Float32Array(mantas), anem: new Float32Array(anem), snow };
 }
 
 // ---------------------------------------------------------------- procedural meshes
