@@ -2,6 +2,10 @@
 
 **A coral atoll you can swim around, and off the edge of, right in your browser.**
 
+![Under the surface of the atoll: coral heads and table corals, a blacktip shark swimming by, the reef mirrored in the underside of the waves](site/img/reef-1920.webp)
+
+**[Dive in](https://gianfrancobarone.github.io/atoll-outer-reef/)** · [The project page](https://gianfrancobarone.github.io/atoll-outer-reef/site/)
+
 Atoll: Outer reef is a real-time underwater world that runs in a single HTML file, drawn with WebGPU and no game
 engine or 3D library. You swim freely round a tropical atoll: a sandy lagoon with coral heads, a reef flat, a fore reef
 of spurs and sand grooves, a wreck, and a wall that drops to the sand at 30 m. From there a sand slope falls away for
@@ -26,9 +30,21 @@ water started there; the world, its other creatures and much of the look are new
   under it; from below, Snell's window (the whole sky squeezed into a bright circle overhead, wobbling with the waves)
   inside a mirror, and on Ultra detail a true one: the reef, the fish and the dolphins reflected in the underside of
   the surface, rippling with the waves
+
+<p>
+  <a href="site/img/mirror-1920.webp"><img src="site/img/mirror-960.webp" width="49%" alt="Looking up from the reef at the underside of the surface: a bright patch of sky, and around it the reef reflected in the waves"></a>
+  <a href="site/img/lagoon-1920.webp"><img src="site/img/lagoon-960.webp" width="49%" alt="Looking down through clear shallow water at a blacktip reef shark over seagrass and corals, clouds reflected on the surface"></a>
+</p>
+
 - **Dolphins and their splashes:** spinner dolphins that hunt, breathe and leap (leaps, porpoising, spin leaps), with
   splashes built from where the body really meets the water: threads of water peeling off into drops, a crown of
   spray, foam spreading into lace, rings on the water, a bubble plume below
+
+<p>
+  <a href="site/img/leap-1920.webp"><img src="site/img/leap-960.webp" width="49%" alt="A spinner dolphin leaping clear of a calm blue sea, clouds piled on the horizon"></a>
+  <a href="site/img/pod-1920.webp"><img src="site/img/pod-960.webp" width="49%" alt="A pod of spinner dolphins swimming just under the surface over the edge of the reef"></a>
+</p>
+
 - **Animals with their own behaviour:** each big swimmer has its own route, pace and timing, checked against the rock
   so nothing swims through the reef
 - **Free swim or Scuba:** glide freely (and rise into the air), or dive as a scuba diver with a mask, a dive computer,
@@ -70,6 +86,11 @@ Nothing to install, and it works offline. It needs a browser with **WebGPU**. If
   spinning ring and a twisting column. Half the time a marlin hunts round it: it circles slowly, charges through, the
   school tears open and closes again behind it; after 5-6 charges it goes its way. The school stays until you leave it
   500 m behind
+
+  <p>
+    <a href="site/img/marlin-1920.webp"><img src="site/img/marlin-960.webp" width="49%" alt="A blue marlin circling a towering column of sardines in open water"></a>
+    <a href="site/img/whale-1920.webp"><img src="site/img/whale-1920.webp" width="49%" alt="Seen from far below: a humpback and her calf passing under a patch of light from the surface"></a>
+  </p>
 - **Creatures of the dark** down the slope, from 150 m: shoals of lanternfish with rows of blue lights, and the odd
   black dragonfish with its lights along the flanks and a glowing lure hanging from its chin
 - **Light that dies out with depth** down the endless slope (under water the light is 0.41 of what it is above), and a **torch** that brings back the colours the water takes; a **Light** slider in the menu makes the whole scene brighter or darker (x0.35-2.8) to suit your screen, and is remembered
