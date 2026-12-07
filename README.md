@@ -239,7 +239,7 @@ If loading crashes the tab, or the graphics driver gives up, the page starts aga
 - Everything is drawn with **WebGPU** directly. No game engine or 3D library is used.
 - The ship, the animals and the corals are built from simple mathematical shapes.
 - The sound is synthesized live with the Web Audio API.
-- It's built to run smoothly: about 180 fps at 2560×1440 on an RTX 5070 Ti. On slower hardware it aims for 60 fps by lowering first the resolution and then how far away plants and rocks are drawn, in small steps. The scene is already running, blurred, behind the start menu, so most of that tuning is done before you dive in. A low-end phone (Samsung Galaxy A16) reaches about 20 fps at 670×372 on Low.
+- It's built to run smoothly. On the computer it's developed on, an AMD Ryzen AI Max+ 395 (Strix Halo, with its built-in Radeon 8060S graphics and 128 GB of memory), Ultra detail runs at about 80 fps, drawing at 70% of a 1940×1090 window. A Samsung Galaxy S23+ runs it smoothly on Medium. On slower hardware it aims for 60 fps by lowering first the resolution and then how far away plants and rocks are drawn, in small steps. The scene is already running, blurred, behind the start menu, so most of that tuning is done before you dive in.
 
 ## Make it your own
 
