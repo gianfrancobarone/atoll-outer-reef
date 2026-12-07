@@ -15,7 +15,7 @@ const SX = (() => {
 #sxl { display: grid; grid-template-rows: minmax(120px, 1fr) 0 0; min-width: 0; min-height: 0; }
 #sx.ed #sxl { grid-template-rows: minmax(120px, 1fr) 6px var(--sxh, 34vh); }
 #sxv { position: relative; min-height: 0; overflow: hidden; }
-#sxv canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#sxv canvas { position: absolute; inset: 0; width: 100%; height: 100%; filter: none !important; transform: none !important; }
 #sx2 { display: none; min-height: 0; }
 #sx.ed #sx2 { display: block; }
 #sxp { display: flex; flex-direction: column; min-height: 0; background: #071722; border-left: 1px solid #1d3442; }
@@ -73,5 +73,9 @@ const SX = (() => {
     g.addEventListener('dblclick', () => { root.style.removeProperty('--' + k); save(); SX.resized(); });
   }
   const save = () => { try { const o = {}; for (const k in DEF) { const v = root.style.getPropertyValue('--' + k); if (v) o[k] = v; } localStorage.atollStudioLayout = JSON.stringify(o); } catch {} };
+  // Out of the studio spot (swimming freely, the viewer's schools): Esc, or the mouse let go, only frees the mouse; the
+  // scene stays sharp and live (no menu, no blur), so what the panel changes shows at once. Click the scene to swim again.
+  document.addEventListener('keydown', (e) => { if (e.code === 'Escape' && !e.target.closest('input, textarea, select')) { e.stopPropagation(); if (document.pointerLockElement) document.exitPointerLock(); } }, true);
+  document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && menu) ui(false); });
   return { el, root, view, two, panel, tab, show, T, stat, cur: () => cur, resized: () => {}, onShow: (id, f) => T[id].on.push(f) };
 })();
