@@ -17,24 +17,28 @@ const dev = process.argv.includes('--dev'), readable = dev || process.argv.inclu
 const out = dev ? 'dev.html' : 'index.html';
 if (dev) FILES.push('dev.js');
 
-let js = FILES.map((f) => readFileSync(path.join(here, 'src', f), 'utf8')).join('\n');
+// the studio page's own tools (src/studio/: the creature editor, viewer and sound editor), only in studio.html
+const STUDIO = ['studio/ui.js', 'studio/editor.js', 'studio/viewer.js', 'studio/sound.js'];
+const read = (files) => files.map((f) => readFileSync(path.join(here, 'src', f), 'utf8')).join('\n');
 const tpl = readFileSync(path.join(here, 'template.html'), 'utf8');
 // everything runs inside one async function; startup errors are shown on screen
 const wrap = (body) => `(async()=>{${body}\n})().catch(e=>{console.error(e);document.body.className='l e';document.getElementById('s').textContent=(e.cause?'':'Failed to start: ')+e.message});`;
-
-let html;
-if (readable) {
-  html = tpl.replace('/*SCRIPT*/', () => wrap(js));
-} else {
+const page = (js, keepWgsl = false) => { // (keepWgsl: the studio's, whose editor shows and edits the shader text)
+  if (readable) return tpl.replace('/*SCRIPT*/', () => wrap(js));
   // shrink the WGSL inside /*wgsl*/ template literals, then minify the JS and the page's CSS
   const minWgsl = (s) => s.replace(/\/\/[^\n]*/g, '').replace(/\s+/g, ' ').replace(/ ?([{}()\[\];,:=+\-*\/<>&|!%@]) ?/g, '$1').trim();
-  js = js.replace(/\/\*wgsl\*\/`([^`]*)`/g, (_, w) => '`' + minWgsl(w) + '`');
+  if (!keepWgsl) js = js.replace(/\/\*wgsl\*\/`([^`]*)`/g, (_, w) => '`' + minWgsl(w) + '`');
   const code = transformSync(wrap(js), { minify: true, target: 'es2022', legalComments: 'none' }).code.trim();
   const css = (_, s) => '<style>' + transformSync(s, { loader: 'css', minify: true }).code.trim();
-  html = tpl.replace(/<style>([^]*?)(?=<\/style>)/, css).replace(/>\s+</g, '><').replace('/*SCRIPT*/', () => code).replace(/<script>\s+/, '<script>').replace(/\s+<\/script>/, '</script>');
-}
+  return tpl.replace(/<style>([^]*?)(?=<\/style>)/, css).replace(/>\s+</g, '><').replace('/*SCRIPT*/', () => code).replace(/<script>\s+/, '<script>').replace(/\s+<\/script>/, '</script>');
+};
+const html = page(read(FILES));
 writeFileSync(path.join(here, '..', out), html);
-// studio.html: the same page, opening straight into the studio (developer mode, I) to look at one creature from every side
-if (!dev) writeFileSync(path.join(here, '..', readable ? 'studio-readable.html' : 'studio.html'), html.replace('<script>', '<script>self.STUDIO=1</script><script>').replace(/<title>([^<]*)<\/title>/, '<title>$1 · studio</title>'));
+// studio.html: the same page plus the studio's tools, opening straight into the studio (developer mode, I): the creature
+// editor, the creature viewer and the sound editor round the scene
+if (!dev) {
+  const st = page(read(FILES) + '\n' + read(STUDIO), true).replace('<script>', '<script>self.STUDIO=1</script><script>').replace(/<title>([^<]*)<\/title>/, '<title>$1 · studio</title>');
+  writeFileSync(path.join(here, '..', readable ? 'studio-readable.html' : 'studio.html'), st);
+}
 const gz = gzipSync(Buffer.from(html), { level: 9 }).length;
 console.log(`${out}: ${(html.length / 1024).toFixed(1)} kB${readable ? ' (readable)' : ''}, ${(gz / 1024).toFixed(1)} kB gzipped`);

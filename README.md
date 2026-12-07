@@ -136,6 +136,21 @@ sharks and the sardines are put away.
 | `+` / `-` / `0`, `T` | the light, the torch |
 | `I` | back to swimming |
 
+`studio.html` also has three tools in a panel beside the scene (`source/src/studio/`, built into `studio.html` only):
+
+- **Fish editor:** a reef fish species held in the studio's spot; its shape edited in side, front (cross-section, by
+  stations along the body) and top views under the scene (select several points, move, scale, rotate, soft selection),
+  its colours, look sliders and shader code live. Export copies the changes, or downloads the whole species as a
+  creature file (`<id>.atoll-creature.json`) to give the simulation (and an LLM) to add it. The big creatures come next.
+- **Fish viewer:** pick a creature and get its own actions: the dolphin's leaps, the blacktip's surface swim, a reef
+  species alone or as a school on the reef (scared by a passing shark or manta, its school settings tried live), the
+  splash sounds, slow motion, and the things that come by out in the world (whales, marlin, sharks, dolphins, sardines).
+- **Sound editor:** every sound's settings (`SNDP` in `audio.js`) as sliders, with buttons to play each one; copy the
+  changed values back into `audio.js`.
+
+The bars between the parts can be dragged (double-click: back to their size). In the game the new reef fish species are
+on Ultra detail only; in the studio they are always on.
+
 ## To do
 
 ### Urgent

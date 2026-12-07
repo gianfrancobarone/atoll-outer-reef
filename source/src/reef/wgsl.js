@@ -461,7 +461,7 @@ fn rfMirror(p: vec3f, n: vec3f, V: vec3f, q: vec2f, z: f32, sky: f32, E: vec3f, 
 }
 // Look adjustments per species (REEF_SPECIES[k].look, made in the fish editor; neutral when absent): for the body, the
 // fins and the eye, mirror x / + , extra metal gain +, highlight x, sheen x, light through x, brightness x, saturation x
-fn rfLookK(sp: i32, k: i32) -> vec4f { var t = RF_LOOK; return t[sp * 6 + k]; }
+fn rfLookK(sp: i32, k: i32) -> vec4f { if (sp == RF_EDSP) { return rfEdV(k); } var t = RF_LOOK; return t[sp * 6 + k]; }
 fn rfLook(sp: i32, part: i32, m0: RfMat) -> RfMat {
   var m = m0;
   let gi = select(select(1, 2, part == 6), 0, part == 0);
@@ -486,8 +486,9 @@ fn rfLook(sp: i32, part: i32, m0: RfMat) -> RfMat {
   let fq = fwidth(q.x * 150.) + fwidth(q.y * 115.);
   rfDq = max(fwidth(q.x), fwidth(q.y)); rfOz = i.op.z;
   var tE = RF_EYE; var tT = RF_TAIL; var tPA = RF_PA;
-  let e = tE[sp];
-  rfEr = length(q - e.xy) / e.z; rfTailC = tT[sp]; rfPecC = tPA[sp].xy;
+  var e = tE[sp]; var tc = tT[sp]; var pc = tPA[sp].xy;
+  if (sp == RF_EDSP) { e = rfEdV(6).xyz; tc = rfEdV(7).xy; pc = rfEdV(7).zw; } // (the studio's editor: the edited fish's eye and fin roots, live)
+  rfEr = length(q - e.xy) / e.z; rfTailC = tc; rfPecC = pc;
   var m = rfMat(sp, part, q, sd, i.fw);
   if (i.sc > .5) { m = rfScar(i32(i.sc + .5), part, q, sd, m); }
   m = rfLook(sp, part, m);
@@ -515,7 +516,9 @@ fn rfLook(sp: i32, part: i32, m0: RfMat) -> RfMat {
   return vec4f(fin(fog(c, i.wp, z)).rgb, m.al);
 }
 `;
-function reefWGSL() {
+// ed (the studio's creature editor): the species being edited, its look, eye, fin roots and colours read live from the
+// editor's values (rfEd, binding 13: declared by the studio page); otherwise -1 and nothing read
+function reefWGSL(ed = -1) {
   const S = REEF_SPECIES, N = S.length, f = v => (+v).toFixed(5);
   const arr = (ty, list) => `array<${ty}, ${N}>(${list.join(', ')})`;
   const v2 = a => `vec2f(${f(a[0])}, ${f(a[1])})`, v3 = a => `vec3f(${f(a[0])}, ${f(a[1])}, ${f(a[2])})`, v4 = a => `vec4f(${a.map(f).join(', ')})`;
@@ -537,6 +540,7 @@ function reefWGSL() {
   // (sheen x, light through x, brightness x, saturation x)
   const LK = g => { const o = { mir: 1, mirAdd: 0, metal: 0, spec: 1, sheen: 1, through: 1, bright: 1, sat: 1, ...(g || {}) }; return [v4([o.mir, o.mirAdd, o.metal, o.spec]), v4([o.sheen, o.through, o.bright, o.sat])]; };
   w += `const RF_LOOK = array<vec4f, ${N * 6}>(${S.map(s => ['body', 'fins', 'eye'].map(k => LK((s.look || {})[k])).flat()).flat().join(', ')});\n`;
+  w += `const RF_EDSP: i32 = ${ed};\nfn rfEdV(k: i32) -> vec4f { ${ed >= 0 ? 'return rfEd[k];' : 'return vec4f(0.);'} }\n`;
   w += REEF_CORE_WGSL + '\n';
   for (const s of S) w += s.wgsl + '\n';
   w += 'fn rfMat(sp: i32, part: i32, q: vec2f, sd: f32, fw: f32) -> RfMat {\n';

@@ -62,7 +62,10 @@ const bgl0 = device.createBindGroupLayout({ entries: [
   { binding: 5, visibility: VF, texture: {} }, { binding: 6, visibility: VF, texture: {} },
   { binding: 7, visibility: VF, texture: { viewDimension: '3d' } }, { binding: 8, visibility: VF, texture: {} }, { binding: 9, visibility: VF, texture: {} },
   { binding: 10, visibility: VF, texture: {} }, { binding: 11, visibility: VF, texture: { sampleType: 'unfilterable-float' } },
-  { binding: 12, visibility: VF, texture: {} }] });
+  { binding: 12, visibility: VF, texture: {} },
+  ...(self.STUDIO ? [{ binding: 13, visibility: VF, buffer: {} }] : [])] }); // (13: the studio's creature editor, its live values)
+// (binding 13, the studio only: the creature editor's live values, 160 vec4: the edited species' look, eye, colours)
+const EDB = self.STUDIO ? device.createBuffer({ size: 160 * 16, usage: BU.UNIFORM | BU.COPY_DST }) : null;
 // (binding 10: the mirror's picture, the reef seen in the underside of the surface: Ultra only)
 const tPrev0 = tex(1, 1, HDR, TU.TEXTURE_BINDING);
 // (binding 11: the real stars by night, stars.js; by day nothing)
@@ -81,7 +84,8 @@ const mkBG0 = (u, sh, pv = tPrev0) => device.createBindGroup({ layout: bgl0, ent
   { binding: 0, resource: { buffer: u } }, { binding: 1, resource: sRep }, { binding: 2, resource: sClamp }, { binding: 3, resource: sCmp },
   { binding: 4, resource: sh.createView() }, { binding: 5, resource: tWater.createView() }, { binding: 6, resource: tDetail.createView() },
   { binding: 7, resource: tVol.createView() }, { binding: 8, resource: tMap.createView() }, { binding: 9, resource: tCloud.createView() },
-  { binding: 10, resource: pv.createView() }, { binding: 11, resource: tStar.createView() }, { binding: 12, resource: tMoon.createView() }] });
+  { binding: 10, resource: pv.createView() }, { binding: 11, resource: tStar.createView() }, { binding: 12, resource: tMoon.createView() },
+  ...(EDB ? [{ binding: 13, resource: { buffer: EDB } }] : [])] });
 let bg0 = mkBG0(ubo, tShadow), bg0s = mkBG0(uboS, tDummy);
 // the mirror (Ultra): the scene drawn again, at half size, from the camera's reflection in the plane of the surface
 // (its own uniforms, uboM: the view flipped upside down, the camera at its reflection; mis.w = 1 tells the shaders)
@@ -170,9 +174,12 @@ const pDolphin = LV ? null : scenePipe(mod(W_SURF + DLP_WGSL), 'vsDolphin', 'fsD
 const ibRF = { arrayStride: 64, stepMode: 'instance', attributes: [A(2, 0, 'float32x4'), A(3, 16, 'float32x4'), A(4, 32, 'float32x4'), A(5, 48, 'float32x4')] };
 const ibRFP = { arrayStride: 0, stepMode: 'instance', attributes: [0, 1, 2, 3, 4, 5, 6, 7].map((i) => A(4 + i, i * 16, 'float32x4')) };
 const ibRFT = { arrayStride: 16, stepMode: 'instance', attributes: [A(12, 0, 'float32x4')] };
-const mReef = mod(W_ANIM + reefWGSL());
-const pReef = scenePipe(mReef, 'vsReef', 'fsReef', [vbSolid, ibRF], { a2c: true });
-const pReefOld = scenePipe(mReef, 'vsReefOld', 'fsReef', [vbSolid, ibAnim, ibRFP, ibRFT], { a2c: true });
+// Ultra only (and the studio, where the creature editor works on them); below Ultra the old reef fish as they were.
+// (the studio's: binding 13, the editor's live values (rfEd), and the pipelines it swaps for new ones as you edit)
+const RFON = ULT || !!self.STUDIO;
+const reefCode = (extra = '') => W_ANIM + (self.STUDIO ? '\n@group(0) @binding(13) var<uniform> rfEd: array<vec4f, 160>;\n' : '') + extra;
+let pReef = null, pReefOld = null;
+if (RFON) { const m = mod(reefCode(reefWGSL())); pReef = scenePipe(m, 'vsReef', 'fsReef', [vbSolid, ibRF], { a2c: true }); pReefOld = scenePipe(m, 'vsReefOld', 'fsReef', [vbSolid, ibAnim, ibRFP, ibRFT], { a2c: true }); }
 // the splashes' particles (splash.js): premultiplied blending; (only the dolphins leap, so High only)
 const ibDrag = { arrayStride: 48, stepMode: 'instance', attributes: [A(0, 0, 'float32x4'), A(1, 16, 'float32x4'), A(2, 32, 'float32x4')] };
 const pDrag = LV ? null : scenePipe(mod(S_B + splPartWGSL()), 'vsDrag', 'fsSpl', [ibDrag], { strip: true, blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } }, constants: { SPL_KEEP: [1, 0.6, 0.35][LV] } });
@@ -380,7 +387,14 @@ if (JELLY) meshes.push(JELLY);
 // then the spinner dolphin (Medium and Low: its lighter mesh)
 const DOLPHIN = LV ? null : buildSpinnerDolphin(Mesh, false).build(); if (DOLPHIN) meshes.push(DOLPHIN); // (High only)
 // then the reef fish: three meshes per species, near / middle / far (Medium and Low: the middle one for near too)
-const RFM = REEF_SPECIES.map((S) => [0, 1, 2].map((l) => REEF_GEO.build(Mesh, S.geo, LV ? max(l, 1) : l).build()));
+const RFM = RFON ? REEF_SPECIES.map((S) => [0, 1, 2].map((l) => REEF_GEO.build(Mesh, S.geo, LV ? max(l, 1) : l).build())) : [];
+const RFOV = []; // (the studio's editor: a species being edited, drawn from its own mesh { vb, ib, n })
+// one draw of a reef species: from the shared buffers, or (being edited) its own
+const rfDraw = (r, s, lod, n, o) => {
+  const V = RFOV[s];
+  if (V) { r.setVertexBuffer(0, V.vb); r.setIndexBuffer(V.ib, 'uint32'); r.drawIndexed(V.n, n, 0, 0, o); }
+  else { const M = RFM[s][lod]; r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32'); r.drawIndexed(M.ib.length, n, M.i0, M.v0, o); }
+};
 for (const s of RFM) meshes.push(...s);
 let nV = 0, nI = 0;
 for (const m of meshes) { m.v0 = nV; m.i0 = nI; nV += m.nv; nI += m.ib.length; }
@@ -405,8 +419,8 @@ const ibRFT0 = buf(new Float32Array(Wd.fish.length / 2 + 512), BU.VERTEX), ibRFT
 REEF.env.solid = (x, y, z) => y < sandH(x, z) || (abs(x) < 148 && abs(z) < 148 && sdAt(x, y, z) > 0);
 REEF.env.visible = (x, y, z, r, far) => inView(x, y, z, r, far);
 REEF.env.rock = (x, y, z) => y >= sandH(x, z) && abs(x) < 148 && abs(z) < 148 && sdAt(x, y, z) > 0;
-REEF.setOld(Wd.fish);
-{
+if (RFON) REEF.setOld(Wd.fish);
+if (RFON) {
   const ob = (d, o, n, M) => n && REEF.addObstacles(d, o, n, M.vb);
   for (let i = 0; i < 12; i++) { const g = Wd.solids.ranges[i]; ob(Wd.solids.data, g[0], g[1], meshes[i]); }
   for (let i = 0; i < NCHUNK; i++) ob(Wd.chunks[i].data, 0, Wd.chunks[i].n, meshes[14 + i]);
@@ -1096,9 +1110,11 @@ function render() {
   m[56] = NIGHTX * EXPO * (0.6 + 0.4 * ek) * (1 + 0.9 * ed) * (UWL + (1 - UWL) * uw) * F[LITE] * (1 + (OPENX - 1) * opnE * (1 - uw)); m[57] = RAYS; m[58] = det;
   torchAim(); swimmers(); blacktips(); jellies(); dolphins(); if (stu) studioUB(); wakeUB();
   // the reef fish: the big animals they shy from, then their swimming (REEF.inst sent once for the mirror and the scene)
-  REEF.setPreds(reefPreds()); Q.writeBuffer(ibRFPB, 0, REEF.preds);
-  REEF.update(F[DT], F[TIME], [F[CX], F[CY], F[CZ]]);
-  if (REEF.n) Q.writeBuffer(ibRFB, 0, REEF.inst, 0, REEF.n * 16);
+  if (RFON) {
+    REEF.setPreds(reefPreds()); Q.writeBuffer(ibRFPB, 0, REEF.preds);
+    REEF.update(F[DT], F[TIME], [F[CX], F[CY], F[CZ]]);
+    if (REEF.n) Q.writeBuffer(ibRFB, 0, REEF.inst, 0, REEF.n * 16);
+  }
   SPL.upload(UB, SPO, F[TIME], F[CX], F[CY], F[CZ]); // (the live splashes)
   // the mirror (Ultra): under the water, while the surface can be in view (the top of the screen looking up) and not deep
   const mirOn = ULT && cy < 0 && cy > -80 && fy + uy * TANH > 0;
@@ -1165,7 +1181,7 @@ function render() {
   }
   brk(4);
   // (the mantas and the reef fish: only those in view are sent, copied each frame into the buffers)
-  const nMv = stu ? 0 : cullCopy(Wd.mantas, nManta, MV, 4, 1, 250), nFv = REEF.cullFish(Wd.fish, nFish, FV, inView); // (the reef fish: schools on a path tested round their whole path)
+  const nMv = stu ? 0 : cullCopy(Wd.mantas, nManta, MV, 4, 1, 250), nFv = RFON ? REEF.cullFish(Wd.fish, nFish, FV, inView) : cullCopy(Wd.fish, nFish, FV, 3, 1, 150); // (the reef fish: schools on a path tested round their whole path)
   const ibMa = MM ? ibMantaM : ibManta, ibFi = MM ? ibFishM : ibFish;
   if (nMv) { Q.writeBuffer(ibMa, 0, MV, 0, nMv * 8); r.setPipeline(pManta); r.setVertexBuffer(1, ibMa); r.drawIndexed(MANTA.ib.length, nMv, MANTA.i0, MANTA.v0, 0); }
   // the whales and the marlin: the instance number picks the swimmer
@@ -1179,7 +1195,7 @@ function render() {
   if (nBT && !stu) { r.setPipeline(pShark); r.setVertexBuffer(1, ibShark); r.drawIndexed(SHARK.ib.length, nBT, SHARK.i0, SHARK.v0, 0); }
   if (nD) { r.setPipeline(pDolphin); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, ibDolph); r.setIndexBuffer(ibMesh, 'uint32'); r.drawIndexed(DOLPHIN.ib.length, nD, DOLPHIN.i0, DOLPHIN.v0, 0); }
   // the reef fish's own groups: one instanced draw per species and detail with fish in view (sent once a frame, render())
-  if (REEF.n) { r.setPipeline(pReef); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, ibRFB); r.setIndexBuffer(ibMesh, 'uint32'); for (const k of REEF.segs) { const M = RFM[k.s][k.lod]; r.drawIndexed(M.ib.length, k.n, M.i0, M.v0, k.o); } }
+  if (RFON && REEF.n) { r.setPipeline(pReef); r.setVertexBuffer(1, ibRFB); for (const k of REEF.segs) rfDraw(r, k.s, k.lod, k.n, k.o); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32'); }
   if (!stu && UB[SCO + 3] > 0 && inView(UB[SCO], UB[SCO + 1], UB[SCO + 2], 30, 200)) { r.setPipeline(pSard); r.drawIndexed(FISH.ib.length, NSARD, FISH.i0, FISH.v0, 0); }
   // the deep ones below 150 m, lanternfish and dragonfish (cells round the camera, in the shaders)
   // (one more cell / instance: the ones called up in developer mode)
@@ -1187,14 +1203,15 @@ function render() {
   if (F[CY] < -100 || DV[7]) { r.setPipeline(pDragon); r.drawIndexed(DRAGON.ib.length, 28, DRAGON.i0, DRAGON.v0, 0); }
   // the old reef fish: the kinds a reef species replaces (REEF_SPECIES[k].old) drawn as that species (same home points,
   // numbers and loops), the others as they were (REEF.oldSort: sorted by species, each one's pitch in REEF.oldPitch)
-  if (nFv) {
+  if (nFv && !RFON) { Q.writeBuffer(ibFi, 0, FV, 0, nFv * 8); r.setPipeline(pFish); r.setVertexBuffer(1, ibFi); r.drawIndexed(FISH.ib.length, nFv, FISH.i0, FISH.v0, 0); }
+  else if (nFv) {
     REEF.oldSort(FV, nFv);
     const ibTh = MM ? ibRFTM : ibRFT0;
     Q.writeBuffer(ibFi, 0, FV, 0, nFv * 8); Q.writeBuffer(ibTh, 0, REEF.oldPitch, 0, nFv * 4);
     r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, ibFi); r.setVertexBuffer(2, ibRFPB); r.setVertexBuffer(3, ibTh); r.setIndexBuffer(ibMesh, 'uint32');
     for (const k of REEF.oldSegs) {
       if (k.sp < 0) { r.setPipeline(pFish); r.drawIndexed(FISH.ib.length, k.n, FISH.i0, FISH.v0, k.o); }
-      else { const M = RFM[k.sp][k.lod]; r.setPipeline(pReefOld); r.drawIndexed(M.ib.length, k.n, M.i0, M.v0, k.o); }
+      else { r.setPipeline(pReefOld); rfDraw(r, k.sp, k.lod, k.n, k.o); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32'); }
     }
   }
   brk(5);
@@ -2069,9 +2086,17 @@ let stu = false, stK = 2, stYaw = 2.3, stPit = -0.12, stD = 4, stX = 0, stY = 0,
 // stT*: its heading, pitched)
 // 6: the dolphin (High detail only): O's lone dolphin, but swimming straight on from the studio's spot near the surface,
 // leaping each kind in turn, with the camera following it (stDol)
+// a reef species in the studio (stReef: its number, -1 none): one fish held at the studio's spot (REEF.inspect), the
+// camera round it as round the others; the creature editor and viewer pick it
+let stReef = -1, stAnim = 'cruise'; // (stAnim: how it swims, the studio's viewer: cruise, burst, turn, graze)
+const stRI = { species: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, L: 0.2, anim: 'cruise', speed: 1 };
+const reefL = (k) => { const b = REEF_SPECIES[k].beh; return (b.size[0] + b.size[1]) / 2; };
+const stS = () => (stReef >= 0 ? [REEF_SPECIES[stReef].name, 99, reefL(stReef), 0.8, 0.35] : STU[stK]);
+const studioReef = (k) => { if (stDol) { stDol = false; SOLO.on = false; } stSurf = stTop = false; stReef = k; const L = reefL(k); stD = L * 2.4 + 0.25; F[DEVT] = 1; };
 let stDol = false, stSurf = false, stTop = false, stA = 0, stSX = 0, stSY = 0, stSZ = 0, stTx = 1, stTy = 0, stTz = 0;
 const STR = 20;
 const studioPick = (k) => {
+  stReef = -1;
   if (k === 5) { if (!NDL) return; stSurf = stTop = false; stDol = true; dolphinLeap(stX, stZ); SOLO.man = true; SOLO.line = true; Object.assign(SOLO.d, { x: stX - 20, z: stZ, hx: 1, hz: 0, jNext: 1e9 }); stD = 12; stPit = 0.12; wkReset(); F[DEVT] = 1; return; }
   if (stDol) { stDol = false; SOLO.on = false; }
   if (k !== 2) stSurf = stTop = false; stK = k; const L = STU[k][2]; stD = L * 1.5 + 0.8; F[DEVT] = 1;
@@ -2089,7 +2114,7 @@ function studioOn(on) {
 }
 // each frame, after the swim: the camera on its sphere round the creature, the creature's own swim in place
 function studio(dt) {
-  const s = STU[stK], L = s[2];
+  const s = stS(), L = s[2];
   stYaw += (kr - kl) * dt * 1.2; stPit += (kf - kb) * dt * 0.8; stPit = stPit < -1.45 ? -1.45 : stPit > 1.45 ? 1.45 : stPit;
   stY += (ku - kd) * dt * (ks ? 12 : stY > -3 ? 0.5 : 3); // (slowly near the surface, for the waterline)
   floorBelow(stX, stY, stZ); const lo = F[FLR] + L * 0.35 + 0.4, hi = L * 0.2; stY = stY < lo ? lo : stY > hi ? hi : stY; // (E takes it up through the surface and out of the water, to look at the waterline)
@@ -2107,6 +2132,9 @@ function studio(dt) {
     tx = stSX; ty = stSY; tz = stSZ;
   } else if (stDol) { tx = SOLO.p[0]; ty = SOLO.p[1]; tz = SOLO.p[2]; } // (following the dolphin)
   else if (stK === 2 || stK === 4) sharkWake(stX + stOff, stY, stZ, 1, 0, L, stPh, 0); // (a shark brought up to the surface leaves a wake as W / S swim it)
+  // (a reef fish: held at the spot, head along +x, swimming in place or still)
+  if (stReef >= 0) { Object.assign(stRI, { species: stReef, x: stX + stOff, y: stY, z: stZ, L, anim: stSwim ? stAnim : 'hover' }); REEF.inspect = [stRI]; tx = stX + stOff; }
+  else if (REEF.inspect && REEF.inspect[0] === stRI) REEF.inspect = null;
   const cp = cos(stPit);
   lookAt(tx + cos(stYaw) * cp * stD, ty + sin(stPit) * stD, tz + sin(stYaw) * cp * stD, tx, ty, tz);
   F[VX] = F[VY] = F[VZ] = 0;
@@ -2114,22 +2142,22 @@ function studio(dt) {
 // the creature in the first swimmer's place (head along +x), every other swimmer put away
 function studioUB() {
   for (let i = 0; i < BIGS.length; i++) UB[68 + i * 12 + 3] = 0;
-  const s = STU[stK];
+  const s = stS();
   UB[68] = stX + stOff; UB[69] = stY; UB[70] = stZ; UB[71] = s[2]; UB[72] = 1; UB[73] = 0; UB[74] = 0; UB[75] = 0;
   if (stSurf) { UB[68] = stSX; UB[69] = stSY; UB[70] = stSZ; UB[72] = stTx; UB[73] = stTy; UB[74] = stTz; UB[75] = -s[2] / STR; } // (the circle's bend)
   UB[76] = s[1]; UB[77] = stPh; UB[78] = 0.37; UB[79] = s[1] === 4 ? 1.2 : 1;
-  if (stDol) UB[71] = 0; // (the dolphin alone)
+  if (stDol || stReef >= 0) UB[71] = 0; // (the dolphin alone; a reef fish alone)
 }
 canvas.addEventListener('mousedown', (e) => { if (stu && e.button === 0) stDrag = true; });
 addEventListener('mouseup', (e) => { if (e.button === 0) stDrag = false; });
 addEventListener('mousemove', (e) => { if (stu && stDrag) { stYaw += e.movementX * 0.008; stPit += e.movementY * 0.006; } });
-canvas.addEventListener('wheel', (e) => { if (!stu) return; e.preventDefault(); const L = STU[stK][2]; stD *= exp(e.deltaY * 0.001); stD = stD < L * 0.35 ? L * 0.35 : stD > L * 10 ? L * 10 : stD; }, { passive: false });
+canvas.addEventListener('wheel', (e) => { if (!stu) return; e.preventDefault(); const L = stS()[2]; stD *= exp(e.deltaY * 0.001); stD = stD < L * 0.35 ? L * 0.35 : stD > L * 10 ? L * 10 : stD; }, { passive: false });
 
 // ---------------------------------------------------------------- developer mode (Ctrl+D)
 let dev = false, TSC = 1;
 const devPanel = () => {
   if (stu) {
-    const s = STU[stK]; floorBelow(stX, stY, stZ);
+    const s = stS(); floorBelow(stX, stY, stZ);
     const sf = stSurf ? `surface swim${stTop ? ', all the way round at the surface' : ''}: ${(-stSY).toFixed(2)} m down, fin ${(finOut(stSY, s[2]) * 100).toFixed(0)}% out, ${(stA % (TAU * STR)).toFixed(0)} of ${(TAU * STR).toFixed(0)} m round` : '';
     const spd = TSC === 1 ? '' : `  ·  SLOW MOTION 1/${1 / TSC}`, JN = ['leap', 'porpoising', 'spin leap', 'tail-over-head'];
     if (stDol) dv.textContent = `STUDIO  ·  spinner dolphin, 2 m long  ·  ${SOLO.d && SOLO.d.J ? `leaping: ${JN[SOLO.type]}` : SOLO.d && SOLO.d.prep ? `speeding up for: ${JN[SOLO.type]}` : (SOLO.hold ? 'held, swimming on the spot' : 'swimming on') + (SOLO.man ? ', waiting for you' : `, next: ${JN[SOLO.type]}`)}  ·  ${(-SOLO.p[1]).toFixed(2)} m down${spd}\n`
@@ -2312,6 +2340,7 @@ const key = (e, v) => {
 addEventListener('contextmenu', (e) => e.preventDefault()); // the right button is the torch
 canvas.addEventListener('mousedown', (e) => { if (e.button === 2 && !menu) { sound(); torchT(); } });
 addEventListener('keydown', (e) => {
+  if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable]')) return; // (typing in a panel: not a game key)
   if (e.ctrlKey && e.code === 'KeyD') { e.preventDefault(); if (!e.repeat) devT(); return; } // developer mode (not a bookmark)
   if (menu && e.code !== 'KeyH' && e.code !== 'KeyM') return; sound(); key(e, 1);
 });
