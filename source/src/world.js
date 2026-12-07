@@ -792,7 +792,21 @@ const pl = (T, x) => { let i = 0; while (i < T.length - 2 && T[i + 1][0] < x) i+
 // the first dorsal; a tall, narrow tail stock running straight on into the tail. Every fin is a closed foil whose root
 // is buried in the body. Parts as for the whale: 1 body, .75 dorsal fins and the anal fin, .5 pectoral and pelvic
 // fins, .25 the tail. (The mouth, eye and gill slits are painted on, in fsBig.)
-function meshShark() {
+// SHK: the blacktip's (and the grey reef shark's) shape as numbers, the studio's creature editor edits them
+// (body: [p, half depth, half width, centre height (optional)]; the fins: where their roots and tips are, as fractions
+// of the length back from the snout (p), heights and drops as fractions of the length; see meshShark for each)
+const SHK = {
+  body: null, // (below: S)
+  dorsal: { lead0: 0.355, lead: 0.09, leadPow: 0.9, trail0: 0.475, trail: 0.03, trailPow: 0.6, cap: 0.74, height: 0.108, thick: 0.012 },
+  dorsal2: { lead0: 0.66, lead: 0.03, trail0: 0.71, trail: 0.01, height: 0.027, thick: 0.005 },
+  anal: { lead0: 0.66, lead: 0.03, trail0: 0.71, trail: 0.01, height: 0.027, thick: 0.005 },
+  pec: { lead0: 0.255, lead: 0.145, leadPow: 1.6, trail0: 0.36, trail: 0.04, bow: 0.02, cap: 0.76, y0: -0.035, drop: 0.1, z0: 0.045, out: 0.135, thick: 0.014 },
+  pel: { lead0: 0.53, lead: 0.04, trail0: 0.59, y0: -0.04, drop: 0.02, z0: 0.015, out: 0.04, thick: 0.006 },
+  tailUp: null, tailLo: null, tailThick: 0.016, // (below: UP, LO)
+  lowLobe: { y0: -0.006, drop: 0.064, front0: 0.79, front: 0.05, back0: 0.875, back: 0.035, thick: 0.012 },
+  throat: 0.405,
+};
+function meshShark(SK = SHK) {
   const m = new Mesh();
   // p: half depth, half width
   // (the snout a rounded cap: over its first 5% the width grows nearly as the square root of the distance from the
@@ -802,7 +816,8 @@ function meshShark() {
     [0.125, 0.0438, 0.07], [0.15, 0.05, 0.074], [0.2, 0.058, 0.08], [0.25, 0.064, 0.076], [0.3, 0.068, 0.074], [0.35, 0.07, 0.071], [0.4, 0.071, 0.0675],
     [0.45, 0.07, 0.0605], [0.5, 0.06, 0.0545], [0.55, 0.054, 0.05], [0.6, 0.048, 0.0425], [0.65, 0.037, 0.0365], [0.7, 0.034, 0.031], [0.75, 0.02, 0.025],
     [0.78, 0.017, 0.019], [0.82, 0.015, 0.012], [0.86, 0.012, 0.007], [0.88, 0.006, 0.004]];
-  const P = S.slice().reverse().map(([p, h, wd]) => [0.5 - p, h, wd, 0]);
+  if (!SHK.body) SHK.body = S;
+  const P = SK.body.slice().sort((a, b) => b[0] - a[0]).map(([p, h, wd, yc]) => [0.5 - p, h, wd, yc || 0]);
   const half = (p) => profAt(P, 0.5 - p);
   loft(m, P, 170, 72, 1, 0.96, 0.08); // (finely: the mouth's opening is drawn by where its points lie, jaw() in shaders.js)
   const th = (v) => pow(sin(PI * v), 0.75); // thickness across a chord: none at either edge
@@ -822,13 +837,13 @@ function meshShark() {
   // hidden part, .1-.32 the arc, then
   // the fin proper up to its apex
   const fil = (u, V) => {
-    const edges = (s) => capped(s, 0.74, (w) => [0.355 + 0.09 * pow(w, 0.9), 0.475 - 0.03 * pow(w, 0.6)]);
-    const finY = (q, v) => q[3] + q[1] - 0.012 + v * 0.108, finT = (v) => 0.012 * pow(1 - v, 0.7) * th(u);
+    const D = SK.dorsal, edges = (s) => capped(s, D.cap, (w) => [D.lead0 + D.lead * pow(w, D.leadPow), D.trail0 - D.trail * pow(w, D.trailPow)]);
+    const finY = (q, v) => q[3] + q[1] - 0.012 + v * D.height, finT = (v) => D.thick * pow(1 - v, 0.7) * th(u);
     // where the fin's face meets the arc: found from the foot's chord (two rounds are plenty)
     let [pl_, pt] = edges(0.15), q = half(mix(pt, pl_, u)), top = q[3] + q[1], rc = q[2] * q[2] / q[1], rf = 0.012 * pow(th(u), 0.5), vf = 0.15, t0 = finT(vf), yf = top;
     for (let it = 0; it < 2; it++) {
       yf = top - rc + sqrt(max(0, (rc + rf) ** 2 - (t0 + rf) ** 2));
-      vf = clamp((yf - top + 0.012) / 0.108, 0, 0.6); [pl_, pt] = edges(vf); q = half(mix(pt, pl_, u)); top = q[3] + q[1]; rc = q[2] * q[2] / q[1]; t0 = finT(vf);
+      vf = clamp((yf - top + 0.012) / D.height, 0, 0.6); [pl_, pt] = edges(vf); q = half(mix(pt, pl_, u)); top = q[3] + q[1]; rc = q[2] * q[2] / q[1]; t0 = finT(vf);
     }
     const x = 0.5 - mix(pt, pl_, u);
     if (V >= 0.32) { // the fin proper
@@ -858,7 +873,7 @@ function meshShark() {
   // the body, open or shut, and what shows through the open mouth is its dark, not the water beyond (part 0, painted
   // near black in fsBig)
   {
-    const xd = 0.405, q = half(0.5 - xd), K = 48, ctr = m.v(xd, q[3], 0, 0), r = [];
+    const xd = SK.throat, q = half(0.5 - xd), K = 48, ctr = m.v(xd, q[3], 0, 0), r = [];
     for (let k = 0; k < K; k++) {
       const a = k / K * TAU, sn = sin(a), cs = cos(a);
       r.push(m.v(xd, q[3] + 0.955 * q[1] * Math.sign(sn) * pow(abs(sn), 0.96) * (sn < 0 ? 1 - 0.08 : 1), 0.955 * q[2] * Math.sign(cs) * pow(abs(cs), 0.96), 0));
@@ -866,35 +881,38 @@ function meshShark() {
     for (let k = 0; k < K; k++) m.tri(ctr, r[k], r[(k + 1) % K]);
   }
   // second dorsal and anal fin, small, p .66-.71
-  for (const sy of [1, -1]) foil(m, 6, 6, (u, v) => {
-    const pl_ = 0.66 + 0.03 * v, pt = 0.71 - 0.01 * pow(v, 0.6), p = mix(pt, pl_, u), q = half(p);
-    return [[0.5 - p, sy * (q[1] - 0.006 + v * 0.027), 0], [0, 0, 0.005 * pow(1 - v, 0.7) * th(u)]];
+  for (const [F, sy] of [[SK.dorsal2, 1], [SK.anal, -1]]) foil(m, 6, 6, (u, v) => {
+    const pl_ = F.lead0 + F.lead * v, pt = F.trail0 - F.trail * pow(v, 0.6), p = mix(pt, pl_, u), q = half(p);
+    return [[0.5 - p, q[3] + sy * (q[1] - 0.006 + v * F.height), 0], [0, 0, F.thick * pow(1 - v, 0.7) * th(u)]];
   }, 0.75);
   for (const sd of [1, -1]) {
     // pectorals: broad and falcate, root p .26-.36 low on the flank, tip out 0.18 and down 38 degrees, at p .40
     // (the tip rounded: the outer quarter of the span an elliptic cap)
     foil(m, 26, 10, (u, v) => {
-      const [pl_, pt] = capped(u, 0.76, (s) => [0.255 + 0.145 * pow(s, 1.6), 0.36 + 0.04 * s - 0.02 * sin(PI * s)]), p = mix(pt, pl_, v);
-      return [[0.5 - p, -0.035 - 0.1 * u, sd * (0.045 + 0.135 * u)], [0, 0.014 * pow(1 - u, 0.6) * th(v), 0]];
+      const F = SK.pec, [pl_, pt] = capped(u, F.cap, (s) => [F.lead0 + F.lead * pow(s, F.leadPow), F.trail0 + F.trail * s - F.bow * sin(PI * s)]), p = mix(pt, pl_, v);
+      return [[0.5 - p, F.y0 - F.drop * u, sd * (F.z0 + F.out * u)], [0, F.thick * pow(1 - u, 0.6) * th(v), 0]];
     }, 0.5);
     // pelvic fins, small, p .53-.59
     foil(m, 6, 6, (u, v) => {
-      const pl_ = 0.53 + 0.04 * u, pt = 0.59, p = mix(pt, pl_, v);
-      return [[0.5 - p, -0.04 - 0.02 * u, sd * (0.015 + 0.04 * u)], [0, 0.006 * pow(1 - u, 0.6) * th(v), 0]];
+      const F = SK.pel, pl_ = F.lead0 + F.lead * u, pt = F.trail0, p = mix(pt, pl_, v);
+      return [[0.5 - p, F.y0 - F.drop * u, sd * (F.z0 + F.out * u)], [0, F.thick * pow(1 - u, 0.6) * th(v), 0]];
     }, 0.5);
   }
   // the tail: upper lobe from the stock (p .78) up to its tip (p 1, 0.13 up), its lower edge rising from the fork
   // (p .875) with the notch near the tip; lower lobe from the stock down to its point (p .84, 0.07 down)
   const UP = [[0.78, 0.016], [0.825, 0.038], [0.875, 0.061], [0.925, 0.09], [0.975, 0.115], [1, 0.13]];
   const LO = [[0.78, -0.016], [0.875, -0.004], [0.925, 0.042], [0.945, 0.066], [0.955, 0.06], [0.975, 0.085], [1, 0.13]];
+  if (!SHK.tailUp) { SHK.tailUp = UP; SHK.tailLo = LO; }
+  const TU = SK.tailUp.slice().sort((a, b) => a[0] - b[0]), TL = SK.tailLo.slice().sort((a, b) => a[0] - b[0]);
+  const p0 = min(TU[0][0], TL[0][0]), p1 = max(TU[TU.length - 1][0], TL[TL.length - 1][0]);
   foil(m, 22, 8, (u, v) => {
-    const p = 0.78 + 0.22 * u, yu = pl(UP, p), yl = pl(LO, p);
-    return [[0.5 - p, mix(yl, yu, v), 0], [0, 0, 0.016 * pow(1 - u, 0.8) * th(v)]];
+    const p = p0 + (p1 - p0) * u, yu = pl(TU, p), yl = pl(TL, p);
+    return [[0.5 - p, mix(yl, yu, v), 0], [0, 0, SK.tailThick * pow(1 - u, 0.8) * th(v)]];
   }, 0.25);
   foil(m, 10, 8, (u, v) => {
     // u from the root down to the point; v across, from the trailing edge (back, the fork) to the leading edge
-    const y = -0.006 - 0.064 * u, pf = 0.79 + 0.05 * pow(u, 0.8), pb = 0.875 - 0.035 * pow(u, 0.9), p = mix(pb, pf, v);
-    return [[0.5 - p, y, 0], [0, 0, 0.012 * pow(1 - u, 0.8) * th(v)]];
+    const F = SK.lowLobe, y = F.y0 - F.drop * u, pf = F.front0 + F.front * pow(u, 0.8), pb = F.back0 - F.back * pow(u, 0.9), p = mix(pb, pf, v);
+    return [[0.5 - p, y, 0], [0, 0, F.thick * pow(1 - u, 0.8) * th(v)]];
   }, 0.25);
   return m;
 }

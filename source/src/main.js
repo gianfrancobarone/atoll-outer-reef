@@ -157,9 +157,9 @@ const pFish = scenePipe(mAnim, 'vsFish', 'fsFish', [vbSolid, ibAnim]);
 const pManta = scenePipe(mAnim, 'vsManta', 'fsManta', [vbSolid, ibAnim]);
 // (alpha to coverage: a fragment's alpha decides how many of a pixel's samples it covers, so the marlin's thin fins
 // let what is behind them through, without sorting; with no multisampling they are simply opaque)
-const pBig = scenePipe(mAnim, 'vsBig', 'fsBig', [vbSolid], { a2c: true });
-const pShark = scenePipe(mAnim, 'vsShark', 'fsBig', [vbSolid, ibAnim], { a2c: true }), // (a2c: the open mouth's gap, as pBig)
-  pDragon = scenePipe(mAnim, 'vsDragon', 'fsBig', [vbSolid], { a2c: true }); // (see-through fins)
+let pBig = scenePipe(mAnim, 'vsBig', 'fsBig', [vbSolid], { a2c: true }); // (let: the studio's editor swaps these for new ones as you edit a big creature)
+let pShark = scenePipe(mAnim, 'vsShark', 'fsBig', [vbSolid, ibAnim], { a2c: true }); // (a2c: the open mouth's gap, as pBig)
+const pDragon = scenePipe(mAnim, 'vsDragon', 'fsBig', [vbSolid], { a2c: true }); // (see-through fins)
 const pSard = scenePipe(mAnim, 'vsSard', 'fsFish', [vbSolid]), pLantern = scenePipe(mAnim, 'vsLantern', 'fsFish', [vbSolid]);
 // (the surface: blended over what is under it, the colour it gives plus what is there times its alpha (from above, how
 // much shows through; from below, 0: none), drawn last)
@@ -411,6 +411,15 @@ const ibFish = buf(Wd.fish, BU.VERTEX), ibManta = buf(Wd.mantas, BU.VERTEX), ibF
 const ibGl = buf(Wd.glints, BU.VERTEX), nGl = Wd.glints.length / 8;
 const nFish = Wd.fish.length / 8, nManta = Wd.mantas.length / 8, nBub = Wd.bubbles.length / 8, nSnow = Wd.snow.length / 4;
 const MANTA = meshes[12], FISH = meshes[13], WHALE = meshes[58], MARLIN = meshes[59], SHARK = meshes[60], DRAGON = meshes[61];
+// (the studio's creature editor: a big creature being edited, drawn from its own mesh { vb, ib, n } in place of its
+// shared one, wherever it is drawn)
+const BIGOV = new Map();
+const bigDraw = (r, m, n, o) => {
+  const V = BIGOV.get(m);
+  if (!V) { r.drawIndexed(m.ib.length, n, m.i0, m.v0, o); return; }
+  r.setVertexBuffer(0, V.vb); r.setIndexBuffer(V.ib, 'uint32'); r.drawIndexed(V.n, n, 0, 0, o);
+  r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
+};
 const MV = new Float32Array(Wd.mantas.length + 8), FV = new Float32Array(Wd.fish.length + 8), NSARD = LV > 1 ? 6000 : 16000;
 // the reef fish's buffers: REEF's groups, the predators, the old fish's pitch (one each for the mirror, as for the fish)
 const ibRFB = buf(REEF.inst, BU.VERTEX), ibRFPB = buf(REEF.preds, BU.VERTEX);
@@ -1186,13 +1195,13 @@ function render() {
   if (nMv) { Q.writeBuffer(ibMa, 0, MV, 0, nMv * 8); r.setPipeline(pManta); r.setVertexBuffer(1, ibMa); r.drawIndexed(MANTA.ib.length, nMv, MANTA.i0, MANTA.v0, 0); }
   // the whales and the marlin: the instance number picks the swimmer
   r.setPipeline(pBig);
-  if (stu) { const m = STM[stK]; r.drawIndexed(m.ib.length, 1, m.i0, m.v0, 0); }
+  if (stu) bigDraw(r, STM[stK], 1, 0);
   else for (let i = 0; i < BIGS.length; i++) {
     const o = 68 + i * 12, sz = UB[o + 3];
     if (sz <= 0 || !inView(UB[o], UB[o + 1], UB[o + 2], sz * 0.75, 320)) continue; // (not there, behind you or lost in the blue)
-    const k = BIGS[i][1], m = k === 4 ? SHARK : k ? MARLIN : WHALE; r.drawIndexed(m.ib.length, 1, m.i0, m.v0, i);
+    const k = BIGS[i][1]; bigDraw(r, k === 4 ? SHARK : k ? MARLIN : WHALE, 1, i);
   }
-  if (nBT && !stu) { r.setPipeline(pShark); r.setVertexBuffer(1, ibShark); r.drawIndexed(SHARK.ib.length, nBT, SHARK.i0, SHARK.v0, 0); }
+  if (nBT && !stu) { r.setPipeline(pShark); r.setVertexBuffer(1, ibShark); bigDraw(r, SHARK, nBT, 0); }
   if (nD) { r.setPipeline(pDolphin); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, ibDolph); r.setIndexBuffer(ibMesh, 'uint32'); r.drawIndexed(DOLPHIN.ib.length, nD, DOLPHIN.i0, DOLPHIN.v0, 0); }
   // the reef fish's own groups: one instanced draw per species and detail with fish in view (sent once a frame, render())
   if (RFON && REEF.n) { r.setPipeline(pReef); r.setVertexBuffer(1, ibRFB); for (const k of REEF.segs) rfDraw(r, k.s, k.lod, k.n, k.o); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32'); }

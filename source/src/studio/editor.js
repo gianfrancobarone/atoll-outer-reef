@@ -69,6 +69,17 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   const clone = (o) => JSON.parse(JSON.stringify(o, (k, v) => (k === '_f' ? undefined : v)));
   const ORIG = SP.map((s) => ({ geo: clone(s.geo), swim: clone(s.swim), look: clone(s.look || {}), wgsl: s.wgsl }));
   let sel = 0, cols = [], compiling = false, again = false;
+  // what is being edited: a reef species (sel), or a big creature (mode 'shark': SHK and its branch of fsBig)
+  let mode = 'reef';
+  const SHB0 = W_ANIM.indexOf('  } else if (kind == 2) {\n'), SHB1 = W_ANIM.indexOf('  } else {\n    // dragonfish', SHB0);
+  const SHKW0 = SHB0 > 0 && SHB1 > SHB0 ? W_ANIM.slice(SHB0, SHB1) : ''; let SHKW = SHKW0;
+  const ORIGSHK = JSON.parse(JSON.stringify(SHK));
+  const SHLK = { gloss: 1, sheen: 1, metal: 1, bright: 1, sat: 1 };
+  const LOOKS = [['gloss', 'Gloss x', 0, 3, 1], ['sheen', 'Sheen x', 0, 4, 1], ['metal', 'Metal x', 0, 4, 1], ['bright', 'Brightness x', 0, 3, 1], ['sat', 'Saturation x', 0, 3, 1]];
+  const srcW = () => (mode === 'shark' ? SHKW : SP[sel].wgsl);
+  const setW = (t) => { if (mode === 'shark') SHKW = t; else SP[sel].wgsl = t; };
+  const geoObj = () => (mode === 'shark' ? SHK : SP[sel].geo);
+  const setGeoObj = (o) => { if (mode === 'shark') { for (const k in o) SHK[k] = o[k]; } else SP[sel].geo = o; };
   const LOOKG = ['body', 'fins', 'eye'];
   const LOOKK = [['mir', 'Mirror x', 0, 3, 1], ['mirAdd', 'Mirror +', -1, 1, 0], ['metal', 'Metal gain +', 0, 3, 0], ['spec', 'Highlight x', 0, 4, 1],
     ['sheen', 'Sheen x', 0, 4, 1], ['through', 'Light through x', 0, 3, 1], ['bright', 'Brightness x', 0, 3, 1], ['sat', 'Saturation x', 0, 3, 1]];
@@ -84,7 +95,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
       if (/^\s*const\b/.test(line)) continue;
       const before = src.slice(0, m.index), pm = [...before.matchAll(/part\s*==\s*(\d)/g)].pop(), cm = line.indexOf('//');
       const finsElse = pm && pm[1] === '6' && /\}\s*else\s*\{/.test(before.slice(pm.index)); // (after the eye's branch, a plain "} else {" is the fins')
-      const where = finsElse ? 'fins' : pm ? PART[+pm[1]] || 'part ' + pm[1] : 'body';
+      const where = mode === 'shark' ? (/\bb4\b|part == 4/.test(line) ? 'body' : /eye|ey\b|pupil|iris/.test(line) ? 'eye' : 'body, fins and markings') : finsElse ? 'fins' : pm ? PART[+pm[1]] || 'part ' + pm[1] : 'body';
       const code = line.slice(0, cm < 0 ? undefined : cm).trim().replace(/\s+/g, ' ');
       out.push({ s: m.index, e: m.index + m[0].length, v: m[2] == null ? [+m[1], +m[1], +m[1]] : [+m[1], +m[2], +m[3]], where, code, note: cm < 0 ? '' : line.slice(cm + 2).trim() });
     }
@@ -93,11 +104,12 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   const fnum = (v) => { let t = (+v).toFixed(3).replace(/0+$/, '').replace(/\.$/, ''); t = t.replace(/^(-?)0\./, '$1.'); return t === '' || t === '-' ? '0' : t; };
   const lit = (v) => (v[0] === v[1] && v[1] === v[2] ? `vec3f(${fnum(v[0])})` : `vec3f(${v.map(fnum).join(', ')})`);
   // the species shader with the current colours written in (what the export gives) / read live from the editor's values
-  const baked = () => { const s = SP[sel].wgsl; let o = '', p = 0; cols.forEach((c) => { o += s.slice(p, c.s) + lit(c.v); p = c.e; }); return o + s.slice(p); };
-  const live = () => { const s = SP[sel].wgsl; let o = '', p = 0; cols.forEach((c, k) => { o += s.slice(p, c.s) + (k < 144 ? `rfEd[${16 + k}].xyz` : lit(c.v)); p = c.e; }); return o + s.slice(p); };
+  const baked = () => { const s = srcW(); let o = '', p = 0; cols.forEach((c) => { o += s.slice(p, c.s) + lit(c.v); p = c.e; }); return o + s.slice(p); };
+  const live = () => { const s = srcW(); let o = '', p = 0; cols.forEach((c, k) => { o += s.slice(p, c.s) + (k < 144 ? `rfEd[${16 + k}].xyz` : lit(c.v)); p = c.e; }); return o + s.slice(p); };
   // the live values (binding 13): look [0..5], the eye [6], tail and pectoral roots [7], the colours [16..]
   const ED = new Float32Array(160 * 4);
   function pushED() {
+    if (mode === 'shark') { ED.set([SHLK.gloss, SHLK.sheen, SHLK.metal, 0, SHLK.bright, SHLK.sat, 0, 0], 0); cols.forEach((c, k) => k < 144 && ED.set([...c.v, 0], (16 + k) * 4)); Q.writeBuffer(EDB, 0, ED); return; }
     const L = lookOf(SP[sel]);
     LOOKG.forEach((g, gi) => { const o = L[g]; ED.set([o.mir, o.mirAdd, o.metal, o.spec, o.sheen, o.through, o.bright, o.sat], gi * 8); });
     cols.forEach((c, k) => k < 144 && ED.set([...c.v, 0], (16 + k) * 4));
@@ -114,6 +126,8 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   async function compile() {
     if (compiling) { again = true; return; }
     compiling = true;
+    touched = true;
+    if (mode === 'shark') { await compileShark(); compiling = false; if (again) { again = false; compile(); } return; }
     const s = SP[sel], keep = s.wgsl, lv = live();
     let code;
     s.wgsl = lv; try { code = reefCode(reefWGSL(sel)); } finally { s.wgsl = keep; }
@@ -131,8 +145,44 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     compiling = false;
     if (again) { again = false; compile(); }
   }
+  // the big creatures' module again: the blacktip's branch of fsBig with its colours read live, its look sliders after
+  // it; new pBig and pShark (the grey reef shark and the blacktips) swapped in when ready
+  async function compileShark(bake = false) {
+    const lv = bake ? baked() : live();
+    const look = '  if (kind == 2) { let lka = ' + (bake ? `vec4f(${SHLK.gloss}, ${SHLK.sheen}, ${SHLK.metal}, 0.)` : 'rfEd[0]') + '; let lkb = ' + (bake ? `vec4f(${SHLK.bright}, ${SHLK.sat}, 0., 0.)` : 'rfEd[1]') + '; gloss = sat(gloss * lka.x); sv = sv * lka.y; met = met * lka.z; let lu = dot(alb, vec3f(.3, .59, .11)); alb = max(mix(vec3f(lu), alb, lkb.y) * lkb.x, vec3f(0.)); }\n';
+    let code = W_ANIM.slice(0, SHB0) + lv + W_ANIM.slice(SHB1);
+    const eA = '  let E = sunE(i.wp.y, z) * min(lt + .3, 1.);';
+    code = '@group(0) @binding(13) var<uniform> rfEd: array<vec4f, 160>;\n' + code.replace(eA, look + eA);
+    const m = device.createShaderModule({ code }), info = await m.getCompilationInfo(), errs = info.messages.filter((x) => x.type === 'error');
+    const at = code.indexOf(lv), l0 = at < 0 ? 0 : code.slice(0, at).split('\n').length - 1;
+    if (errs.length) { $('fe-err').textContent = errs.map((x) => (x.lineNum > l0 && at >= 0 ? `shader line ${x.lineNum - l0}` : `line ${x.lineNum}`) + `: ${x.message}`).join('\n'); say('Shader error: the last good version is still shown.'); return; }
+    const d = (vs, b) => ({ layout: pl0, vertex: { module: m, entryPoint: vs, buffers: b }, fragment: { module: m, entryPoint: 'fsBig', targets: [{ format: HDR }] },
+      primitive: { topology: 'triangle-list', cullMode: 'none' }, depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'greater' }, multisample: { count: AA, alphaToCoverageEnabled: AA > 1 } });
+    try { const [a, b] = await Promise.all([device.createRenderPipelineAsync(d('vsBig', [vbSolid])), device.createRenderPipelineAsync(d('vsShark', [vbSolid, ibAnim]))]); pBig = a; pShark = b; $('fe-err').textContent = ''; if (!bake) say('Blacktip: compiled.'); }
+    catch (x) { $('fe-err').textContent = x.message; }
+  }
+  // leaving a creature for another: its colours written into its shader text, and its pipelines compiled with them
+  // fixed (they no longer read the live values, which the next one takes over)
+  async function compileReefPlain() {
+    const m = device.createShaderModule({ code: reefCode(reefWGSL(-1)) });
+    try { const [a, b] = await Promise.all([device.createRenderPipelineAsync(pDesc(m, 'vsReef', [vbSolid, ibRF])), device.createRenderPipelineAsync(pDesc(m, 'vsReefOld', [vbSolid, ibAnim, ibRFP, ibRFT]))]); pReef = a; pReefOld = b; } catch (x) { console.warn(x); }
+  }
+  let touched = false; // (has the current one been compiled live yet)
+  function leave() {
+    if (!touched) return;
+    if (mode === 'shark') { SHKW = baked(); cols = scan(SHKW); compileShark(true); } else { SP[sel].wgsl = baked(); compileReefPlain(); }
+    touched = false;
+  }
   // its mesh, built again: drawn from its own buffers (every detail level, the fish in the reef too) from now on
   function remesh() {
+    if (mode === 'shark') {
+      const M = meshShark(SHK).build();
+      const vb = device.createBuffer({ size: M.vb.byteLength, usage: BU.VERTEX | BU.COPY_DST }); Q.writeBuffer(vb, 0, M.vb);
+      const ib = device.createBuffer({ size: M.ib.byteLength, usage: BU.INDEX | BU.COPY_DST }); Q.writeBuffer(ib, 0, M.ib);
+      const old = BIGOV.get(SHARK); BIGOV.set(SHARK, { vb, ib, n: M.ib.length });
+      if (old) setTimeout(() => { old.vb.destroy(); old.ib.destroy(); }, 500);
+      return;
+    }
     const g = SP[sel].geo; delete g._f;
     const M = REEF_GEO.build(Mesh, g, 0).build();
     const vb = device.createBuffer({ size: M.vb.byteLength, usage: BU.VERTEX | BU.COPY_DST }); Q.writeBuffer(vb, 0, M.vb);
@@ -170,6 +220,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   const stations = () => SP[sel].geo.sect || [];
   // handles: { id (stable: the point array itself, or a name), grp, get, set, list?, rad? (one-axis / size handles: no soft move) }
   function handles() {
+    if (mode === 'shark') return shHandles();
     const g = SP[sel].geo, H = [];
     const walk = (o, path) => {
       for (const k of Object.keys(o)) {
@@ -195,10 +246,11 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     for (const st of stations()) H.push({ id: st, grp: 'st', rad: 1, st, get: () => [st.x, f.bot(st.x) - .025], set: x => { st.x = Math.max(f.X0 + .002, Math.min(f.X1 - .002, x)); } });
     return H;
   }
-  const topHandles = () => { const W2 = SP[sel].geo.wid || []; return W2.map(pt => ({ id: pt, grp: 'wid', list: W2, get: () => pt, set: (x, y) => { pt[0] = x; pt[1] = Math.max(.0005, Math.abs(y)); } })); };
+  const topHandles = () => { if (mode === 'shark') return shTop(); const W2 = SP[sel].geo.wid || []; return W2.map(pt => ({ id: pt, grp: 'wid', list: W2, get: () => pt, set: (x, y) => { pt[0] = x; pt[1] = Math.max(.0005, Math.abs(y)); } })); };
   // front view: the current station's half section (real size: z x width, y over the height), plus the fins' spread
   const secBox = x => { const f = FS(), yt = f.top(x), yb = f.bot(x); return { w: Math.max(f.wid(x), 1e-4), yc: (yt + yb) / 2, hy: Math.max((yt - yb) / 2, 1e-4) }; };
   function frontHandles() {
+    if (mode === 'shark') return shFront();
     const H = [], g = SP[sel].geo, st = curSt;
     if (st && stations().includes(st)) {
       const B = secBox(st.x);
@@ -226,10 +278,11 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     if (P.s) return;
     let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
     const add = (x, y) => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); };
-    if (P === FV) { const f = FS(); for (let k = 0; k <= 40; k++) { const x = f.X0 + (f.X1 - f.X0) * k / 40; add(-f.wid(x) * 1.3, f.bot(x)); add(f.wid(x) * 1.3, f.top(x)); } }
+    if (P === FV && mode === 'shark') { const q = shAt(0.3); add(-q.w * 1.6 - SHK.pec.out, q.yc - q.h * 1.4 - SHK.pec.drop); add(q.w * 1.6 + SHK.pec.out, q.yc + q.h * 1.4); }
+    else if (P === FV) { const f = FS(); for (let k = 0; k <= 40; k++) { const x = f.X0 + (f.X1 - f.X0) * k / 40; add(-f.wid(x) * 1.3, f.bot(x)); add(f.wid(x) * 1.3, f.top(x)); } }
     else for (const q of P.hl()) { const [x, y] = q.get(); add(x, y); if (P === TV) add(x, -y); }
     if (x0 > x1) { x0 = -.5; x1 = .5; y0 = -.2; y1 = .2; }
-    const hb = P === FV ? 62 : 0; P.s = Math.min((w - 30) / (x1 - x0 || .1), (h - 40 - hb) / (y1 - y0 || .1)); P.cx = w / 2 - (x0 + x1) / 2 * P.s; P.cy = (h + 16 - hb) / 2 + (y0 + y1) / 2 * P.s;
+    const hb = P === FV && mode === 'reef' ? 62 : 0; P.s = Math.min((w - 30) / (x1 - x0 || .1), (h - 40 - hb) / (y1 - y0 || .1)); P.cx = w / 2 - (x0 + x1) / 2 * P.s; P.cy = (h + 16 - hb) / 2 + (y0 + y1) / 2 * P.s;
   };
   const toS = (P, x, y) => [P.cx + x * P.s, P.cy - y * P.s], toM = (P, sx, sy) => [(sx - P.cx) / P.s, (P.cy - sy) / P.s];
   const begin = P => { fit(P); const c = P.c.getContext('2d'); c.setTransform(P.d, 0, 0, P.d, 0, 0); c.fillStyle = '#0b1a24'; c.fillRect(0, 0, P.c.width, P.c.height); grid(c, P); return c; };
@@ -249,6 +302,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     if (op && op.P === P && op.type === 'box') { c.strokeStyle = '#fff'; c.setLineDash([4, 3]); c.strokeRect(op.x0, op.y0, op.x1 - op.x0, op.y1 - op.y0); c.setLineDash([]); }
   }
   function drawSide() {
+    if (mode === 'shark') { shDrawSide(SV, begin(SV)); return; }
     const P = SV, c = begin(P), g = SP[sel].geo, f = FS();
     c.beginPath(); for (let k = 0; k <= 200; k++) { const x = f.X0 + (f.X1 - f.X0) * k / 200, s = toS(P, x, f.top(x)); k ? c.lineTo(...s) : c.moveTo(...s); }
     for (let k = 200; k >= 0; k--) { const x = f.X0 + (f.X1 - f.X0) * k / 200, s = toS(P, x, f.bot(x)); c.lineTo(...s); }
@@ -263,6 +317,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     label(c, 'Side · click/drag points · Shift+click add to selection · drag empty space: box select (Alt: remove) · S scale · R rotate · O soft · double-click line: add point · right-click: remove · wheel zoom · right-drag pan');
   }
   function drawTop() {
+    if (mode === 'shark') { shDrawTop(TV, begin(TV)); return; }
     const P = TV, c = begin(P), f = FS();
     c.beginPath(); for (let k = 0; k <= 200; k++) { const x = f.X0 + (f.X1 - f.X0) * k / 200, s = toS(P, x, f.wid(x)); k ? c.lineTo(...s) : c.moveTo(...s); }
     for (let k = 200; k >= 0; k--) { const x = f.X0 + (f.X1 - f.X0) * k / 200, s = toS(P, x, -f.wid(x)); c.lineTo(...s); }
@@ -272,6 +327,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     label(c, 'Top · half thickness (wid); the width is also limited by the height (wmax)');
   }
   function drawFront() {
+    if (mode === 'shark') { shDrawFront(FV, begin(FV)); return; }
     const P = FV, c = begin(P), f = FS(), g = SP[sel].geo;
     if (!stations().length) { label(c, 'Front · the section is one shape for the whole fish (lens).'); c.fillStyle = 'rgba(255,255,255,.6)'; c.fillText('Press "Start sections" to shape it along the body.', 8, 32); drawLensSection(c, P, f); return; }
     if (!curSt || !stations().includes(curSt)) curSt = stations()[0];
@@ -293,9 +349,96 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     poly(c, P, pts, '#7fd3ff'); poly(c, P, pts.map(q => [-q[0], q[1]]), '#7fd3ff');
     dots(c, P);
   }
+  // ---------------- the big creatures: the blacktip (and the grey reef shark, the same mesh) ----------------
+  // Its shape is SHK (world.js): body rows [p, half depth, half width, centre], fins by their roots and tips; x = 0.5 - p
+  // in these views. Its colours: the blacktip's branch of fsBig (shaders.js), edited as text and compiled with the
+  // big creatures' module; its look sliders added after it (the studio only).
+  const SHX = (p) => 0.5 - p, SHP = (x) => 0.5 - x;
+  const shRows = () => SHK.body.slice().sort((a, b) => b[0] - a[0]).map(([p, h, w, yc]) => [0.5 - p, h, w, yc || 0]);
+  const shAt = (p) => { const q = profAt(shRows(), 0.5 - p); return { yc: q[3] || 0, h: q[1], w: q[2] }; };
+  const shTopY = (p) => { const q = shAt(p); return q.yc + q.h; }, shBotY = (p) => { const q = shAt(p); return q.yc - q.h; };
+  const botIds = new WeakMap(), bid = (r) => { let o = botIds.get(r); if (!o) botIds.set(r, (o = {})); return o; };
+  const fixRow = (r, i, L) => { if (r[2] == null) { const n = L[i - 1] || L[i + 1]; r[2] = n ? n[2] : 0.03; } };
+  function shHandles() {
+    const H = [], B = SHK.body;
+    B.forEach((r, i) => {
+      H.push({ id: r, grp: 'top', list: B, get: () => [SHX(r[0]), (r[3] || 0) + (r[1] || 0)], set: (x, y) => { fixRow(r, i, B); const bt = (r[3] || 0) - (r[1] || 0); r[0] = SHP(x); r[1] = max(0.0005, (y - bt) / 2); r[3] = (y + bt) / 2; } });
+      H.push({ id: bid(r), grp: 'bot', list: B, get: () => [SHX(r[0]), (r[3] || 0) - (r[1] || 0)], set: (x, y) => { fixRow(r, i, B); const tp = (r[3] || 0) + (r[1] || 0); r[0] = SHP(x); r[1] = max(0.0005, (tp - y) / 2); r[3] = (tp + y) / 2; } });
+    });
+    const D = SHK.dorsal, apY = (p) => shTopY(p) - 0.012 + D.height;
+    H.push({ id: 'd.l0', grp: 'dorsal', get: () => [SHX(D.lead0), shTopY(D.lead0)], set: (x) => { D.lead0 = SHP(x); } });
+    H.push({ id: 'd.t0', grp: 'dorsal', get: () => [SHX(D.trail0), shTopY(D.trail0)], set: (x) => { D.trail0 = SHP(x); } });
+    H.push({ id: 'd.l', grp: 'dorsal', get: () => [SHX(D.lead0 + D.lead), apY(D.lead0 + D.lead)], set: (x, y) => { D.lead = SHP(x) - D.lead0; D.height = max(0.005, y - shTopY(D.lead0 + D.lead) + 0.012); } });
+    H.push({ id: 'd.t', grp: 'dorsal', get: () => [SHX(D.trail0 - D.trail), apY(D.lead0 + D.lead)], set: (x) => { D.trail = D.trail0 - SHP(x); } });
+    for (const [F, nm, sy] of [[SHK.dorsal2, 'dorsal2', 1], [SHK.anal, 'anal', -1]]) {
+      const base = (p) => (sy > 0 ? shTopY(p) : shBotY(p)), tip = (p) => base(p) + sy * (F.height - 0.006);
+      H.push({ id: nm + '.l0', grp: nm, get: () => [SHX(F.lead0), base(F.lead0)], set: (x) => { F.lead0 = SHP(x); } });
+      H.push({ id: nm + '.t0', grp: nm, get: () => [SHX(F.trail0), base(F.trail0)], set: (x) => { F.trail0 = SHP(x); } });
+      H.push({ id: nm + '.l', grp: nm, get: () => [SHX(F.lead0 + F.lead), tip(F.lead0 + F.lead)], set: (x, y) => { F.lead = SHP(x) - F.lead0; F.height = max(0.003, sy * (y - base(F.lead0 + F.lead)) + 0.006); } });
+      H.push({ id: nm + '.t', grp: nm, get: () => [SHX(F.trail0 - F.trail), tip(F.lead0 + F.lead)], set: (x) => { F.trail = F.trail0 - SHP(x); } });
+    }
+    const C = SHK.pec;
+    H.push({ id: 'pec.l0', grp: 'pec', get: () => [SHX(C.lead0), C.y0], set: (x, y) => { C.lead0 = SHP(x); C.y0 = y; } });
+    H.push({ id: 'pec.t0', grp: 'pec', get: () => [SHX(C.trail0), C.y0], set: (x) => { C.trail0 = SHP(x); } });
+    H.push({ id: 'pec.l', grp: 'pec', get: () => [SHX(C.lead0 + C.lead), C.y0 - C.drop], set: (x, y) => { C.lead = SHP(x) - C.lead0; C.drop = C.y0 - y; } });
+    H.push({ id: 'pec.t', grp: 'pec', get: () => [SHX(C.trail0 + C.trail), C.y0 - C.drop], set: (x) => { C.trail = SHP(x) - C.trail0; } });
+    const V = SHK.pel;
+    H.push({ id: 'pel.l0', grp: 'pel', get: () => [SHX(V.lead0), V.y0], set: (x, y) => { V.lead0 = SHP(x); V.y0 = y; } });
+    H.push({ id: 'pel.t0', grp: 'pel', get: () => [SHX(V.trail0), V.y0], set: (x) => { V.trail0 = SHP(x); } });
+    H.push({ id: 'pel.l', grp: 'pel', get: () => [SHX(V.lead0 + V.lead), V.y0 - V.drop], set: (x, y) => { V.lead = SHP(x) - V.lead0; V.drop = V.y0 - y; } });
+    for (const L of [SHK.tailUp, SHK.tailLo]) L.forEach((pt) => H.push({ id: pt, grp: 'tail', list: L, get: () => [SHX(pt[0]), pt[1]], set: (x, y) => { pt[0] = SHP(x); pt[1] = y; } }));
+    const W = SHK.lowLobe;
+    H.push({ id: 'll.f0', grp: 'tail', get: () => [SHX(W.front0), W.y0], set: (x, y) => { W.front0 = SHP(x); W.y0 = y; } });
+    H.push({ id: 'll.b0', grp: 'tail', get: () => [SHX(W.back0), W.y0], set: (x) => { W.back0 = SHP(x); } });
+    H.push({ id: 'll.f', grp: 'tail', get: () => [SHX(W.front0 + W.front), W.y0 - W.drop], set: (x, y) => { W.front = SHP(x) - W.front0; W.drop = W.y0 - y; } });
+    H.push({ id: 'll.b', grp: 'tail', get: () => [SHX(W.back0 - W.back), W.y0 - W.drop], set: (x) => { W.back = W.back0 - SHP(x); } });
+    H.push({ id: 'throat', grp: 'mouth', rad: 1, get: () => [SHX(SHK.throat), shBotY(SHK.throat) + 0.01], set: (x) => { SHK.throat = SHP(x); } });
+    return H;
+  }
+  const shTop = () => SHK.body.map((r, i) => ({ id: r, grp: 'wid', list: SHK.body, get: () => [SHX(r[0]), r[2] ?? 0.03], set: (x, y) => { fixRow(r, i, SHK.body); r[0] = SHP(x); r[2] = max(0.0005, abs(y)); } }));
+  function shFront() {
+    const C = SHK.pec, V = SHK.pel;
+    return [
+      { id: 'pec.z0', grp: 'pec', get: () => [C.z0, C.y0], set: (z, y) => { C.z0 = max(0, z); C.y0 = y; } },
+      { id: 'pec.out', grp: 'pec', get: () => [C.z0 + C.out, C.y0 - C.drop], set: (z, y) => { C.out = z - C.z0; C.drop = C.y0 - y; } },
+      { id: 'pel.z0', grp: 'pel', get: () => [V.z0, V.y0], set: (z, y) => { V.z0 = max(0, z); V.y0 = y; } },
+      { id: 'pel.out', grp: 'pel', get: () => [V.z0 + V.out, V.y0 - V.drop], set: (z, y) => { V.out = z - V.z0; V.drop = V.y0 - y; } },
+    ];
+  }
+  function shDrawSide(P, c) {
+    const ps = [], N = 160, B = shRows(), x0 = B[0][0], x1 = B[B.length - 1][0];
+    c.beginPath(); for (let k = 0; k <= N; k++) { const x = x0 + (x1 - x0) * k / N, q = profAt(B, x); const s = toS(P, x, (q[3] || 0) + q[1]); k ? c.lineTo(...s) : c.moveTo(...s); }
+    for (let k = N; k >= 0; k--) { const x = x0 + (x1 - x0) * k / N, q = profAt(B, x); c.lineTo(...toS(P, x, (q[3] || 0) - q[1])); }
+    c.closePath(); c.fillStyle = 'rgba(127,211,255,.12)'; c.fill(); c.strokeStyle = '#7fd3ff'; c.lineWidth = 1.2; c.stroke();
+    const H = shHandles(), g = (id) => H.find((h) => h.id === id).get();
+    poly(c, P, [g('d.l0'), g('d.l'), g('d.t'), g('d.t0')], COL.dorsal);
+    for (const nm of ['dorsal2', 'anal']) poly(c, P, [g(nm + '.l0'), g(nm + '.l'), g(nm + '.t'), g(nm + '.t0')], COL[nm]);
+    poly(c, P, [g('pec.l0'), g('pec.l'), g('pec.t'), g('pec.t0')], COL.pec, true);
+    poly(c, P, [g('pel.l0'), g('pel.l'), g('pel.t0')], COL.pel, true);
+    poly(c, P, SHK.tailUp.map((q) => [SHX(q[0]), q[1]]), COL.tail); poly(c, P, SHK.tailLo.map((q) => [SHX(q[0]), q[1]]), COL.tail);
+    poly(c, P, [g('ll.f0'), g('ll.f'), g('ll.b'), g('ll.b0')], COL.tail);
+    dots(c, P);
+    label(c, 'Side · the blacktip (and the grey reef shark): body outline, fins by their roots and tips, the tail edges · the same keys as for the reef fish');
+  }
+  function shDrawTop(P, c) {
+    const N = 160, B = shRows(), x0 = B[0][0], x1 = B[B.length - 1][0];
+    c.beginPath(); for (let k = 0; k <= N; k++) { const x = x0 + (x1 - x0) * k / N, q = profAt(B, x); const s = toS(P, x, q[2]); k ? c.lineTo(...s) : c.moveTo(...s); }
+    for (let k = N; k >= 0; k--) { const x = x0 + (x1 - x0) * k / N, q = profAt(B, x); c.lineTo(...toS(P, x, -q[2])); }
+    c.closePath(); c.fillStyle = 'rgba(127,211,255,.12)'; c.fill(); c.strokeStyle = '#7fd3ff'; c.stroke();
+    dots(c, P); label(c, 'Top · half width of the body');
+  }
+  function shDrawFront(P, c) {
+    // the body's slice at the pectorals' roots, and the pectoral and pelvic fins seen head-on (their spread and droop)
+    const C = SHK.pec, q = shAt((C.lead0 + C.trail0) / 2), pts = [];
+    for (let k = 0; k <= 48; k++) { const a = k / 48 * TAUf; pts.push([q.w * cos(a), q.yc + q.h * sin(a)]); }
+    poly(c, P, pts, '#7fd3ff', true);
+    const H = shFront(), g = (id) => H.find((h) => h.id === id).get();
+    for (const s of [1, -1]) { poly(c, P, [g('pec.z0'), g('pec.out')].map(([z, y]) => [s * z, y]), COL.pec); poly(c, P, [g('pel.z0'), g('pel.out')].map(([z, y]) => [s * z, y]), COL.pel); }
+    dots(c, P); label(c, 'Front · the body at the pectorals, the pectoral and pelvic fins: drag their roots and tips');
+  }
   let hot = null, undo = [], selS = new Set(), selV = null, op = null, lastV = SV;
   const soft = { on: false, r: .05 };
-  const snap = () => { undo.push(JSON.stringify(clone(SP[sel].geo))); if (undo.length > 80) undo.shift(); };
+  const snap = () => { undo.push(JSON.stringify(clone(geoObj()))); if (undo.length > 80) undo.shift(); };
   const near = (P, sx, sy) => { let b = null, bd = 9; for (const h of P.hl()) { const [hx, hy] = toS(P, ...h.get()), d = Math.hypot(hx - sx, hy - sy); if (d < bd) { bd = d; b = h; } } return b; };
   let redrawT = 0;
   const redraw = () => { if (!redrawT) redrawT = requestAnimationFrame(() => { redrawT = 0; drawSide(); drawTop(); drawFront(); stBar(); }); };
@@ -387,15 +530,16 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     });
   }
   function afterShape(final) {
-    const g = SP[sel].geo;
-    if (final) { for (const k of ['top', 'bot', 'wid']) if (g[k]) g[k].sort((a, b) => a[0] - b[0]); if (g.sect) g.sect.sort((a, b) => a.x - b.x); }
+    const g = geoObj();
+    if (final && mode === 'shark') { SHK.body.sort((a, b) => a[0] - b[0]); SHK.tailUp.sort((a, b) => a[0] - b[0]); SHK.tailLo.sort((a, b) => a[0] - b[0]); }
+    else if (final) { for (const k of ['top', 'bot', 'wid']) if (g[k]) g[k].sort((a, b) => a[0] - b[0]); if (g.sect) g.sect.sort((a, b) => a.x - b.x); }
     remesh(); pushED(); redraw();
     if (final) { buildNums(); compile(); }
   }
   VIEWS.forEach(shapeEdit);
   const typing = () => ['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement.tagName) && document.activeElement.type !== 'range' && document.activeElement.type !== 'checkbox';
   const edKey = e => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); const u = undo.pop(); if (u) { SP[sel].geo = JSON.parse(u); selS.clear(); curSt = null; afterShape(true); } return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); const u = undo.pop(); if (u) { setGeoObj(JSON.parse(u)); selS.clear(); curSt = null; afterShape(true); } return; }
     if (e.key === 'Escape') { if (op) cancelOp(); else { selS.clear(); redraw(); } return; }
     if (e.key === 'Enter' && op && (op.type === 'scale' || op.type === 'rotate')) { op = null; afterShape(true); return; }
     const k = e.key.toLowerCase();
@@ -413,6 +557,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   $('fe-soft').onchange = () => { soft.on = $('fe-soft').checked; redraw(); };
   $('fe-softr').oninput = () => { soft.r = +$('fe-softr').value; softUI(); redraw(); };
   function stBar() {
+    $('stbar').hidden = mode === 'shark';
     const has = stations().length > 0;
     $('fe-st-start').hidden = has; ['fe-st-prev', 'fe-st-next', 'fe-st-add', 'fe-st-del', 'fe-st-copy', 'fe-st-all', 'fe-st-off'].forEach(id => ($(id).hidden = !has));
   }
@@ -456,6 +601,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   function buildNums() {
     const b = $('fe-nums'); b.textContent = '';
     const h1 = document.createElement('h4'); h1.textContent = 'Shape values'; b.append(h1);
+    if (mode === 'shark') { for (const k of ['throat', 'tailThick']) b.append(numRow(k, () => SHK[k], (x) => { SHK[k] = x; afterShape(true); })); numInputs(b, { dorsal: SHK.dorsal, dorsal2: SHK.dorsal2, anal: SHK.anal, pec: SHK.pec, pel: SHK.pel, lowLobe: SHK.lowLobe }, '', () => afterShape(true)); return; }
     numInputs(b, SP[sel].geo, '', () => afterShape(true));
     const h2 = document.createElement('h4'); h2.textContent = 'Swimming'; b.append(h2);
     numInputs(b, SP[sel].swim, 'swim', () => compile());
@@ -480,7 +626,20 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     if (!cols.length) b.textContent = 'No plain vec3f colours found in this species shader.';
   }
   function buildLook() {
-    const b = $('fe-look'); b.textContent = ''; const L = lookOf(SP[sel]);
+    const b = $('fe-look'); b.textContent = '';
+    if (mode === 'shark') {
+      const h = document.createElement('h4'); h.textContent = 'Body and fins'; b.append(h);
+      LOOKS.forEach(([k, name, a, z, d]) => {
+        const r = document.createElement('label'), i = document.createElement('input'), o = document.createElement('output');
+        i.type = 'range'; i.min = a; i.max = z; i.step = .01; i.value = SHLK[k]; o.textContent = (+SHLK[k]).toFixed(2);
+        i.oninput = () => { SHLK[k] = +i.value; o.textContent = (+i.value).toFixed(2); pushED(); };
+        i.ondblclick = () => { i.value = d; i.oninput(); };
+        r.append(name, i, o); b.append(r);
+      });
+      const p = document.createElement('p'); p.className = 'n'; p.textContent = 'Double-click a slider to reset it. These are added after the shark\'s colours (in the studio only): Export gives them as a line to add to fsBig.'; b.append(p);
+      return;
+    }
+    const L = lookOf(SP[sel]);
     LOOKG.forEach(g => {
       const h = document.createElement('h4'); h.textContent = { body: 'Body', fins: 'Fins', eye: 'Eye' }[g]; b.append(h);
       LOOKK.forEach(([k, name, a, z]) => {
@@ -495,7 +654,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   }
   let codeStale = true;
   const refreshCode = () => { $('fe-code').value = baked(); codeStale = false; };
-  $('fe-compile').onclick = () => { SP[sel].wgsl = $('fe-code').value; cols = scan(SP[sel].wgsl); buildCols(); pushED(); compile(); codeStale = false; };
+  $('fe-compile').onclick = () => { setW($('fe-code').value); cols = scan(srcW()); buildCols(); pushED(); compile(); codeStale = false; };
   $('fe-code').addEventListener('keydown', e => { e.stopPropagation(); if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); $('fe-compile').onclick(); } if (e.key === 'Tab') { e.preventDefault(); const t = e.target, s = t.selectionStart; t.value = t.value.slice(0, s) + '  ' + t.value.slice(t.selectionEnd); t.selectionStart = t.selectionEnd = s + 2; } });
   $('fe-code-reset').onclick = () => { refreshCode(); };
   // export: the species entry's changed parts, ready to paste into sp_<id>.js / sp_<id>.wgsl
@@ -507,6 +666,16 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     return JSON.stringify(v);
   };
   function exportText() {
+    if (mode === 'shark') {
+      const out = ['// Blacktip reef shark (and the grey reef shark, the same mesh): changes from the fish editor.'];
+      const ch = Object.keys(SHK).filter((k) => JSON.stringify(SHK[k]) !== JSON.stringify(ORIGSHK[k]));
+      out.push(ch.length ? `// shape changed: ${ch.join(', ')}. In source/src/world.js: SHK (and S, UP, LO in meshShark for body, tailUp, tailLo)\nconst SHK = {\n${Object.keys(SHK).map((k) => `  ${k}: ${js(SHK[k])},`).join('\n')}\n};` : '// shape: unchanged');
+      const lk = LOOKS.filter(([k, , , , d]) => Math.abs(SHLK[k] - d) > 1e-4);
+      out.push(lk.length ? `// look: add to fsBig in source/src/shaders.js, just before "let E = sunE(i.wp.y, z) * min(lt + .3, 1.);":\n  if (kind == 2) { gloss = sat(gloss * ${fnum(SHLK.gloss)}); sv = sv * ${fnum(SHLK.sheen)}; met = met * ${fnum(SHLK.metal)}; let lu = dot(alb, vec3f(.3, .59, .11)); alb = max(mix(vec3f(lu), alb, ${fnum(SHLK.sat)}) * ${fnum(SHLK.bright)}, vec3f(0.)); }` : '// look: unchanged');
+      const w = baked();
+      out.push(w !== SHKW0 ? `// ---- shader: in source/src/shaders.js, fsBig, replace the branch from "} else if (kind == 2) {" up to "} else {  // dragonfish" with ----\n${w}` : '// shader: unchanged');
+      return out.join('\n');
+    }
     const s = SP[sel], o = ORIG[sel], out = [`// ${s.name} (${s.id}): changes from the fish editor. Replace these fields in source/src/reef/species/NN_<name>.js (its wgsl: the whole shader).`];
     const g = clone(s.geo), go = o.geo, nrm = (k, v) => JSON.stringify(['top', 'bot', 'wid'].includes(k) && Array.isArray(v) ? v.slice().sort((a, b) => a[0] - b[0]) : v), ch = Object.keys({ ...g, ...go }).filter(k => nrm(k, g[k]) !== nrm(k, go[k]));
     out.push(ch.length ? `// geometry changed: ${ch.join(', ')}\ngeo: {\n${Object.keys(g).map(k => `  ${k}: ${js(g[k])},`).join('\n')}\n},` : '// geometry: unchanged');
@@ -521,6 +690,18 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   $('fe-export').onclick = () => ($('fe-out').value = exportText());
   $('fe-copy').onclick = async () => { $('fe-out').value = exportText(); try { await navigator.clipboard.writeText($('fe-out').value); say('Changes copied.'); } catch { $('fe-out').select(); say('Copy blocked by the browser: the text is selected, press Ctrl+C.'); } };  // ---------------- the creature file: the whole species, for the simulation and the LLM that adds it ----------------
   function creatureFile() {
+    if (mode === 'shark') return {
+      format: 'atoll-creature', version: 1, kind: 'big-creature', id: 'blacktip', name: 'Blacktip reef shark (and grey reef shark)', made: new Date().toISOString(),
+      engine: 'Atoll: Outer reef, creature-editor (big creatures: source/src/world.js, shaders.js)',
+      howToAdd: [
+        'The blacktip reef shark of Atoll: Outer reef; the grey reef shark uses the same mesh (meshShark) and the same colour branch, with its own tints where gry says so.',
+        'spec: replaces SHK in source/src/world.js (body, tailUp and tailLo are the S, UP and LO tables meshShark fills in when SHK has none: put them in SHK directly).',
+        'shader.text: replaces the blacktip\'s branch of fsBig in source/src/shaders.js (shader.where says which). look: if not all 1, the line in lookLine goes just before "let E = sunE(i.wp.y, z) * min(lt + .3, 1.);" in fsBig.',
+        'Then run npm run build in source/.',
+      ],
+      spec: clone(SHK), shader: { file: 'source/src/shaders.js', where: 'fsBig: from "} else if (kind == 2) {" up to "} else {" before "// dragonfish"', text: baked() },
+      look: { ...SHLK }, lookLine: `if (kind == 2) { gloss = sat(gloss * ${fnum(SHLK.gloss)}); sv = sv * ${fnum(SHLK.sheen)}; met = met * ${fnum(SHLK.metal)}; let lu = dot(alb, vec3f(.3, .59, .11)); alb = max(mix(vec3f(lu), alb, ${fnum(SHLK.sat)}) * ${fnum(SHLK.bright)}, vec3f(0.)); }`,
+    };
     const s = SP[sel], e = clone({ ...s, wgsl: baked() });
     return {
       format: 'atoll-creature', version: 1, kind: 'reef-fish', id: s.id, name: s.name, made: new Date().toISOString(),
@@ -536,6 +717,14 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
       species: e,
     };
   }
+  $('fe-reset').onclick = () => {
+    if (mode === 'shark') {
+      if (!confirm('Undo every edit of the blacktip?')) return;
+      for (const k in ORIGSHK) SHK[k] = JSON.parse(JSON.stringify(ORIGSHK[k])); SHKW = SHKW0; Object.assign(SHLK, { gloss: 1, sheen: 1, metal: 1, bright: 1, sat: 1 }); touched = false; selectShark(); return;
+    }
+    if (!confirm(`Undo every edit of ${SP[sel].name}?`)) return;
+    const o = ORIG[sel], s = SP[sel]; s.geo = clone(o.geo); s.swim = clone(o.swim); s.look = clone(o.look); s.wgsl = o.wgsl; touched = false; select(sel);
+  };
   $('fe-file').onclick = () => {
     const f = creatureFile(), a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(f, null, 1)], { type: 'application/json' }));
@@ -553,18 +742,26 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   {
     const g1 = document.createElement('optgroup'); g1.label = 'Reef fish'; spSel.append(g1);
     SP.forEach((s, k) => { const o = document.createElement('option'); o.value = k; o.textContent = `${s.name} (${s.id})`; g1.append(o); });
-    const g2 = document.createElement('optgroup'); g2.label = 'Big creatures (coming next)'; spSel.append(g2);
-    for (const s of STU) { const o = document.createElement('option'); o.disabled = true; o.textContent = s[0]; g2.append(o); }
-    const o = document.createElement('option'); o.disabled = true; o.textContent = 'spinner dolphin'; g2.append(o);
+    const g2 = document.createElement('optgroup'); g2.label = 'Big creatures'; spSel.append(g2);
+    const sh = document.createElement('option'); sh.value = 'shark'; sh.textContent = 'Blacktip reef shark (and grey reef shark)'; g2.append(sh);
+    for (const n of ['humpback (next)', 'blue marlin (next)', 'dragonfish (next)', 'spinner dolphin (next)']) { const o = document.createElement('option'); o.disabled = true; o.textContent = n; g2.append(o); }
   }
-  spSel.onchange = () => select(+spSel.value);
+  spSel.onchange = () => (spSel.value === 'shark' ? selectShark() : select(+spSel.value));
+  function selectShark() {
+    leave(); mode = 'shark'; spSel.value = 'shark';
+    cols = scan(SHKW); undo = []; SV.s = TV.s = FV.s = 0; selS.clear(); selV = null; curSt = null; op = null;
+    if (!stu) studioOn(true); studioPick(2);
+    remesh(); buildNums(); buildCols(); buildLook(); pushED(); refreshCode(); redraw(); compile();
+    say('Blacktip reef shark, 3.8 m (the grey reef shark shares its shape and colours). Compiling...');
+  }
   function select(k) {
+    leave(); mode = 'reef';
     sel = k; spSel.value = k; cols = scan(SP[k].wgsl); undo = []; SV.s = TV.s = FV.s = 0; selS.clear(); selV = null; curSt = null; op = null;
     studioReef(k);
     remesh(); buildNums(); buildCols(); buildLook(); pushED(); refreshCode(); redraw(); compile();
     const b = SP[k].beh; say(`${SP[k].name}: ${Math.round(b.size[0] * 100)}-${Math.round(b.size[1] * 100)} cm. Compiling...`);
   }
-  $('fe-fit').onclick = () => { stOff = 0; stY = -12; stD = reefL(sel) * 2.4 + 0.25; VIEWS.forEach((P) => (P.s = 0)); redraw(); };
+  $('fe-fit').onclick = () => { stOff = 0; stY = -12; stD = mode === 'shark' ? 3.8 * 1.5 + 0.8 : reefL(sel) * 2.4 + 0.25; VIEWS.forEach((P) => (P.s = 0)); redraw(); };
   // keys: over the outline views they are the editor's (not the game's); Ctrl+Z anywhere in the editor; Space pans
   document.addEventListener('keydown', (e) => {
     if (SX.cur() !== 'editor' || typing()) return;
@@ -575,6 +772,6 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   SX.recompileReef = () => compile(); // (the viewer's school settings: the shader again)
   softUI();
   let started = false;
-  SX.onShow('editor', () => { if (!started) { started = true; select(0); } else { studioReef(sel); redraw(); } });
-  self.FEDEV = { handles, frontHandles, SV, FV, TV, toS, geo: () => SP[sel].geo, sel: () => selS, select, creatureFile, compile: () => compile() }; // (for tests)
+  SX.onShow('editor', () => { if (!started) { started = true; select(0); } else { if (!stu) studioOn(true); if (mode === 'shark') studioPick(2); else studioReef(sel); redraw(); } });
+  self.FEDEV = { handles, frontHandles, SV, FV, TV, toS, geo: () => geoObj(), sel: () => selS, select, selectShark, mode: () => mode, creatureFile, compile: () => compile() }; // (for tests)
 }
