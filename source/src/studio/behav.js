@@ -2,7 +2,8 @@
 // How the reef fish schools swim, at every detail level (the old reef fish on Low and High, and the species that take
 // their place on Ultra share their schools: one school, one behaviour). Pick a fish, then which of its schools; under
 // the scene its path seen from above, over the sea floor (drag the waypoints, double-click the line to add one,
-// right-click one to remove it), and its depth along the path between the surface and the bottom. A big school swims
+// right-click one to remove it), and its depth along the path between the surface and the bottom. The 3D view orbits the
+// school: drag to turn, wheel to zoom, right-drag to move, double-click to come back to it. A big school swims
 // its path; a cloud over the coral (or the clownfish at their anemone) grazes round a point: move the point and size
 // its round. Each school's size, speed, spread, depth and bobbing (height and how often) in the panel.
 // The edits go into SCHB (world.js), live. They last until the page is closed unless downloaded: Download writes the
@@ -70,7 +71,7 @@
     return Math.max(a, sh);
   };
   // (a school swimming its own path from now on: its circle as waypoints to start from)
-  const ownPath = (j) => { const b = ent(j); if (!b.path) b.path = D.loop(S[j], b.graze).filter((_, k) => k % 2 === 0).map((p) => p.map(r2)); return b.path; };
+  const ownPath = (j) => { const b = ent(j); if (!b.path) b.path = D.loop(S[j], b.graze).map((p) => p.map(r2)); return b.path; };   // (the same points the views show)
   const grazeOf = (j) => { const b = ent(j), s = S[j]; if (!b.graze) b.graze = [r2(s[0]), r2(s[1]), r2(s[2]), r2(s[3])]; return b.graze; };
   function changed(rebuild) {
     for (const k in SCHB) if (!Object.keys(SCHB[k]).length) delete SCHB[k];
@@ -142,8 +143,38 @@
   };
   // (the camera above and to the side of it, lifted till it is clear of the rock, under the surface)
   const camFor = (x, y, z, d) => { let cy = Math.min(-0.8, y + d * 0.45); const cx = x + d * 0.75, cz = z + d * 0.55; while (cy < -0.8 && REEF.env.solid(cx, cy, cz)) cy += 0.5; return [cx, Math.min(-0.8, cy + 0.6), cz]; };
-  function go() { if (sel < 0) return; if (stu) studioOn(false); const [x, y, z, d] = where(); lookAt(...camFor(x, y, z, d), x, y, z); }
+  // the 3D view in this tab: a camera orbiting a point (the school when you go to it, or following it): drag turns round
+  // it, the wheel goes nearer / farther, right (or middle) drag moves the point, double-click: back to the school
+  const OB = { on: false, yaw: 0.7, pit: 0.22, d: 25, t: [0, -10, 0] };
+  function aimCam() {
+    const cp = Math.cos(OB.pit), [tx, ty, tz] = OB.t;
+    const cx = tx + OB.d * cp * Math.cos(OB.yaw), cz = tz + OB.d * cp * Math.sin(OB.yaw);
+    let cy = ty + OB.d * Math.sin(OB.pit);
+    for (let k = 0; k < 40 && cy < -0.6 && REEF.env.solid(cx, cy, cz); k++) cy += 0.5;   // (never inside the rock)
+    lookAt(cx, Math.min(cy, -0.6), cz, tx, ty, tz);
+  }
+  function go() {
+    if (sel < 0) return; if (stu) studioOn(false); if (document.pointerLockElement) document.exitPointerLock();
+    const [x, y, z, d] = where(); OB.t = [x, y, z]; OB.d = Math.max(10, d * 1.6); OB.on = true; aimCam();
+  }
   $('bh-go').onclick = go;
+  {
+    let od = null;
+    const mine = (e) => SX.cur() === 'behav' && OB.on;
+    canvas.addEventListener('pointerdown', (e) => { if (!mine()) return; e.stopImmediatePropagation(); e.preventDefault(); od = { b: e.button, x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); }, true);
+    for (const ev of ['mousedown', 'click']) canvas.addEventListener(ev, (e) => { if (mine()) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+    canvas.addEventListener('pointermove', (e) => {
+      if (!od) return;
+      const dx = e.clientX - od.x, dy = e.clientY - od.y; od.x = e.clientX; od.y = e.clientY;
+      if (od.b === 0 && !e.shiftKey) { OB.yaw += dx * 0.008; OB.pit = Math.max(-1.2, Math.min(1.45, OB.pit + dy * 0.006)); }
+      else { const k = OB.d * 0.0016, sy = Math.sin(OB.yaw), cy = Math.cos(OB.yaw); OB.t[0] += (sy * dx) * k; OB.t[2] += (-cy * dx) * k; OB.t[1] += dy * k; $('bh-follow').checked = false; }
+      aimCam();
+    });
+    canvas.addEventListener('pointerup', () => { od = null; });
+    canvas.addEventListener('wheel', (e) => { if (!mine()) return; e.preventDefault(); e.stopImmediatePropagation(); OB.d = Math.max(2, Math.min(300, OB.d * Math.exp(e.deltaY * 0.0012))); aimCam(); }, { capture: true, passive: false });
+    canvas.addEventListener('dblclick', (e) => { if (!mine()) return; e.stopImmediatePropagation(); const [x, y, z] = where(); OB.t = [x, y, z]; aimCam(); }, true);
+    canvas.addEventListener('contextmenu', (e) => { if (mine()) e.preventDefault(); });
+  }
   // ---- reset, download
   $('bh-reset').onclick = () => { if (sel < 0) return; const c0 = counts()[sel]; if (BASE[sel]) SCHB[sel] = clone(BASE[sel]); else delete SCHB[sel]; changed(counts()[sel] !== c0); build(); fitTop(); fitDep(); };
   $('bh-resetall').onclick = () => { if (!confirm('Undo every behaviour edit since the last download?')) return; setAll(BASE); changed(); build(); fitTop(); fitDep(); };
@@ -312,12 +343,15 @@
   const tick = () => {
     requestAnimationFrame(tick);
     if (SX.cur() !== 'behav' || sel < 0) return;
-    if ($('bh-follow').checked) { const [x, y, z, d] = where(); lookAt(...camFor(x, y, z, d), x, y, z); }
+    if ($('bh-follow').checked) { if (!OB.on) go(); const [x, y, z] = where(); OB.t = [x, y, z]; }
+    if (OB.on) aimCam();
     drawTop();
   };
   requestAnimationFrame(tick);
   addEventListener('resize', () => { fitTop(); fitDep(); drawAll(); });
   const resized0 = SX.resized; SX.resized = () => { resized0(); if (SX.cur() === 'behav') { fitTop(); fitDep(); drawAll(); } };
-  SX.onShow('behav', () => { if (!started) { started = true; fishSel.value = [...FISH.keys()].sort()[0]; fillCopies(); go(); } else { fitTop(); fitDep(); drawAll(); } });
+  SX.onShow('behav', () => { if (!started) { started = true; fishSel.value = [...FISH.keys()].sort()[0]; fillCopies(); go(); } else { if (OB.on && stu) studioOn(false); fitTop(); fitDep(); drawAll(); } });
+  // (another tab: its own camera again)
+  for (const t of ['editor', 'viewer', 'sound']) SX.onShow(t, () => { OB.on = false; });
   self.BHDEV = { pick, sel: () => sel, topHandles, depHandles, tS, dS, TV, DV, go, E }; // (for tests)
 }
