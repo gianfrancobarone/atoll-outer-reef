@@ -9,8 +9,9 @@ ever into the dark, where only your torch shows anything. You can put your head 
 clouds and sea, with the reef showing through the surface.
 
 The reef has its residents (blacktip reef sharks, manta rays, a patrolling grey reef shark, schools of fish, seagrass and
-corals grown by an L-system). Out in the blue, where the sea is 100 m deep or more, humpback whales (sometimes a cow
-with her calf), blue marlin and sardine bait balls come by. In the upper water drift crystal jellies that light up green
+corals grown by an L-system), and a pod of spinner dolphins patrols round the atoll, leaping and spinning out of the
+water with splashes worked out from the physics. Out in the blue, where the sea is 100 m deep or more, humpback whales
+(sometimes a cow with her calf), blue marlin and sardine bait balls come by. In the upper water drift crystal jellies that light up green
 when you come close, and down the slope, below 150 m, lanternfish and dragonfish make their own light.
 
 It is a fork of [Abyssal Garden](https://github.com/Noniv/abyssal-garden) by Noniv (MIT): the manta and school of little fish, the renderer, the light and the
@@ -23,11 +24,17 @@ water started there; the world, its other creatures and much of the look are new
   shafts stream down from a moving surface
 - **The surface from both sides:** from above, see-through with the sky's reflection, the reef hazed by the water
   under it; from below, Snell's window (the whole sky squeezed into a bright circle overhead, wobbling with the waves)
-  inside a silvery mirror
+  inside a mirror, and on Ultra detail a true one: the reef, the fish and the dolphins reflected in the underside of
+  the surface, rippling with the waves
+- **Dolphins and their splashes:** spinner dolphins that hunt, breathe and leap (leaps, porpoising, spin leaps), with
+  splashes built from where the body really meets the water: threads of water peeling off into drops, a crown of
+  spray, foam spreading into lace, rings on the water, a bubble plume below
 - **Animals with their own behaviour:** each big swimmer has its own route, pace and timing, checked against the rock
   so nothing swims through the reef
-- **Runs on modest hardware:** three detail levels (and an Ultra one for strong graphics cards), and the resolution and draw distance adjust themselves to keep the
-  frame rate up
+- **Free swim or Scuba:** glide freely (and rise into the air), or dive as a scuba diver with a mask, a dive computer,
+  breathing through the regulator and swimming with fins
+- **Runs on modest hardware:** three detail levels (and an Ultra one for strong graphics cards), and the resolution and
+  draw distance adjust themselves to keep the frame rate up
 
 ## Try it
 
@@ -66,10 +73,17 @@ Nothing to install, and it works offline. It needs a browser with **WebGPU**. If
 - **Creatures of the dark** down the slope, from 150 m: shoals of lanternfish with rows of blue lights, and the odd
   black dragonfish with its lights along the flanks and a glowing lure hanging from its chin
 - **Light that dies out with depth** down the endless slope (under water the light is 0.41 of what it is above), and a **torch** that brings back the colours the water takes; a **Light** slider in the menu makes the whole scene brighter or darker (x0.35-2.8) to suit your screen, and is remembered
+- **Spinner dolphins** (High detail): a pod that patrols round the atoll further out than the grey reef shark,
+  surfacing to breathe with a puff of foam and leaping on the way back from a hunt (leaps, porpoising, spin leaps,
+  tail-over-head). Half the time it finds a sardine ball with no marlin and hunts it: circling, then charging, alone or
+  two or three together from different sides, the calves keeping out of it. Every leap splashes as it really would:
+  water carried up on the body peeling off into threads and drops (in a spiral for a spin leap), a crown of spray,
+  foam spreading from where the body went in and fading to lace, rings on the water, a bubble plume below
 - **Crystal jellies** (High detail only) in the upper water, 2.5-30 m down: glassy pulsing bells with fine trailing
   tentacles, alone, in twos and threes or now and then in a swarm; come within 1-2 m and green light runs round their rim
 - **Sound**, kept spare: a splash as you go through the surface, a little low bubbling under water, whale song when a
-  humpback is within 400 m (from her side, the louder the nearer)
+  humpback is within 400 m (from her side, the louder the nearer), the dolphins' clicks and whistles within 150 m, the
+  splashes of their leaps (muffled when you are under the water), and in Scuba mode your own breathing
 
 ## Controls
 
@@ -80,7 +94,8 @@ Nothing to install, and it works offline. It needs a browser with **WebGPU**. If
 | Up / down | `E` / `Q` |
 | Torch on / off | `T` or the right mouse button |
 | Developer mode | `Ctrl` + `D` (see below) |
-| Swim faster | Hold `Shift` |
+| Swim faster | Hold `Shift` (in Scuba mode: kick harder) |
+| Free swim or Scuba | **Mode** in the menu |
 | Jump to a viewpoint | `1` to `6` (six chosen spots round the reef) |
 | Menu | `Esc` releases the mouse and opens the menu with the list of controls; **Resume** takes you back |
 | Sound on / off | `M` (sound starts when you dive in) |
@@ -107,7 +122,12 @@ and whether it came by on its own or was called up. While it is open:
 | `L` | call a lanternfish shoal, 14 m ahead, at your depth |
 | `A` | call a dragonfish, 4 m ahead, at your depth |
 | `J` | call crystal jellies 3 m in front of you: one, then a few, then a swarm (High detail only) |
+| `B` | dolphins passing by |
+| `N` | dolphins hunting a sardine ball |
+| `O` | a lone dolphin circling you, leaping each kind in turn (`O` again: gone) |
+| `F` | a blacktip circling you at the surface, its fin out of the water (`F` again: rising and diving; again: gone) |
 | `C` | send them all away, the called lanternfish and dragonfish too (the next of their own come after the usual pause) |
+| `Y` | slow motion: 1/2, 1/4, 1/8, normal |
 | `+` / `-` | more or less light (the exposure, x1.25 a step) |
 | `0` | the light back to normal |
 | `I` | the studio (below) |
@@ -132,7 +152,11 @@ sharks and the sardines are put away.
 | `Q` / `E` | take it deeper or shallower (`Shift`: faster), to see it in less light |
 | `W` / `S` | swim it forward or back past the camera (`Shift`: faster); `R` back to the middle |
 | `Space` | swim in place or hold still |
-| `1` `2` `3` `4` `5` | humpback, marlin, blacktip shark, dragonfish, grey reef shark |
+| `1` `2` `3` `4` `5` `6` | humpback, marlin, blacktip shark, dragonfish, grey reef shark, spinner dolphin (High detail) |
+| `Z` `X` `C` `V` | the dolphin: a leap, porpoising, a spin leap, tail-over-head (`N`: it leaps by itself; `Space` holds it, even mid-leap) |
+| `U` | the blacktip swimming at the surface with its fin out (again: rising and diving; again: off) |
+| `J` / `K` / `L` | the splash sounds: a dive in, a big landing, breaking out (`Shift`: as heard under the water) |
+| `Y` | slow motion: 1/2, 1/4, 1/8, normal |
 | `+` / `-` / `0`, `T` | the light, the torch |
 | `I` | back to swimming |
 
@@ -208,6 +232,9 @@ npm run build
 
 This writes a new `index.html` next to this README. `npm run build:readable` writes an unminified version instead, which is easier to debug in the browser's developer tools.
 
+[`sound_tuner.html`](sound_tuner.html) plays every sound of the game with a slider for each of its settings, to tune
+them by ear and copy the values back into `audio.js`.
+
 `npm run build:dev` writes a separate `dev.html` with two extra tools that are not part of `index.html`: `F` flies the camera along a one-minute path through the whole world, and `B` runs that flight as a benchmark and reports frame and GPU times.
 
 | File | What's inside |
@@ -215,6 +242,8 @@ This writes a new `index.html` next to this README. `npm run build:readable` wri
 | [`source/src/world.js`](source/src/world.js) | The world layout: rock walls, arches, tunnels, seagrass and plants, sponges, fish schools, mantas, the ship, and the meshes of the whale, the marlin, the blacktip shark and the dragonfish. **A good place to start.** |
 | [`source/src/humpback.js`](source/src/humpback.js) | The humpback whale: its mesh (`buildHumpback`) and its skin, bump and flipper flap shader code (`HBK_WGSL`). |
 | [`source/src/dragonfish.js`](source/src/dragonfish.js) | The dragonfish: its mesh (`buildDragonfish`: fangs, see-through fins, barbel and lure) and its skin and lights (`DRG_WGSL`). |
+| [`source/src/dolphin.js`](source/src/dolphin.js) | The spinner dolphin: its mesh, its skin and how it swims and leaps |
+| [`source/src/splash.js`](source/src/splash.js) | The splashes: the water carried up on a leaping body, the crown, the foam and its lace, the rings on the water, the bubble plume |
 | [`source/src/jelly.js`](source/src/jelly.js) | The crystal jelly (High detail only): its mesh (`buildCrystalJelly`) and its see-through shader (`JLY_WGSL`); where they are is worked out in `main.js` (`jellies()`). |
 | [`source/src/shaders.js`](source/src/shaders.js) | The look: water and fog colors, lighting, how the light dies out with depth, the torch, plants, rocks, the whales and the marlin, the water surface and light rays (WGSL shader code). How the whales and the marlin come by (`BIGS`) is here too |
 | [`source/src/main.js`](source/src/main.js) | The renderer, the camera, the controls, the six viewpoints and the camera path the world is laid out around |
@@ -229,7 +258,8 @@ Some easy first tweaks:
 - **Water color:** `WCOL` (the reef's blue-green water) and `PCOL` (the open ocean's blue) near the top of the shared scene code in `shaders.js`
 - **Sunlight color:** `SUNC` right next to them
 - **Brightness and light rays:** `EXPO` and `RAYS` in `main.js`
-- **Swimming speed:** search for `26 : 7` in `main.js` (fast speed : normal speed)
+- **Swimming speed:** search for `26 : 7` in `main.js` (fast speed : normal speed); in Scuba mode `SCUBA_V` and
+  `SCUBA_V2` (normal and with `Shift`)
 - **How fast the light dies out with depth:** `DK` in `shaders.js`
 - **Light under water, against the light above it:** `UWL` in `quality.js` (0.41)
 - **Torch brightness:** `TORCH` in `main.js`
