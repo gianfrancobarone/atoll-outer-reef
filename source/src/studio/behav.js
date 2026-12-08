@@ -28,6 +28,7 @@
   P.innerHTML = `
 <div class="bar"><select id="bh-fish" style="flex:1"></select><select id="bh-copy" style="flex:1"></select></div>
 <div class="bar"><button class="b" id="bh-go">Go there</button><label style="display:flex;gap:4px;align-items:center"><input type="checkbox" id="bh-follow">Follow it</label>
+<button class="b" id="bh-clone" title="A copy of this school beside it, to move and edit">Clone</button><button class="b" id="bh-del" title="Remove this copy">Delete</button><button class="b" id="bh-hide" title="Take this school out (0 fish), or bring it back">Hide</button>
 <button class="b" id="bh-reset">Reset this one</button><button class="b" id="bh-resetall">Reset all</button><button class="b" id="bh-dl">Download behaviours</button></div>
 <div class="scroll" id="bh-body"></div>
 <div class="bar" style="border-top:1px solid #1d3442;border-bottom:0"><span id="bh-status" style="color:#9fb6c2;font-size:12px"></span></div>`;
@@ -37,17 +38,19 @@
   const say = (t) => ($('bh-status').textContent = t);
   const S = Wd.sch, D = self.SCHDEV, clone = (o) => JSON.parse(JSON.stringify(o));
   const KIND = ['silver', 'yellow', 'orange', 'blue', 'banded', 'blue and yellow', 'clownfish'];
-  const typeOf = (j) => (j < 15 ? 'school' : S[j][7] === 6 ? 'clownfish' : 'cloud');
+  // (a copy (Clone; SCHX in world.js) is one of the schools after the game's own, Wd.nSch0 on; of: the school it copies)
+  const N0 = Wd.nSch0 ?? S.length, isCopy = (j) => j >= N0, srcOf = (j) => S[j].of ?? j;
+  const typeOf = (j) => { const o = srcOf(j); return o < 15 ? 'school' : S[o][7] === 6 ? 'clownfish' : 'cloud'; };
   // the species that takes a school over on Ultra (as REEF's rules: by its home point, else by its kind and size)
   const spOf = (j) => {
-    const s = S[j], R = REEF_SPECIES.filter((q) => !q.variantOf), at = R.find((q) => (q.old || []).some((o) => o.at && Math.abs(o.at[0] - s[0]) < 0.6 && Math.abs(o.at[1] - s[2]) < 0.6));
+    const s = S[srcOf(j)], R = REEF_SPECIES.filter((q) => !q.variantOf), at = R.find((q) => (q.old || []).some((o) => o.at && Math.abs(o.at[0] - s[0]) < 0.6 && Math.abs(o.at[1] - s[2]) < 0.6));
     return at || R.find((q) => (q.old || []).some((o) => o.kind === s[7] && !(o.small && s[3] >= 8) && !(o.big && s[3] < 8))) || null;
   };
   const schName = (j) => { const q = spOf(j); return (q ? q.name + ' · ' : '') + KIND[S[j][7]] + (q ? ' on Low / High' : ''); };
   // what is edited: a key, 's:<school>', 'b:<blacktip>' or 'm:<manta>'; their tables (SCHB world.js, BTB and MTB shaders.js)
   // (and 'g:0' the grey reef shark's own route, GRB; 'r:<name>' the rules of a swimmer that comes by wherever you are:
   // the sardines and the dolphins (RULES), the whales and the marlin (their rows of BIGS))
-  const TAB = { s: SCHB, b: D.btb, m: D.mtb, g: { 0: D.grb }, r: { sardines: D.rules.sardines, dolphins: D.rules.dolphins, dragonfish: D.rules.dragonfish, lanternfish: D.rules.lanternfish, jellies: D.rules.jellies, bigs: BIGS } }, kOf = (k) => k[0], iOf = (k) => +k.slice(2), rOf = (k) => k.slice(2);
+  const TAB = { x: D.schx, s: SCHB, b: D.btb, m: D.mtb, g: { 0: D.grb }, r: { sardines: D.rules.sardines, dolphins: D.rules.dolphins, dragonfish: D.rules.dragonfish, lanternfish: D.rules.lanternfish, jellies: D.rules.jellies, bigs: BIGS } }, kOf = (k) => k[0], iOf = (k) => +k.slice(2), rOf = (k) => k.slice(2);
   const BTN = 'Blacktip reef shark', MAN = 'Manta ray', GRY = 'Grey reef shark', WHN = 'Humpback whale (cow and calf)', MAR = 'Blue marlin', DLN = 'Spinner dolphins', SAR = 'Sardines', DRG = 'Dragonfish (the deep)', LAN = 'Lanternfish (the deep)', JLY = 'Crystal jellies';
   const RNAME = { whale: WHN, marlin: MAR, sardines: SAR, dolphins: DLN, dragonfish: DRG, lanternfish: LAN, jellies: JLY }, RN = ['sardines', 'dolphins', 'dragonfish', 'lanternfish', 'jellies'];
   const nameOf = (k) => (kOf(k) === 's' ? schName(iOf(k)) : kOf(k) === 'b' ? BTN : kOf(k) === 'm' ? MAN : kOf(k) === 'g' ? GRY : RNAME[rOf(k)]);
@@ -55,27 +58,36 @@
   const ROLE = ['the circle (or figure-eight) over the reef', 'round the lagoon', 'round the lagoon, the other way, near the surface', 'a circle over the reef', 'a circle over the reef'];
   // fish -> what of it can be edited
   const FISH = new Map();
-  S.forEach((s, j) => { const n = schName(j); if (!FISH.has(n)) FISH.set(n, []); FISH.get(n).push('s:' + j); });
+  const schoolsMenu = () => { for (const [n, L] of FISH) if (L[0] && L[0][0] === 's') FISH.delete(n); S.forEach((s, j) => { const n = schName(j); if (!FISH.has(n)) FISH.set(n, []); FISH.get(n).push('s:' + j); }); };
+  schoolsMenu();
   FISH.set(BTN, [0, 1, 2, 3, 4].map((i) => 'b:' + i)); FISH.set(MAN, MANTA_C.map((_, i) => 'm:' + i));
   FISH.set(GRY, ['g:0']); FISH.set(WHN, ['r:whale']); FISH.set(MAR, ['r:marlin']); FISH.set(DLN, ['r:dolphins']); FISH.set(SAR, ['r:sardines']); FISH.set(DRG, ['r:dragonfish']); FISH.set(LAN, ['r:lanternfish']); FISH.set(JLY, ['r:jellies']);
   const fishSel = $('bh-fish'), copySel = $('bh-copy');
-  const TOPN = [BTN, MAN, GRY, WHN, MAR, DLN, SAR, JLY, LAN, DRG], fishOrder = [...TOPN, ...[...FISH.keys()].filter((n) => !TOPN.includes(n)).sort()];
-  for (const n of fishOrder) { const o = document.createElement('option'); o.value = n; o.textContent = `${n} (${FISH.get(n).length})`; fishSel.append(o); }
+  const TOPN = [BTN, MAN, GRY, WHN, MAR, DLN, SAR, JLY, LAN, DRG]; let fishOrder = [];
+  const fishMenu = () => { const v = fishSel.value; fishOrder = [...TOPN, ...[...FISH.keys()].filter((n) => !TOPN.includes(n)).sort()]; fishSel.textContent = ''; for (const n of fishOrder) { const o = document.createElement('option'); o.value = n; o.textContent = `${n} (${FISH.get(n).length})`; fishSel.append(o); } if (v) fishSel.value = v; };
+  fishMenu();
   // the default: what was last downloaded (this browser), else as the game has it
   const R0 = () => ({ sardines: {}, dolphins: {}, dragonfish: {}, lanternfish: {}, jellies: {}, bigs: clone(BIGS) });
-  let BASE = { s: {}, b: {}, m: {}, g: { 0: {} }, r: R0() };
+  let BASE = { x: [], s: {}, b: {}, m: {}, g: { 0: {} }, r: R0() };
   try {
     const o = JSON.parse(localStorage.atollBehav || 'null');
-    if (o) BASE = { s: o.s || {}, b: o.b || {}, m: o.m || {}, g: o.g || { 0: {} }, r: { ...R0(), ...(o.r || {}) } }; else BASE.s = JSON.parse(localStorage.atollSchb || '{}');
+    if (o) BASE = { x: o.x || [], s: o.s || {}, b: o.b || {}, m: o.m || {}, g: o.g || { 0: {} }, r: { ...R0(), ...(o.r || {}) } }; else BASE.s = JSON.parse(localStorage.atollSchb || '{}');
   } catch {}
+  // (the copies as listed: rows for them after the game's own schools, their fish made on the next rebuild)
+  const setCopies = (X) => {
+    S.length = N0; Wd.schR.length = N0; D.schx.length = 0;
+    for (const c of X || []) { const o = S[c.of]; if (!o) continue; const r = o.slice(); r[0] = +c.at[0]; r[1] = +c.at[1]; r[2] = +c.at[2]; r.of = c.of; S.push(r); Wd.schR.push([0, 0]); D.schx.push(clone(c)); }
+  };
   const counts = () => S.map((s, j) => (SCHB[j] && SCHB[j].count != null ? SCHB[j].count : s[4]));
   const setAll = (o) => {
-    const c0 = counts().join(), b0 = JSON.stringify(D.btb);
+    const x0 = JSON.stringify(D.schx), xs = JSON.stringify(o.x || []) !== x0; if (xs) setCopies(o.x);
+    const c0 = xs ? '' : counts().join(), b0 = JSON.stringify(D.btb);
     for (const t of 'sbm') { const T = TAB[t]; for (const k in T) delete T[k]; Object.assign(T, clone(o[t] || {})); }
     for (const k in D.grb) delete D.grb[k]; Object.assign(D.grb, clone((o.g || {})[0] || {}));
     for (const n of RN) { const T = D.rules[n]; for (const k in T) delete T[k]; Object.assign(T, clone((o.r || {})[n] || {})); }
     ((o.r || {}).bigs || []).forEach((row, i) => { if (BIGS[i]) row.forEach((v, c) => (BIGS[i][c] = v)); });
     if (counts().join() !== c0) D.rebuild(); D.set(); D.mantasSet();
+    if (xs) { schoolsMenu(); fishMenu(); }
     if (JSON.stringify(D.btb) !== b0) for (let i = 0; i < 5; i++) D.btRemake(i);
   };
   setAll(BASE);
@@ -145,6 +157,7 @@
     return a ? { a, c, gap: Math.sqrt(bd) } : { a: [0, 0, 0], c: [0, 0, 0], gap: 1e9 };
   };
   const grazeOf = (j) => { const b = ent('s:' + j), s = S[j]; if (!b.graze) b.graze = [r2(s[0]), r2(s[1]), r2(s[2]), r2(s[3])]; return b.graze; };
+  const changedLive = () => { if (!sel) return; if (kOf(sel) === 's') D.set(); else if (kOf(sel) === 'm') D.mantasSet(); };
   function changed(rebuild) {
     for (const t of 'sbm') { const T = TAB[t]; for (const k in T) if (!Object.keys(T[k]).length) delete T[k]; }
     if (sel && kOf(sel) === 's') { if (rebuild) D.rebuild(); D.set(); }
@@ -156,7 +169,7 @@
     const L = FISH.get(fishSel.value) || []; copySel.textContent = '';
     L.forEach((k, i) => {
       const o = document.createElement('option'); o.value = k; const j = iOf(k);
-      if (kOf(k) === 's') { const s = S[j]; o.textContent = `${typeOf(j)} ${i + 1} of ${L.length} · ${s[4]} fish · at ${Math.round(s[0])}, ${Math.round(s[2])} · ${Math.round(-s[1])} m down`; }
+      if (kOf(k) === 's') { const s = S[j], hid = SCHB[j] && SCHB[j].count === 0; o.textContent = `${isCopy(j) ? 'copy of ' + typeOf(j) + ' ' + (L.indexOf('s:' + srcOf(j)) + 1) : typeOf(j) + ' ' + (i + 1)} of ${L.length} · ${hid ? 'hidden' : (SCHB[j]?.count ?? s[4]) + ' fish'} · at ${Math.round(s[0])}, ${Math.round(s[2])} · ${Math.round(-s[1])} m down`; }
       else if (kOf(k) === 'b') { const b = btOf(j); o.textContent = `blacktip ${j + 1} of 5 · ${ROLE[j]}${b ? '' : ' · no room found this visit'}${j >= 3 ? ' · only on visits with ' + (j + 1) + '+' : ''}`; }
       else if (kOf(k) === 'm') { const m = MANTA_C[j]; o.textContent = `manta ${j + 1} of 5 · its circle at ${Math.round(m[0])}, ${Math.round(m[2])}, ${Math.round(m[3])} m round · ${Math.round(-m[1])} m down`; }
       else o.textContent = { 'g:0': 'its patrol round the reef', 'r:whale': 'the cow and her calf, out over deep water', 'r:marlin': 'out over deep water', 'r:sardines': 'a school out in open water', 'r:dolphins': 'the pod, round the atoll', 'r:dragonfish': 'one now and then on the deep floor, round you', 'r:lanternfish': 'shoals in the dark water, round you', 'r:jellies': 'groups in the upper water, round you' }[k];
@@ -296,7 +309,9 @@
       const s = S[j], sp = spOf(j);
       p(`${typeOf(j) === 'school' ? 'A big school: it swims round its path.' : 'A ' + (typeOf(j) === 'clownfish' ? 'clownfish pair at its anemone' : 'cloud over the coral') + ': it grazes round a point.'} ${sp ? `On Ultra these are ${sp.name}; on Low and High the old ${KIND[s[7]]} fish.` : `The old ${KIND[s[7]]} fish, at every detail level.`} School ${j}.`);
       h('Size');
-      b.append(row('Fish in the school', () => (SCHB[j] && SCHB[j].count != null ? SCHB[j].count : s[4]), (v) => { ent(k).count = Math.max(1, Math.round(v)); changed(true); }, 1, Math.max(60, s[4] * 3), 1, false));
+      if (SCHB[j] && SCHB[j].count === 0) p('Hidden: it has no fish (Hide again to bring it back).');
+      else b.append(row('Fish in the school', () => (SCHB[j] && SCHB[j].count != null ? SCHB[j].count : s[4]), (v) => { ent(k).count = Math.max(1, Math.round(v)); changed(true); }, 1, Math.max(60, s[4] * 3), 1, false));
+      if (isCopy(j)) p(`A copy of ${typeOf(j)} ${(FISH.get(nameOf(k)) || []).indexOf('s:' + srcOf(j)) + 1} (school ${srcOf(j)}): the same fish${spOf(j) ? ' (on Ultra ' + spOf(j).name + ')' : ''}, wherever you put it. Move it: ${isGraze(k) ? 'drag its grazing point' : 'Shift+drag a waypoint to move the whole path'}.`);
       b.append(row('Spread (x)', () => got(k).spread ?? 1, (v) => { ent(k).spread = v; changed(); }, 0.2, 4, 0.05));
       h(isGraze(k) ? 'Grazing point' : 'Path');
       if (isGraze(k)) {
@@ -325,7 +340,7 @@
     say(dirty ? 'Changed: download the behaviours to keep it (else gone when the page is closed).' : 'As the default (the last download, or the game).');
   }
   function pick(k) {
-    sel = k; two = false; if (fishSel.value !== nameOf(k)) { fishSel.value = nameOf(k); fillCopies(true); } copySel.value = k; build(); fitTop(); fitDep(); drawAll();
+    sel = k; two = false; setTimeout(butts); if (fishSel.value !== nameOf(k)) { fishSel.value = nameOf(k); fillCopies(true); } copySel.value = k; build(); fitTop(); fitDep(); drawAll();
     if ($('bh-follow').checked) go();
   }
   // ---- the camera: to it, or following it
@@ -383,6 +398,31 @@
     canvas.addEventListener('contextmenu', (e) => { if (mine()) e.preventDefault(); });
   }
   // ---- reset, download
+  // ---- copies: Clone (beside it, 10 m and more off, with all it does), Delete (a copy only), Hide (0 fish, or back)
+  const shiftE = (e, dx, dz) => { for (const key of ['path', 'path2']) if (e[key]) e[key] = e[key].map((q) => [r2(q[0] + dx), q[1], r2(q[2] + dz)]); if (e.graze) e.graze = [r2(e.graze[0] + dx), e.graze[1], r2(e.graze[2] + dz), e.graze[3]]; return e; };
+  const butts = () => { const sch = !!sel && kOf(sel) === 's'; $('bh-clone').disabled = !sch; $('bh-del').disabled = !(sch && isCopy(iOf(sel))); $('bh-hide').disabled = !sch; $('bh-hide').textContent = sch && SCHB[iOf(sel)] && SCHB[iOf(sel)].count === 0 ? 'Show' : 'Hide'; };
+  $('bh-clone').onclick = () => {
+    if (!sel || kOf(sel) !== 's') return;
+    const j = iOf(sel), s = S[j], of = srcOf(j), d = Math.max(10, s[3] * 1.2 + 6), dx = d, dz = 0;
+    const at = [r2(s[0] + dx), s[1], r2(s[2] + dz)], r = s.slice(); r[0] = at[0]; r[2] = at[2]; r.of = of;
+    S.push(r); Wd.schR.push([0, 0]); D.schx.push({ of, at }); const nj = S.length - 1;
+    if (SCHB[j]) { const e = shiftE(clone(SCHB[j]), dx, dz); if (e.count === 0) delete e.count; SCHB[nj] = e; }
+    schoolsMenu(); fishMenu(); D.rebuild(); D.set(); changed(); fillCopies(true); pick('s:' + nj);
+    say(`A copy, ${d.toFixed(0)} m beside it: move it and edit it as you like.`);
+  };
+  $('bh-del').onclick = () => {
+    if (!sel || kOf(sel) !== 's' || !isCopy(iOf(sel))) return;
+    const j = iOf(sel), of = srcOf(j);
+    S.splice(j, 1); Wd.schR.splice(j, 1); D.schx.splice(j - N0, 1);
+    const T = {}; for (const k of Object.keys(SCHB).map(Number)) { if (k !== j) T[k > j ? k - 1 : k] = SCHB[k]; delete SCHB[k]; } Object.assign(SCHB, T);
+    sel = 's:' + of; schoolsMenu(); fishMenu(); D.rebuild(); D.set(); changed(); fillCopies(true); pick(sel); say('The copy is gone.');
+  };
+  $('bh-hide').onclick = () => {
+    if (!sel || kOf(sel) !== 's') return;
+    const j = iOf(sel), e = ent(sel);
+    if (e.count === 0) { const b0 = BASE.s[j]; if (b0 && b0.count) e.count = b0.count; else delete e.count; } else e.count = 0;
+    changed(true); fillCopies(true); copySel.value = sel; build(); butts();
+  };
   $('bh-reset').onclick = () => {
     if (!sel) return;
     if (kOf(sel) === 'g') { for (const k in D.grb) delete D.grb[k]; Object.assign(D.grb, clone(BASE.g[0] || {})); }
@@ -402,14 +442,15 @@
       engine: 'Atoll: Outer reef, creature-editor (behaviours: SCHB in source/src/world.js; MTB and BTB in source/src/shaders.js)',
       howToAdd: [
         'How the reef fish schools, the mantas and the blacktip reef sharks of Atoll: Outer reef swim, edited in the studio\'s Behaviours tab. The same at every detail level.',
-        'To add it: replace const SCHB = {...} in source/src/world.js with code.SCHB, and const MTB = {}, BTB = {}; in source/src/shaders.js with code.MTB_BTB. Then run npm run build in source/.',
+        'To add it: replace const SCHX = [...] in source/src/world.js with code.SCHX (the copies of schools made with Clone: each the school it copies and its home; they are numbered after all the game\'s own schools, so SCHB\'s numbers for them go on from there), const SCHB = {...} with code.SCHB, and const MTB = {}, BTB = {}; in source/src/shaders.js with code.MTB_BTB. Then run npm run build in source/.',
         'SCHB, by school number (the order of SCH in makeWorld: its 15 big schools, then the clouds over the coral, then the clownfish): count, path ([x, y, z] waypoints of the closed loop it swims), speed (m/s), spread (x), bob ([height m, bobs per lap]), graze ([x, y, z, radius]). schools: what each numbered school is (for checking only).',
         'Any path may have a second one, path2 (a closed loop too), and swap: the chance that, each time it comes to where the two meet, it takes the other one (the 1st blacktip\'s figure-eight is kept this way when its path is edited).',
         'MTB, by manta (its place in MANTA_C): path, speed, bob ([height, rises per lap]). BTB, by blacktip (1st: over the reef, 2nd and 3rd: round the lagoon, 4th and 5th: over the reef): path (each waypoint at its own depth), speed (its pace).',
         'In source/src/shaders.js also: const RULES = {...}, GRB = {}; becomes code.RULES_GRB (the rules of the sardines, the dolphins, the dragonfish, the lanternfish and the jellies; the grey reef shark\'s own loop), and the rows of const BIGS (humpback cow, her calf, blue marlin, grey reef shark, in that order) take the numbers of code.BIGS_rows (keep their comments).',
       ],
       SCHB: out.s, MTB: out.m, BTB: out.b, GRB: out.g[0], RULES: Object.fromEntries(RN.map((n) => [n, out.r[n]])), BIGS: out.r.bigs,
-      code: { SCHB: `const SCHB = ${JSON.stringify(out.s)};`, MTB_BTB: `const MTB = ${JSON.stringify(out.m)}, BTB = ${JSON.stringify(out.b)};`,
+      SCHX: out.x,
+      code: { SCHX: `const SCHX = ${JSON.stringify(out.x)};`, SCHB: `const SCHB = ${JSON.stringify(out.s)};`, MTB_BTB: `const MTB = ${JSON.stringify(out.m)}, BTB = ${JSON.stringify(out.b)};`,
         RULES_GRB: `const RULES = ${JSON.stringify(Object.fromEntries(RN.map((n) => [n, out.r[n]])))}, GRB = ${JSON.stringify(out.g[0])};`,
         BIGS_rows: out.r.bigs.map((r) => '[' + r.join(', ') + '],').join('\n') }, schools,
     };
@@ -487,7 +528,7 @@
     if (kOf(sel) !== 's') { const [x, , z] = where(), [a, b] = tS(x, z); g.fillStyle = '#fff'; g.beginPath(); g.arc(a, b, 5, 0, Math.PI * 2); g.fill(); }
     else if (e) { g.fillStyle = 'rgba(255,255,255,.8)'; for (let k = 0; k < 60; k++) { const q = D.fish(e, (k * 0.618034) % 1, F[TIME], [0, 0, 0, 0, 0, 0]), [a, b] = tS(q[0], q[2]); g.fillRect(a - 1, b - 1, 2, 2); } }
     for (const h of topHandles()) {
-      const [a, b] = tS(...h.get()); g.fillStyle = h === hot || (drag && drag.h.id === h.id) ? '#fff' : h.rad ? '#ff9c6b' : colA();
+      const [a, b] = tS(...h.get()); g.fillStyle = h === hot || (drag && drag.h && drag.h.id === h.id) ? '#fff' : h.rad ? '#ff9c6b' : colA();
       if (h.rad) { g.beginPath(); g.arc(a, b, 5, 0, Math.PI * 2); g.fill(); } else g.fillRect(a - 4, b - 4, 8, 8);
       if (!isGraze(sel)) { g.fillStyle = '#03222d'; g.font = '9px system-ui'; g.fillText(h.id + 1, a - 3, b + 3); }
     }
@@ -585,6 +626,7 @@
   TV.c.addEventListener('pointerdown', (e) => {
     const [sx, sy] = pos(e, TV.c), h = nearest(topHandles(), sx, sy, tS);
     if (e.button === 2 && h && !isGraze(sel) && !h.rad) { const P = ownAct(); if (P.length > 3) { P.splice(h.id, 1); changed(); } return; }
+    if (e.button === 0 && h && e.shiftKey && !isGraze(sel) && kOf(sel) !== 'r') { ownAct(); if (p2Of()) ownPath2(); drag = { whole: true, at: tM(sx, sy), V: 'top' }; TV.c.setPointerCapture(e.pointerId); return; }
     if (e.button === 0 && h) { drag = { h, V: 'top' }; TV.c.setPointerCapture(e.pointerId); return; }
     drag = { pan: true, sx, sy, cx: TV.cx, cz: TV.cz, V: 'top' }; TV.c.setPointerCapture(e.pointerId);
   });
@@ -592,7 +634,9 @@
     const [sx, sy] = pos(e, TV.c);
     if (!drag) { const h = nearest(topHandles(), sx, sy, tS); if (h?.id !== hot?.id) { hot = h; drawTop(); } return; }
     if (drag.pan) { TV.cx = drag.cx - (sx - drag.sx) / TV.s; TV.cz = drag.cz - (sy - drag.sy) / TV.s; TV.bg = null; drawTop(); return; }
-    drag.h.set(...tM(sx, sy)); D.set(); drawAll(); drag.moved = true;
+    if (drag.whole) { const [x, z] = tM(sx, sy), dx = x - drag.at[0], dz = z - drag.at[1]; drag.at = [x, z]; for (const P of [got().path, got().path2]) if (P) for (const q of P) { q[0] = r2(q[0] + dx); q[2] = r2(q[2] + dz); } }
+    else drag.h.set(...tM(sx, sy));
+    changedLive(); drawAll(); drag.moved = true;
   });
   TV.c.addEventListener('pointerup', () => { if (drag && drag.moved) changed(); drag = null; });
   TV.c.addEventListener('wheel', (e) => { e.preventDefault(); const [sx, sy] = pos(e, TV.c), [x, z] = tM(sx, sy); TV.s *= Math.exp(-e.deltaY * 0.0015); TV.cx = x - (sx - TV.w / 2) / TV.s; TV.cz = z - (sy - TV.h / 2) / TV.s; TV.bg = null; drawTop(); }, { passive: false });

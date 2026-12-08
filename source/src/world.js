@@ -101,6 +101,10 @@ function buildTerrain(D) {
 //   bob: [height (m), bobs per lap]; graze: [x, y, z, radius], a cloud's grazing point (the studio makes its path)
 // The same at every detail level: the old reef fish (Low, High) and the species that take their place (Ultra).
 const SCHB = {};
+// SCHX: extra schools, copies made in the studio (Behaviours: Clone): each { of: the school it copies (its number in
+// SCH), at: [x, y, z] its home }; everything else as that school's (on Ultra its species too, wherever it is). They
+// come after all the others in SCH, in this order, so SCHB goes on numbering them from there.
+const SCHX = [];
 function makeWorld(D, T, flyPts, POSES) {
   const gi = (x, y, z) => x + NX * (y + NY * z);
   const smp = T.smp;
@@ -410,6 +414,8 @@ function makeWorld(D, T, flyPts, POSES) {
     SCH.push([x, y + rr(1.6, 2.6), z, R, 30 + rnd() * 50 | 0, rr(0.12, 0.17), rnd() < 0.5 ? 1 : -1, 1 + (rnd() * 4 | 0), rr(0.1, 0.22)]);
   }
   SCH.push(...clowns);
+  const nSch0 = SCH.length;
+  for (const c of SCHX) { const o = SCH[c.of]; if (!o || c.of >= nSch0) continue; const r = o.slice(); r[0] = +c.at[0]; r[1] = +c.at[1]; r[2] = +c.at[2]; r.of = c.of; SCH.push(r); }
   const schR = [];
   SCH.forEach((s, j) => { const ss = ((s[7] || 0) + rr(0.2, 0.8)) / 6, n = SCHB[j] && SCHB[j].count != null ? SCHB[j].count : s[4]; schR.push([fish.length / 8, n]); for (let i = 0; i < n; i++) fish.push(s[0], s[1], s[2], s[3], rnd(), s[6] * 1.9 / s[3] * (s[8] || 1), s[5], ss); });
   const mantas = [];
@@ -430,7 +436,7 @@ function makeWorld(D, T, flyPts, POSES) {
     for (let c = 0; c < nCells; c++) { const a = L[c]; for (let i = 0; i < a.length; i += 12) { for (let j = 0; j < 12; j++) data[k++] = a[i + j]; lo[c] = min(lo[c], a[i + 1] - 3); hi[c] = max(hi[c], a[i + 1] + 3); } }
     return { data, n, start, lo, hi };
   };
-  return { gy, glints: new Float32Array(glints), chunks: chunks.map(packC), props: props.map(packC), big: pack(big), bigF: pack(big, 2, 1.5), small: pack(small), solids: { data: new Float32Array(sol.data), ranges: sol.ranges }, bubbles: new Float32Array(bubbles), volD, gm, fish: new Float32Array(fish), sch: SCH, schR, mantas: new Float32Array(mantas), anem: new Float32Array(anem), snow };
+  return { gy, glints: new Float32Array(glints), chunks: chunks.map(packC), props: props.map(packC), big: pack(big), bigF: pack(big, 2, 1.5), small: pack(small), solids: { data: new Float32Array(sol.data), ranges: sol.ranges }, bubbles: new Float32Array(bubbles), volD, gm, fish: new Float32Array(fish), sch: SCH, schR, nSch0, mantas: new Float32Array(mantas), anem: new Float32Array(anem), snow };
 }
 
 // ---------------------------------------------------------------- procedural meshes

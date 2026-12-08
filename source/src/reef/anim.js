@@ -349,6 +349,7 @@ const REEF = (() => {
   REEF_SPECIES.forEach((S, k) => (S.old || []).forEach(o => oldRules.push({ sp: k, share: S.share ?? 1, keep: S.oldKeep ?? 1, ...(typeof o === 'number' ? { kind: o } : o) })));
   const oldMap = Array(9).fill(-1); oldRules.forEach(r => r.kind != null && r.share >= 1 && !r.small && !r.big && (oldMap[r.kind] = r.sp));
   const rulesFor = (x, z, R, kind) => {
+    const al = REEF.alias && REEF.alias.get(x * 7919 + z); if (al) { x = al[0]; z = al[1]; }   // (a copy: the species of the school it copies)
     const at = oldRules.filter(r => r.at && Math.abs(r.at[0] - x) < .6 && Math.abs(r.at[1] - z) < .6);
     if (at.length) return at;
     return oldRules.filter(r => r.kind === kind && !(r.small && R >= 8) && !(r.big && R < 8));

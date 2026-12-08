@@ -163,7 +163,10 @@ sharks and the sardines are put away.
   often, their depths, sizes, swarms). Any path (a big school's, a blacktip's, a manta's, the grey reef shark's) may
   have a second one, drawn in green (`path2`), and a chance it switches where they meet (`swap`); the 1st blacktip's
   figure-eight becomes its second path when its path is edited. The dolphin pod's size and its calves are ranges
-  (`RULES.dolphins.pod`, `calves`), picked each time the game starts. The edits (`SCHB` in `world.js`) are kept only when downloaded
+  (`RULES.dolphins.pod`, `calves`), picked each time the game starts.
+  Reef fish schools and clouds can be cloned (a copy beside it, with all it does, that keeps its fish and its Ultra
+  species wherever it goes: `SCHX` in `world.js`), copies deleted, and any school hidden (0 fish); Shift+drag a
+  waypoint moves a whole path. The edits (`SCHB` in `world.js`) are kept only when downloaded
   (`atoll-behaviours.json`, for the game and the LLM that adds it); the last download is the studio's default.
 - **Sound editor:** every sound's settings (`SNDP` in `audio.js`) as sliders, with buttons to play each one; copy the
   changed values back into `audio.js`.
