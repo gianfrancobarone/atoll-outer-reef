@@ -2572,7 +2572,7 @@ const key = (e, v) => {
       else if (e.code >= 'Digit1' && e.code <= 'Digit6') lookAt(...POSES[e.code.charCodeAt(5) - 49]);
       // (developer mode, 8: the time of day, day, full moon, starry night and round again; the page loaded again with it,
       // kept)
-      else if (dev && e.code === 'Digit8') { const n = { day: 'full', full: 'stars', stars: 'day' }[TOD]; keep('atollTime', n); location.replace(location.pathname + '?time=' + n); }
+      else if (dev && e.code === 'Digit8') { const n = { day: 'full', full: 'stars', stars: 'day' }[TOD]; location.replace(location.pathname + '?time=' + n); }
       // (7: out at sea, at the surface 450 m from the pinnacle on the way from the atoll, looking at it)
       else if (e.code === 'Digit7' && PIN.on) {
         const a = atan2(PIN.z, PIN.x); F[CX] = PIN.x - cos(a) * 450; F[CZ] = PIN.z - sin(a) * 450; F[CY] = 0.3;
@@ -2672,7 +2672,7 @@ let dcT = 0; const dcEl = $('dc');
   sl.oninput = () => { set(+sl.value); keep('abyssalLight', sl.value); };
   sl.onkeydown = (e) => e.stopPropagation();
 }
-$('q').querySelectorAll('button').forEach((b, i) => { const q = [2, 1, 0, 3][i]; if (q === QL) b.className = 'on'; else b.onclick = () => { keep('abyssal', q); location.replace(location.pathname + '?q=' + q); }; });
+$('q').querySelectorAll('button').forEach((b, i) => { const q = [2, 1, 0, 3][i]; if (q === QL) b.className = 'on'; else b.onclick = () => { keep('abyssal', q); location.replace(location.pathname + '?q=' + q + (/[?&]time=(full|stars)/.test(location.search) ? '&time=' + TOD : '')); }; });
 // the mouse let go (Esc, another app, a screenshot): the dive stays on screen and goes on; a click takes the mouse back,
 // Esc (now with the mouse free) opens the menu
 document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement) ui(false); else if (!menu && !stu && !dead) { release(); body.className = 'g'; } });
