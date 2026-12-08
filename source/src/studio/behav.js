@@ -55,7 +55,7 @@
   const RNAME = { whale: WHN, marlin: MAR, sardines: SAR, dolphins: DLN, dragonfish: DRG, lanternfish: LAN, jellies: JLY }, RN = ['sardines', 'dolphins', 'dragonfish', 'lanternfish', 'jellies'];
   const nameOf = (k) => (kOf(k) === 's' ? schName(iOf(k)) : kOf(k) === 'b' ? BTN : kOf(k) === 'm' ? MAN : kOf(k) === 'g' ? GRY : RNAME[rOf(k)]);
   const BI = { whale: WHALE_I, marlin: MARLIN_I, grey: GREY_I }, CALF = BIGS.findIndex((b) => b[11] === WHALE_I);
-  const ROLE = ['the circle (or figure-eight) over the reef', 'round the lagoon', 'round the lagoon, the other way, near the surface', 'a circle over the reef', 'a circle over the reef'];
+  const ROLE = ['a circle and its figure-eight over the reef', 'round the lagoon', 'round the lagoon, the other way, rising to the surface now and then', 'a circle and its figure-eight over the reef', 'a circle and its figure-eight over the reef'];
   // fish -> what of it can be edited
   const FISH = new Map();
   const schoolsMenu = () => { for (const [n, L] of FISH) if (L[0] && L[0][0] === 's') FISH.delete(n); S.forEach((s, j) => { const n = schName(j); if (!FISH.has(n)) FISH.set(n, []); FISH.get(n).push('s:' + j); }); };
@@ -68,10 +68,13 @@
   fishMenu();
   // the default: what was last downloaded (this browser), else as the game has it
   const R0 = () => ({ sardines: {}, dolphins: {}, dragonfish: {}, lanternfish: {}, jellies: {}, bigs: clone(BIGS) });
-  let BASE = { x: [], s: {}, b: {}, m: {}, g: { 0: {} }, r: R0() };
+  // (as the game has it: its own tables, the blacktips' fixed paths among them)
+  const GAME = { x: clone(D.schx), s: clone(SCHB), b: clone(D.btb), m: clone(D.mtb), g: { 0: clone(D.grb) }, r: R0() };
+  let BASE = clone(GAME);
   try {
     const o = JSON.parse(localStorage.atollBehav || 'null');
-    if (o) BASE = { x: o.x || [], s: o.s || {}, b: o.b || {}, m: o.m || {}, g: o.g || { 0: {} }, r: { ...R0(), ...(o.r || {}) } }; else BASE.s = JSON.parse(localStorage.atollSchb || '{}');
+    // (a download from before the blacktips had their paths in the game: theirs from the game)
+    if (o) BASE = { x: o.x || [], s: o.s || {}, b: Object.keys(o.b || {}).length ? o.b : clone(GAME.b), m: o.m || {}, g: o.g || { 0: {} }, r: { ...R0(), ...(o.r || {}) } }; else BASE.s = JSON.parse(localStorage.atollSchb || '{}');
   } catch {}
   // (the copies as listed: rows for them after the game's own schools, their fish made on the next rebuild)
   const setCopies = (X) => {
@@ -297,7 +300,7 @@
         h('Leaps on patrol'); b.append(row('Least between (s)', () => pair('leap', 0, [40, 90]), (v) => setPair('leap', 0, r2(v), [40, 90]), 2, 300, 1)); b.append(row('Most between (s)', () => pair('leap', 1, [40, 90]), (v) => setPair('leap', 1, r2(v), [40, 90]), 2, 600, 1));
       }
     } else if (kOf(k) === 'b') {
-      p(`Blacktip ${j + 1}: ${ROLE[j]}.${btOf(j) ? '' : ' No room was found for it this visit: draw it a path and it will swim it.'} ${j >= 3 ? 'The game has 3 to 5 blacktips: this one only on visits with ' + (j + 1) + ' or more. ' : ''}An edited one swims its own loop, each waypoint at its own depth (no figure-eight${j === 2 ? ', no rising to the surface' : ''}); its pace still changes a little, and it still sprints now and then.`);
+      p(`Blacktip ${j + 1}: ${ROLE[j]}. ${j >= 3 ? 'The game has 3 to 5 blacktips: this one only on visits with ' + (j + 1) + ' or more. ' : ''}Its path is the game's own, fixed (the same every visit): it swims round it, each waypoint at its own depth${got(k).path2 ? ', and where it meets its figure-eight (green) it takes it by the chance below' : ''}${got(k).rise ? '; now and then it rises until its fin cuts the surface' : ''}. Its pace still changes a little, and it sprints now and then.`);
       h('Path'); depthRow(); pathNote();
       h('Swimming'); b.append(row('Pace (m/s)', () => got(k).speed ?? df.speed, (v) => { ent(k).speed = r2(v); changed(); }, 0.2, 2.5, 0.05));
     } else if (kOf(k) === 'm') {

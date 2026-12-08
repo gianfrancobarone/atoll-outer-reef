@@ -603,7 +603,7 @@ function cullMantaE(src, n, dst) {
   }
   return m;
 }
-if (self.STUDIO) self.SCHDEV = { set: schoolsSet, rebuild: fishRebuild, fish: schFish, pos: schPos, loop: schLoop, E: () => SCHE, schb: SCHB, schx: SCHX, nFish: () => nFish, mtb: MTB, btb: BTB, mantasSet, mantaAt, MTE: () => MTE, mantaLoop, BT: () => BT, btRemake: (i) => btRemake(i), rules: RULES, grb: GRB, sc: () => (SC[0] ? [schoolX(), SC[5], schoolZ(), scR()] : null), dp: () => DP, repod: () => dlpRepod(), pod: () => [NDL, NCALF], dv: () => DV, jcall: () => JCALL, nsard: NSARD, call: { whale: () => callPass(WHALE_I), marlin: () => callPass(MARLIN_I), grey: () => callPass(GREY_I), sardines: () => newSchool(true), dolphins: () => callDolphins(), dragonfish: () => callDeep(true), lanternfish: () => callDeep(false), jellies: () => callJellies() } };
+if (self.STUDIO) self.SCHDEV = { set: schoolsSet, rebuild: fishRebuild, fish: schFish, pos: schPos, loop: schLoop, E: () => SCHE, schb: SCHB, schx: SCHX, nFish: () => nFish, mtb: MTB, btb: BTB, mantasSet, mantaAt, MTE: () => MTE, mantaLoop, BT: () => BT, btRemake: (i) => btRemake(i), btGen: (i, m) => btGen(i, m), rules: RULES, grb: GRB, sc: () => (SC[0] ? [schoolX(), SC[5], schoolZ(), scR()] : null), dp: () => DP, repod: () => dlpRepod(), pod: () => [NDL, NCALF], dv: () => DV, jcall: () => JCALL, nsard: NSARD, call: { whale: () => callPass(WHALE_I), marlin: () => callPass(MARLIN_I), grey: () => callPass(GREY_I), sardines: () => newSchool(true), dolphins: () => callDolphins(), dragonfish: () => callDeep(true), lanternfish: () => callDeep(false), jellies: () => callJellies() } };
 if (RFON) {
   const ob = (d, o, n, M) => n && REEF.addObstacles(d, o, n, M.vb);
   for (let i = 0; i < 12; i++) { const g = Wd.solids.ranges[i]; ob(Wd.solids.data, g[0], g[1], meshes[i]); }
@@ -1490,7 +1490,7 @@ function floorBelow(x, y, z) {
 //  - the 3rd: the same way round the lagoon, the other way round, 3 m under the surface.
 // Paths are points every 0.5 m (x, z): M, the round it keeps to (closed), X, the eight's way out and back (from M's
 // first point to M's point iX).
-const BT = []; let nShark = 0, btRole = 0, btRemake = () => null;
+const BT = []; let nShark = 0, btRole = 0, btRemake = () => null, btGen = () => null;
 // a blacktip at the surface: its back 12 cm under, so its first dorsal (its tip .166 of its length above its middle,
 // the back .071) stands out of the water. Rising to it and sinking from it takes RMP m of swimming each way.
 const SURFY = (L) => -0.12 - 0.071 * L, RMP = 24;
@@ -1556,7 +1556,7 @@ function wakeUB() {
     let ys = 0; for (let k = 0; k < nM; k++) { schPos(E, a0 + k * E.L / nM, Q); M[k * 2] = Q[0]; M[k * 2 + 1] = Q[2]; Y[k] = min(Q[1], -0.8); ys += Y[k]; }
     let X = null, YX = null;
     if (E.B) { const B = E.B, nX = max(8, Math.ceil(B.L / 0.5)) + 1; X = new Float32Array(nX * 2); YX = new Float32Array(nX); for (let k = 0; k < nX; k++) { schPos(B, E.jb + k * B.L / (nX - 1), Q); X[k * 2] = Q[0]; X[k * 2 + 1] = Q[2]; YX[k] = min(Q[1], -0.8); } }
-    add(M, X, 0, ys / nM, 1); Object.assign(BT[BT.length - 1], { Y, YX, ed: true, pX: E.B ? E.sw : 0, Xloop: !!E.B });
+    add(M, X, 0, ys / nM, 1); Object.assign(BT[BT.length - 1], { Y, YX, ed: true, pX: E.B ? E.sw : 0, Xloop: !!E.B, shallow: !!e.rise });
   };
   const make = (i) => {
     btRole = i;
@@ -1564,6 +1564,23 @@ function wakeUB() {
     if (i === 1) { if (lagoon(false, rnd() < 0.5 ? 1 : -1)) return true; }
     else if (i === 2 && BT[1] && BT[1].k) { if (lagoon(true, -BT[1].dir)) return true; }
     return reefPath(false) || reefPath(true);
+  };
+  // (the studio: a circle and figure-eight for blacktip i, clear of the rock and of the others, without keeping it; null
+  // if none was found this time)
+  btGen = (i, mode) => {
+    if (mode === 'clear') { BT.length = 0; return null; }   // (to lay out a new set from nothing)
+    if (mode === 'keep') { BT.push(i); return i; }           // (one found, kept in the set: the next ones keep clear of it)
+    btRole = i; const n0 = BT.length;
+    if (mode === 'lagoon' || mode === 'lagoon3') { const L1 = BT.find((b) => b.role === 1); if (!lagoon(mode === 'lagoon3', mode === 'lagoon3' && L1 ? -L1.dir : 1)) return null; return BT.length > n0 ? BT.pop() : null; }
+    // (an eight of the smaller circles, 8-12 m: the large ones seldom find room)
+    for (let n = 0; n < 4000; n++) {
+      const k = (Math.random() * T.nv | 0) * 3, x = T.wp[k], z = T.wp[k + 2], fy = T.wp[k + 1], rn = rN(x, z);
+      if (T.wn[k + 1] < 0.7 || fy > -6 || fy < -22 || rn > 100 || rn < 15) continue;
+      const R = rr(8, 12), y = fy + rr(2.5, 4), dir = rnd() < 0.5 ? 1 : -1, e = eight(x, z, R, rr(0, TAU), dir);
+      if (y > -3.5 || !ok(e.M, e.M.length / 2, y, 8, -0.8) || !ok(e.X, e.X.length / 2, y, 8, -0.8)) continue;
+      add(e.M, e.X, e.iX, y, dir); return BT.pop();
+    }
+    return null;
   };
   // (the studio: blacktip i made again, as edited or as new; it keeps its pace and where it is along)
   btRemake = (i) => {
@@ -1573,7 +1590,7 @@ function wakeUB() {
     const b = BT.pop(); BT.splice(j, 0, b);
     for (const k of ['sp', 'wf', 'bt', 'b0', 'L', 'vw']) b[k] = old[k];
     if (BTB[i] && BTB[i].speed != null) b.sp = BTB[i].speed;
-    if (!b.ed && i === 2 && b.shallow) b.sw = old.sw;
+    if (b.shallow) btSurf(b);
     b.s = Math.min(old.s, b.nM - 1); return b;
   };
   // circle (and eight) about (cx, cz), radius R, the second circle towards angle psi, swum dir (1: anticlockwise
@@ -1633,8 +1650,9 @@ function wakeUB() {
   // the 3rd (round the lagoon 3 m down): on one stretch of each lap, a third of it and where the water is clear right
   // up to the surface, it rises until its fin cuts the surface, cruises so, its back just under, and sinks back again.
   // sw: where the stretch starts (metres along its round), how long it is (with its ramps), the depth it cruises at
-  const b = BT[2];
-  if (b && b.shallow) {
+  btSurf(BT.find((b) => b.shallow));
+  function btSurf(b) {
+    if (!b) return;
     const n = b.nM, M = b.M, yS = SURFY(b.L), clr = new Uint8Array(n);
     for (let j = 0; j < n; j++) {
       const x = M[j * 2], z = M[j * 2 + 1], jn = (j + 1) % n, tl = hypot(M[jn * 2] - x, M[jn * 2 + 1] - z) || 1, tx = (M[jn * 2] - x) / tl, tz = (M[jn * 2 + 1] - z) / tl;
@@ -1802,7 +1820,7 @@ function callJellies() {
     JCALL.push(cx + cos(ang) * rad * (s ? 1 : 0), cy + (rnd() - 0.5) * (n > 3 ? 3 : 1), cz + sin(ang) * rad * (s ? 1 : 0), rr(0.16, 0.3), rnd());
   }
 }
-T.wp = T.wn = 0;
+if (!self.STUDIO) T.wp = T.wn = 0; // (the studio keeps them: its Behaviours tab may look for new paths)
 // Moves the camera by F[MX..MZ] in steps shorter than its radius CR (so it can't pass through thin rock), pushing it
 // back out after each step and dropping velocity into the rock, so it slides along.
 const CR = 0.5, HEAD = 0.8, SKY = 30;
