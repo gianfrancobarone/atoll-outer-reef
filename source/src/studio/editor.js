@@ -346,6 +346,9 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   SV.hl = handles; TV.hl = topHandles; FV.hl = frontHandles;
   // fit a view to what it shows (first draw, species change, window resize)
   const fit = P => {
+    // (a hidden pane (another tab shown) has no size: nothing to fit yet; fitted when it is shown)
+    if (P.c.clientWidth < 40 || P.c.clientHeight < 40) { if (!(P.s > 0)) { P.s = 1; P.cx = P.cy = 0; P.unfit = 1; } return; }
+    if (P.unfit) { P.unfit = 0; P.s = 0; }
     const w = P.c.clientWidth, h = P.c.clientHeight, d = Math.min(1.5, devicePixelRatio || 1); P.c.width = w * d; P.c.height = h * d; P.d = d;
     // a resized pane keeps what was in its middle in its middle
     if (P.s && P.w0 && (w !== P.w0 || h !== P.h0)) { P.cx += (w - P.w0) / 2; P.cy += (h - P.h0) / 2; }
@@ -903,7 +906,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   const snap = () => { undo.push(JSON.stringify(clone(geoObj()))); if (undo.length > 80) undo.shift(); };
   const near = (P, sx, sy) => { let b = null, bd = 9; for (const h of P.hl()) { const [hx, hy] = toS(P, ...h.get()), d = Math.hypot(hx - sx, hy - sy); if (d < bd) { bd = d; b = h; } } return b; };
   let redrawT = 0;
-  const redraw = () => { if (!redrawT) redrawT = requestAnimationFrame(() => { redrawT = 0; drawSide(); drawTop(); drawFront(); stBar(); }); };
+  const redraw = () => { if (SX.cur() !== 'editor') return; if (!redrawT) redrawT = requestAnimationFrame(() => { redrawT = 0; drawSide(); drawTop(); drawFront(); stBar(); }); };
   const selected = P => P.hl().filter(h => selS.has(h.id));
   // start a move / scale / rotate of the selection (+ soft neighbours): remember where everything was
   function startOp(P, type, m) {

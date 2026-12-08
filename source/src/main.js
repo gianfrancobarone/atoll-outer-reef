@@ -2673,7 +2673,9 @@ let dcT = 0; const dcEl = $('dc');
   sl.onkeydown = (e) => e.stopPropagation();
 }
 $('q').querySelectorAll('button').forEach((b, i) => { const q = [2, 1, 0, 3][i]; if (q === QL) b.className = 'on'; else b.onclick = () => { keep('abyssal', q); location.replace(location.pathname + '?q=' + q); }; });
-document.addEventListener('pointerlockchange', () => ui(!document.pointerLockElement && !stu));
+// the mouse let go (Esc, another app, a screenshot): the dive stays on screen and goes on; a click takes the mouse back,
+// Esc (now with the mouse free) opens the menu
+document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement) ui(false); else if (!menu && !stu && !dead) { release(); body.className = 'g'; } });
 
 // draw the first frame and wait for the GPU to finish it (pipelines get compiled on first use) before the reveal
 lookAt(...POSES[0]);
