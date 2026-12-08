@@ -445,12 +445,14 @@ function schLoop(s, g) {
   for (let k = 0; k < 16; k++) { const a = dir * k / 16 * TAU; P.push([cx + R * cos(a), cy, cz + R * 0.6 * sin(a)]); }
   return P;
 }
+// A closed path through waypoints (as the schools': schPos samples it): the length along it to each point, and round
+const mkLoop = (P0) => { const P = P0.map((p) => [+p[0], +p[1], +p[2]]), n = P.length, C = [0]; for (let i = 0; i < n; i++) { const a = P[i], c = P[(i + 1) % n]; C.push(C[i] + hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2])); } return { P, n, C, L: max(C[n], 0.5) }; };
 function schoolsSet() {
   SCHE = null;
   const S = Wd.sch;
   for (const j in SCHB) {
     const b = SCHB[j], s = S[j];
-    if (!s || !b || !(b.path || b.graze || b.speed != null || b.spread != null || b.bob)) continue;
+    if (!s || !b || !(b.path || b.path2 || b.graze || b.speed != null || b.spread != null || b.bob)) continue;
     const P = (b.path && b.path.length >= 3 ? b.path : schLoop(s, b.graze)).map((p) => [+p[0], +p[1], +p[2]]), n = P.length, C = [0];
     for (let i = 0; i < n; i++) { const a = P[i], c = P[(i + 1) % n]; C.push(C[i] + hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2])); }
     const R0 = s[3], sm = min(1, R0 / 9), spread = b.spread ?? 1;
@@ -460,10 +462,42 @@ function schoolsSet() {
       j: +j, P, n, C, L: max(C[n], 0.5), v: b.speed ?? abs(s[6] * 1.9 / s[3] * (s[8] || 1)) * R0 * 0.8246, along: 26 * spread,
       spr: spread * mix(0.45, 1, sm) * (s[7] === 6 ? 0.1 : 1), bobA, bobN: b.bob ? b.bob[1] : 3, ph: schHash(+j + 0.3) * 1000, phb: schHash(+j + 0.7) * TAU,
     };
+    twoSet(E, b.path2, b.swap, +j);
+    if (E.B) for (const p of E.B.P) { x0 = min(x0, p[0]); x1 = max(x1, p[0]); y0 = min(y0, p[1]); y1 = max(y1, p[1]); z0 = min(z0, p[2]); z1 = max(z1, p[2]); }
     E.b = [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, hypot(x1 - x0, y1 - y0, z1 - z0) / 2 + 4 + bobA + 3 * spread];
     (SCHE || (SCHE = new Map())).set(Math.fround(s[0]) * 7919 + Math.fround(s[2]), E);   // (Wd.fish holds the home as float32)
   }
   REEF.edSchool = SCHE ? (x, z) => SCHE.get(x * 7919 + z) : null;
+}
+// A second path (path2, the studio: drawn in green), and the chance (swap) that, each time it comes to where the two
+// meet, it takes the other one: E.B the second loop, E.ja and E.jb where they meet (along each), E.gap how far apart
+// they are there (if they do not touch it jumps across), E.laps which path each lap from the meeting point is on.
+function twoSet(E, P2, swap, seed) {
+  E.B = null; E.laps = null;
+  if (!P2 || P2.length < 3) return E;
+  const B = mkLoop(P2), NA = 160, NB = 160, A = [], Bs = [], Q = [0, 0, 0, 0, 0, 0];
+  for (let i = 0; i < NA; i++) { schPos(E, i * E.L / NA, Q); A.push(Q[0], Q[1], Q[2]); }
+  for (let k = 0; k < NB; k++) { schPos(B, k * B.L / NB, Q); Bs.push(Q[0], Q[1], Q[2]); }
+  let best = 1e18, ia = 0, ib = 0;
+  for (let i = 0; i < NA; i++) for (let k = 0; k < NB; k++) { const d = (A[i * 3] - Bs[k * 3]) ** 2 + (A[i * 3 + 1] - Bs[k * 3 + 1]) ** 2 + (A[i * 3 + 2] - Bs[k * 3 + 2]) ** 2; if (d < best) { best = d; ia = i; ib = k; } }
+  Object.assign(E, { B, ja: ia * E.L / NA, jb: ib * B.L / NB, gap: sqrt(best), sw: swap ?? 0.3, sd: seed });
+  return E;
+}
+// where it is d metres on (on one path, or lap by lap on the two): as schPos; E.u how far round its lap (0-1), E.lc
+// that lap's length
+function twoPos(E, d, Q) {
+  if (!E.B) { schPos(E, d, Q); E.u = (((d % E.L) + E.L) % E.L) / E.L; E.lc = E.L; return Q; }
+  const len = (l) => (l.p ? E.B.L : E.L);
+  let L = E.laps;
+  if (!L || d < L[0].d0 - 400 || d > L[L.length - 1].d0 + 4000) { const o = (((d - E.ja) % E.L) + E.L) % E.L; E.laps = L = [{ d0: d - o, p: 0, n: 0 }]; }
+  while (d >= L[L.length - 1].d0 + len(L[L.length - 1])) { const l = L[L.length - 1]; L.push({ d0: l.d0 + len(l), p: schHash(E.sd + l.n * 1.37 + 0.11) < E.sw ? 1 - l.p : l.p, n: l.n + 1 }); }
+  while (d < L[0].d0) { const l = L[0], p = l.p; L.unshift({ d0: l.d0 - (p ? E.B.L : E.L), p, n: l.n - 1 }); }
+  while (L.length > 48) L.shift();
+  let l = L[L.length - 1]; for (let k = L.length - 1; k >= 0; k--) if (L[k].d0 <= d) { l = L[k]; break; }
+  const o = d - l.d0;
+  if (l.p) schPos(E.B, E.jb + o, Q); else schPos(E, E.ja + o, Q);
+  E.u = o / len(l); E.lc = len(l);
+  return Q;
 }
 // where on the path, d metres along it: the point (Catmull-Rom through the points, closed) and the way on (Q[0..5])
 function schPos(E, d, Q) {
@@ -480,14 +514,14 @@ function schPos(E, d, Q) {
 const SQ = [0, 0, 0, 0, 0, 0];
 function schFish(E, s, t, F6) {
   const h1 = schHash(s), h2 = schHash(s + 0.37), h3 = schHash(s + 0.71), d = t * E.v + E.ph + (h1 - 0.5) * E.along;
-  schPos(E, d, SQ);
-  const tl = hypot(SQ[3], SQ[5]) || 1, sx = SQ[5] / tl, sz = -SQ[3] / tl, u = (((d % E.L) + E.L) % E.L) / E.L;
+  twoPos(E, d, SQ);
+  const tl = hypot(SQ[3], SQ[5]) || 1, sx = SQ[5] / tl, sz = -SQ[3] / tl, u = E.u;
   const side = ((h2 - 0.5) * 5 + sin(t * 0.6 + s * 40) * 0.5) * E.spr, up = ((h3 - 0.5) * 3.2 + cos(t * 0.5 + s * 31) * 0.4) * E.spr;
   const x = SQ[0] + sx * side, z = SQ[2] + sz * side;
   let y = SQ[1] + E.bobA * sin(TAU * E.bobN * u + E.phb) + up;
   y = max(min(y, -0.4), sandH(x, z) + 0.45);
   if (abs(x) < 148 && abs(z) < 148) for (let k = 0; k < 10 && sdAt(x, y - 0.3, z) > 0; k++) y += 0.4;   // over the rock and coral, not through it
-  const sl = SQ[4] / tl + E.bobA * cos(TAU * E.bobN * u + E.phb) * TAU * E.bobN / E.L;
+  const sl = SQ[4] / tl + E.bobA * cos(TAU * E.bobN * u + E.phb) * TAU * E.bobN / E.lc;
   F6[0] = x; F6[1] = y; F6[2] = z; F6[3] = clamp(atan2(sl, 1), -0.5, 0.5); F6[4] = atan2(SQ[5], SQ[3]); F6[5] = E.v;
   return F6;
 }
@@ -524,8 +558,6 @@ function fishRebuild() {
   ibRFT0 = buf(new Float32Array(Wd.fish.length / 2 + 512), BU.VERTEX); ibRFTM = ULT ? buf(new Float32Array(Wd.fish.length / 2 + 512), BU.VERTEX) : null;
   if (RFON) REEF.setOld(Wd.fish, true);
 }
-// A closed path through waypoints (as the schools': schPos samples it): the length along it to each point, and round
-const mkLoop = (P0) => { const P = P0.map((p) => [+p[0], +p[1], +p[2]]), n = P.length, C = [0]; for (let i = 0; i < n; i++) { const a = P[i], c = P[(i + 1) % n]; C.push(C[i] + hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2])); } return { P, n, C, L: max(C[n], 0.5) }; };
 // ---- the mantas edited in the studio (MTB, shaders.js): each on its path, worked out here (cullMantaE: vsManta takes
 // them with a.w < -1; the reef fish shy from them where they are; their shadows as the blacktips' are cast). MTE: by
 // their circle's centre, as Wd.mantas has it
@@ -536,8 +568,9 @@ function mantasSet() {
   MTE = null;
   for (const i in MTB) {
     const b = MTB[i], m = MANTA_C[i];
-    if (!b || !m || !(b.path || b.speed != null || b.bob)) continue;
+    if (!b || !m || !(b.path || b.path2 || b.speed != null || b.bob)) continue;
     const E = mkLoop(b.path && b.path.length >= 3 ? b.path : mantaLoop(m));
+    twoSet(E, b.path2, b.swap, +i + 50);
     Object.assign(E, { i: +i, v: b.speed ?? abs(m[5]) * m[3] * 0.884, bobA: b.bob ? b.bob[0] : 2.5, bobN: b.bob ? b.bob[1] : 2, ph: schHash(+i + 0.9) * 1000, phb: m[7], sz: m[6] });
     (MTE || (MTE = new Map())).set(Math.fround(m[0]) * 7919 + Math.fround(m[2]), E);
   }
@@ -545,10 +578,10 @@ function mantasSet() {
 // where an edited manta is at time t: M6 = x, y, z, pitch, heading, the way it turns (+-1)
 const MQ2 = [0, 0, 0, 0, 0, 0];
 function mantaAt(E, t, M6) {
-  const d = t * E.v + E.ph, u = (((d % E.L) + E.L) % E.L) / E.L;
-  schPos(E, d + 1, MQ2); const a2 = atan2(MQ2[5], MQ2[3]);
-  schPos(E, d, SQ);
-  const tl = hypot(SQ[3], SQ[5]) || 1, a1 = atan2(SQ[5], SQ[3]), sl = SQ[4] / tl + E.bobA * cos(TAU * E.bobN * u + E.phb) * TAU * E.bobN / E.L;
+  const d = t * E.v + E.ph;
+  twoPos(E, d + 1, MQ2); const a2 = atan2(MQ2[5], MQ2[3]);
+  twoPos(E, d, SQ); const u = E.u;
+  const tl = hypot(SQ[3], SQ[5]) || 1, a1 = atan2(SQ[5], SQ[3]), sl = SQ[4] / tl + E.bobA * cos(TAU * E.bobN * u + E.phb) * TAU * E.bobN / E.lc;
   M6[0] = SQ[0]; M6[1] = min(SQ[1] + E.bobA * sin(TAU * E.bobN * u + E.phb), -0.8); M6[2] = SQ[2];
   M6[3] = clamp(atan2(sl, 1), -0.5, 0.5); M6[4] = a1; M6[5] = wrapA(a2 - a1) < 0 ? -1 : 1;
   return M6;
@@ -567,7 +600,7 @@ function cullMantaE(src, n, dst) {
   }
   return m;
 }
-if (self.STUDIO) self.SCHDEV = { set: schoolsSet, rebuild: fishRebuild, fish: schFish, pos: schPos, loop: schLoop, E: () => SCHE, schb: SCHB, nFish: () => nFish, mtb: MTB, btb: BTB, mantasSet, mantaAt, MTE: () => MTE, mantaLoop, BT: () => BT, btRemake: (i) => btRemake(i), rules: RULES, grb: GRB, sc: () => (SC[0] ? [schoolX(), SC[5], schoolZ(), scR()] : null), dp: () => DP, dv: () => DV, jcall: () => JCALL, nsard: NSARD, call: { whale: () => callPass(WHALE_I), marlin: () => callPass(MARLIN_I), grey: () => callPass(GREY_I), sardines: () => newSchool(true), dolphins: () => callDolphins(), dragonfish: () => callDeep(true), lanternfish: () => callDeep(false), jellies: () => callJellies() } };
+if (self.STUDIO) self.SCHDEV = { set: schoolsSet, rebuild: fishRebuild, fish: schFish, pos: schPos, loop: schLoop, E: () => SCHE, schb: SCHB, nFish: () => nFish, mtb: MTB, btb: BTB, mantasSet, mantaAt, MTE: () => MTE, mantaLoop, BT: () => BT, btRemake: (i) => btRemake(i), rules: RULES, grb: GRB, sc: () => (SC[0] ? [schoolX(), SC[5], schoolZ(), scR()] : null), dp: () => DP, repod: () => dlpRepod(), pod: () => [NDL, NCALF], dv: () => DV, jcall: () => JCALL, nsard: NSARD, call: { whale: () => callPass(WHALE_I), marlin: () => callPass(MARLIN_I), grey: () => callPass(GREY_I), sardines: () => newSchool(true), dolphins: () => callDolphins(), dragonfish: () => callDeep(true), lanternfish: () => callDeep(false), jellies: () => callJellies() } };
 if (RFON) {
   const ob = (d, o, n, M) => n && REEF.addObstacles(d, o, n, M.vb);
   for (let i = 0; i < 12; i++) { const g = Wd.solids.ranges[i]; ob(Wd.solids.data, g[0], g[1], meshes[i]); }
@@ -876,9 +909,10 @@ function greyPath(called) {
   // its waypoints give (never under 1.5 m over the bottom), a point every metre
   if (GRB.path && GRB.path.length >= 3) {
     const E = mkLoop(GRB.path), Q = [0, 0, 0, 0, 0, 0], N = 400; let best = 0, bd = 1e18;
+    twoSet(E, GRB.path2, GRB.swap, rnd() * 99);
     for (let k = 0; k < N; k++) { schPos(E, k * E.L / N, Q); const d = (Q[0] - cx) ** 2 + (Q[2] - cz) ** 2; if (d < bd) { bd = d; best = k * E.L / N; } }
     const len = min(GPN, called ? 300 : LA + LB, E.L * 3 | 0), d0 = best - (called ? 25 : min(LA, E.L * 0.45)), Yw = GR.Yw || (GR.Yw = new Float64Array(GPN));
-    for (let k = 0; k < len; k++) { schPos(E, d0 + k, Q); GP[k * 3] = Q[0]; GP[k * 3 + 2] = Q[2]; GU[k] = 0; Yw[k] = Q[1]; }
+    for (let k = 0; k < len; k++) { twoPos(E, d0 + k, Q); GP[k * 3] = Q[0]; GP[k * 3 + 2] = Q[2]; GU[k] = 0; Yw[k] = Q[1]; }
     routeFinish(GR, len, h, yTop, Yw);
     return;
   }
@@ -1512,9 +1546,14 @@ function wakeUB() {
   // one edited in the studio (BTB, shaders.js): its own loop through its waypoints, a point every 0.5 m, each with its
   // depth (Y: it swims up and down along it), no figure-eight, no surfacing
   const addEd = (i) => {
-    const E = mkLoop(BTB[i].path), nM = max(8, Math.ceil(E.L / 0.5)), M = new Float32Array(nM * 2), Y = new Float32Array(nM), Q = [0, 0, 0, 0, 0, 0];
-    let ys = 0; for (let k = 0; k < nM; k++) { schPos(E, k * E.L / nM, Q); M[k * 2] = Q[0]; M[k * 2 + 1] = Q[2]; Y[k] = min(Q[1], -0.8); ys += Y[k]; }
-    add(M, null, 0, ys / nM, 1); BT[BT.length - 1].Y = Y; BT[BT.length - 1].ed = true;
+    // (a second path: X, from where the two meet round and back to it; M starts there too, so it may turn off at
+    // M's first point, and at X's end turn back or go round X again, each time by the chance swap)
+    const e = BTB[i], E = mkLoop(e.path), nM = max(8, Math.ceil(E.L / 0.5)), M = new Float32Array(nM * 2), Y = new Float32Array(nM), Q = [0, 0, 0, 0, 0, 0];
+    twoSet(E, e.path2, e.swap, i); const a0 = E.B ? E.ja : 0;
+    let ys = 0; for (let k = 0; k < nM; k++) { schPos(E, a0 + k * E.L / nM, Q); M[k * 2] = Q[0]; M[k * 2 + 1] = Q[2]; Y[k] = min(Q[1], -0.8); ys += Y[k]; }
+    let X = null, YX = null;
+    if (E.B) { const B = E.B, nX = max(8, Math.ceil(B.L / 0.5)) + 1; X = new Float32Array(nX * 2); YX = new Float32Array(nX); for (let k = 0; k < nX; k++) { schPos(B, E.jb + k * B.L / (nX - 1), Q); X[k * 2] = Q[0]; X[k * 2 + 1] = Q[2]; YX[k] = min(Q[1], -0.8); } }
+    add(M, X, 0, ys / nM, 1); Object.assign(BT[BT.length - 1], { Y, YX, ed: true, pX: E.B ? E.sw : 0, Xloop: !!E.B });
   };
   const make = (i) => {
     btRole = i;
@@ -1651,10 +1690,10 @@ function blacktips() {
     if (t >= b.bt) { if (!(b.yNow > b.y + 0.3)) { b.b0 = t; b.bd = rr(3, 6); b.bv = rr(1.8, 2.2); } b.bt = t + rr(60, 180); }
     const u = t - b.b0, kk = u < b.bd ? sstep(0, 1, u) * sstep(b.bd, b.bd - 1.5, u) : 0;
     const sp = mix(b.sp * (1 + 0.15 * sin(t * b.wf + b.vw)), b.bv || 0, kk), ds = sp * dt / 0.5;
-    if (b.onX) { b.s += ds; if (b.s >= b.nX - 1) { b.s = b.iX + b.s - (b.nX - 1); b.onX = false; } }
+    if (b.onX) { b.s += ds; if (b.s >= b.nX - 1) { if (b.Xloop && rnd() >= b.pX) b.s -= b.nX - 1; else { b.s = b.iX + b.s - (b.nX - 1); b.onX = false; } } }
     else {
       const s1 = b.s + ds;
-      if (b.X && s1 >= b.nM) { b.s = s1 - b.nM; b.onX = rnd() < 0.3; } else b.s = s1 % b.nM;
+      if (b.X && s1 >= b.nM) { b.s = s1 - b.nM; b.onX = rnd() < (b.ed ? b.pX : 0.3); } else b.s = s1 % b.nM;
     }
     btAt(b, b.onX, b.s - 2); const ax = F[BX], az = F[BZ];
     btAt(b, b.onX, b.s + 2); const nx = F[BX], nz = F[BZ];
@@ -1668,7 +1707,7 @@ function blacktips() {
     b.ph = (b.ph + sp * dt / (b.L * 0.7) * TAU) % (TAU * 64);
     // (on its surfacing stretch: up and down, pitched along the slope, and its fin's wake recorded)
     let y = b.y, pit = 0;
-    if (b.Y) { const n = b.nM, yA = (q) => { q = ((q % n) + n) % n; const k = q | 0, f = q - k; return mix(b.Y[k], b.Y[(k + 1) % n], f); }; y = yA(b.s); pit = Math.atan((yA(b.s + 2) - yA(b.s - 2)) / 2); }
+    if (b.Y) { const ox = b.onX && b.YX, A = ox ? b.YX : b.Y, n = ox ? b.nX : b.nM, yA = (q) => { q = ((q % n) + n) % n; const k = q | 0, f = q - k; return mix(A[k], A[(k + 1) % n], f); }; y = yA(b.s); pit = Math.atan((yA(b.s + 2) - yA(b.s - 2)) / 2); }
     if (b.sw) {
       const lap = b.nM * 0.5, d = ((b.s * 0.5 - b.sw[0]) % lap + lap) % lap, W = b.sw[1], dy = b.sw[2] - b.y;
       y += dy * surfW(d, W); pit = Math.atan(dy * (surfW(d + 0.5, W) - surfW(d - 0.5, W)));
@@ -1860,23 +1899,33 @@ function collideReef() {
 // The pod moves as one: a centre goes along (DP x, y, z, heading hx, hz, speed v), each dolphin keeps its own place
 // round it (an ellipse about 10 m long and 5 m across; the places drift slowly), steering for it with limited turns,
 // faster when behind, slower when ahead, and keeping 2 m from the others; the calves keep at their mother's side.
-const NDL = LV ? 0 : 10 + (rnd() * 7 | 0), NCALF = 2; // (High only)
+// The pod's size: picked each time the game starts, in the ranges of RULES.dolphins (shaders.js; else 10 to 16, 2 of
+// them calves). (let: the studio makes the pod again when they change)
+const rangeI = (R, d) => { const a = (R || d)[0] | 0, b = max(a, (R || d)[1] | 0); return a + ((rnd() * (b - a + 1)) | 0); };
+let NDL = 0, NCALF = 0; // (High only)
 const DOL = [];
-for (let i = 0; i < NDL; i++) {
-  const calf = i >= NDL - NCALF;
-  let su = 0, sw = 0;
-  for (let k = 0; k < 40; k++) { // (a place in the ellipse, 1.8 m or more from the others')
-    su = rr(-5, 5); sw = rr(-2.5, 2.5); if ((su * su) / 25 + (sw * sw) / 6.25 > 1) continue;
-    if (DOL.every((d) => d.calf || hypot(d.su - su, d.sw - sw) > 1.8)) break;
+function dlpPod() {
+  NDL = LV ? 0 : max(1, rangeI(RULES.dolphins.pod, [10, 16])); NCALF = NDL ? clamp(rangeI(RULES.dolphins.calves, [2, 2]), 0, NDL - 1) : 0;
+  DOL.length = 0;
+  for (let i = 0; i < NDL; i++) {
+    const calf = i >= NDL - NCALF;
+    let su = 0, sw = 0;
+    for (let k = 0; k < 40; k++) { // (a place in the ellipse, 1.8 m or more from the others')
+      su = rr(-5, 5); sw = rr(-2.5, 2.5); if ((su * su) / 25 + (sw * sw) / 6.25 > 1) continue;
+      if (DOL.every((d) => d.calf || hypot(d.su - su, d.sw - sw) > 1.8)) break;
+    }
+    DOL.push({ calf, cs: i % 2 ? 1 : -1, mom: calf ? (rnd() * (NDL - NCALF)) | 0 : -1, L: calf ? rr(0.85, 1) : rr(1.8, 2.1), seed: rnd(), su, sw, sy: rr(-0.7, 0.7), wph: rr(0, TAU),
+      x: 0, y: -3, z: 0, hx: 1, hz: 0, v: 1.5, vy: 0, turn: 0, pit: 0, kv: 0, ph: rr(0, TAU), br: 0, bs: -1, prep: 0, prepT: 0,
+      J: null, jt: 0, jx: 0, jy: 0, jz: 0, jhx: 1, jhz: 0, jNext: 0, att: 0, at: 0, aim: 0, ang: 0, rr: 16 });
   }
-  DOL.push({ calf, cs: i % 2 ? 1 : -1, mom: calf ? (rnd() * (NDL - NCALF)) | 0 : -1, L: calf ? rr(0.85, 1) : rr(1.8, 2.1), seed: rnd(), su, sw, sy: rr(-0.7, 0.7), wph: rr(0, TAU),
-    x: 0, y: -3, z: 0, hx: 1, hz: 0, v: 1.5, vy: 0, turn: 0, pit: 0, kv: 0, ph: rr(0, TAU), br: 0, bs: -1, prep: 0, prepT: 0,
-    J: null, jt: 0, jx: 0, jy: 0, jz: 0, jhx: 1, jhz: 0, jNext: 0, att: 0, at: 0, aim: 0, ang: 0, rr: 16 });
 }
+dlpPod();
 const DP = { st: 0, next: 40, x: 0, y: -3.5, z: 0, hx: 1, hz: 0, v: 1.5, a: 0, rP: 200, dir: 1, s: 0, sEnd: 0, wph: 0,
   atk: 0, atkN: 5, nextAtk: 0, school: -1, jumpT: 0, pend: [], jType: 0 };
-const DLI = new Float32Array((NDL + 1) * 12); let nD = 0; // (one more: the developer's lone dolphin, SOLO)
-const ibDolph = buf(DLI, BU.VERTEX);
+let DLI = new Float32Array((NDL + 1) * 12), nD = 0; // (one more: the developer's lone dolphin, SOLO)
+let ibDolph = buf(DLI, BU.VERTEX);
+// (the studio: the pod again, of the size its rules give now)
+function dlpRepod() { if (LV) return; dlpPod(); const old = ibDolph; DLI = new Float32Array((NDL + 1) * 12); ibDolph = buf(DLI, BU.VERTEX); setTimeout(() => old.destroy(), 500); nD = 0; DP.st = 0; DP.next = F[TIME] + 1; }
 const vbDrag = device.createBuffer({ size: SPL.dbuf.byteLength, usage: BU.VERTEX | BU.COPY_DST });
 const DAT = [0, 0, 0, 0]; // (the leading attacker, for the sardines: x, y, z, on)
 const DWK = [{ d: null, until: 0 }, { d: null, until: 0 }]; // (the breathing dolphins with a wake trail)

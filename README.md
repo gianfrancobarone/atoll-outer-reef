@@ -160,7 +160,10 @@ sharks and the sardines are put away.
   depth, how near, pauses, the calf's place), the sardines and the dolphins (`RULES`: size, depth, rise and fall,
   patrol ring, pace, pauses, leaps), and the deep and drifting ones (`RULES` too): the dragonfish and the lanternfish
   (how often, how deep, how high over the floor, their loops and pace, a shoal's size) and the crystal jellies (how
-  often, their depths, sizes, swarms). The edits (`SCHB` in `world.js`) are kept only when downloaded
+  often, their depths, sizes, swarms). Any path (a big school's, a blacktip's, a manta's, the grey reef shark's) may
+  have a second one, drawn in green (`path2`), and a chance it switches where they meet (`swap`); the 1st blacktip's
+  figure-eight becomes its second path when its path is edited. The dolphin pod's size and its calves are ranges
+  (`RULES.dolphins.pod`, `calves`), picked each time the game starts. The edits (`SCHB` in `world.js`) are kept only when downloaded
   (`atoll-behaviours.json`, for the game and the LLM that adds it); the last download is the studio's default.
 - **Sound editor:** every sound's settings (`SNDP` in `audio.js`) as sliders, with buttons to play each one; copy the
   changed values back into `audio.js`.

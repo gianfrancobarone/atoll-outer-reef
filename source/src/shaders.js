@@ -222,12 +222,14 @@ const MANTA_C = [[100, -9.5, 12, 6, 0.029, -0.08, 3.0, 0.4], [-18, -9, 30, 8, 1,
 // were). MTB by manta (its place in MANTA_C): path [[x, y, z], ...], a closed loop it swims instead of its circle;
 // speed (m/s); bob [height (m), rises per lap]. BTB by blacktip (1st: the circle or figure-eight over the reef; 2nd and
 // 3rd: round the lagoon; 4th and 5th: circles over the reef): path, its waypoints each at their own depth; speed (its
-// pace, m/s). In the studio all five of each are there, to edit any; the game still picks some at random.
+// pace, m/s). Any of them (and a big school in SCHB, and the grey reef shark's GRB) may have a second path, path2, and
+// swap: the chance that each time it comes to where the two meet it takes the other one. In the studio all five of each are there, to edit any; the game still picks some at random.
 const MTB = {}, BTB = {};
 // RULES: the open-water swimmers that come by wherever you are, as edited in the studio (their rules, not a path):
 //   sardines: { count (fish), radius (m), depth (m), bob: [height (m), seconds per rise and fall], arrive (s: how slowly
 //   it drifts in), chance (that one comes, each time it may) };
-//   dolphins: { ring (m beyond the grey reef shark's ring round the atoll), depth (m), speed (m/s), gap: [min, max] (s
+//   dolphins: { pod: [least, most] and calves: [least, most] (how many: picked when the game starts), ring (m beyond
+//   the grey reef shark's ring round the atoll), depth (m), speed (m/s), gap: [min, max] (s
 //   between passes), leap: [min, max] (s between leaps on patrol) }.
 // (The whales, the marlin and the grey reef shark: their rows of BIGS below.) GRB: the grey reef shark's own route,
 // { path: [[x, y, z], ...] }, a closed loop round the reef; each pass it swims the stretch of it by you, instead of a

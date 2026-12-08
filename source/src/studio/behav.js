@@ -109,8 +109,41 @@
     let a = y, b = y + 0.5; for (let k = 0; k < 5; k++) { const m = (a + b) / 2; if (sdAt(x, m, z) > 0) a = m; else b = m; }
     return Math.max(a, sh);
   };
-  // (swimming its own path from now on: the points the views show, to start from)
-  const ownPath = (k = sel) => { const b = ent(k); if (!b.path) b.path = pathOf(k).map((p) => p.map(r2)); return b.path; };
+  // (swimming its own path from now on: the points the views show, to start from; the 1st blacktip keeps its
+  // figure-eight as its second path)
+  const ownPath = (k = sel) => { const b = ent(k); if (!b.path) { b.path = pathOf(k).map((p) => p.map(r2)); const e8 = eightOf(k); if (e8 && !b.path2) { b.path2 = e8; b.swap ??= 0.3; } } return b.path; };
+  // ---- a second path (green): the 1st blacktip's figure-eight as it is this visit, or one it is given; where the two
+  // meet it may switch, by the chance swap. two: the second is the one being edited
+  let two = false;
+  const has2 = (k = sel) => !!k && ('bmg'.includes(kOf(k)) || (kOf(k) === 's' && !isGraze(k)));
+  const eightOf = (k) => { if (kOf(k) !== 'b') return null; const b = btOf(iOf(k)); if (!b || b.ed || !b.X) return null; const P = []; for (let q = 0; q < 12; q++) { const i = Math.round(q * (b.nX - 1) / 12); P.push([r2(b.X[i * 2]), r2(b.y), r2(b.X[i * 2 + 1])]); } return P; };
+  const p2Of = (k = sel) => { const b = got(k); return b.path2 && b.path2.length >= 3 ? b.path2 : eightOf(k); };
+  const swapOf = (k = sel) => got(k).swap ?? 0.3;
+  // (a new second path: a loop half the size of the first, touching it at its first waypoint, out to the side)
+  const ownPath2 = (k = sel) => {
+    const b = ent(k);
+    if (!b.path2) {
+      const e8 = eightOf(k);
+      if (e8) b.path2 = e8;
+      else {
+        const P = pathOf(k), c = P.reduce((a, q) => [a[0] + q[0] / P.length, a[1] + q[2] / P.length], [0, 0]), p0 = P[0];
+        let dx = p0[0] - c[0], dz = p0[2] - c[1]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+        const R = Math.max(4, Math.min(25, loopLen(P) / 12)), cx = p0[0] + dx * R, cz = p0[2] + dz * R, a0 = Math.atan2(-dz, -dx);
+        b.path2 = []; for (let q = 0; q < 10; q++) { const a = a0 + q / 10 * Math.PI * 2; b.path2.push([r2(cx + R * Math.cos(a)), r2(p0[1]), r2(cz + R * Math.sin(a))]); }
+      }
+      b.swap ??= 0.3; if (!b.path) ownPath(k);
+    }
+    return b.path2;
+  };
+  const act = (k = sel) => (two && p2Of(k) ? p2Of(k) : pathOf(k));
+  const ownAct = (k = sel) => (two ? ownPath2(k) : ownPath(k));
+  const colA = () => (two ? '#6bff8f' : '#ffe66b');
+  // where the two meet (the closest points of the two lines) and how far apart they are there
+  const meet = () => {
+    const A = curve(pathOf(), 10), B = curve(p2Of(), 10); let bd = 1e18, a = null, c = null;
+    for (const p of A) for (const q of B) { const d = (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2; if (d < bd) { bd = d; a = p; c = q; } }
+    return a ? { a, c, gap: Math.sqrt(bd) } : { a: [0, 0, 0], c: [0, 0, 0], gap: 1e9 };
+  };
   const grazeOf = (j) => { const b = ent('s:' + j), s = S[j]; if (!b.graze) b.graze = [r2(s[0]), r2(s[1]), r2(s[2]), r2(s[3])]; return b.graze; };
   function changed(rebuild) {
     for (const t of 'sbm') { const T = TAB[t]; for (const k in T) if (!Object.keys(T[k]).length) delete T[k]; }
@@ -159,9 +192,24 @@
     const b = $('bh-body'); b.textContent = '';
     if (!sel) return;
     const k = sel, j = iOf(k), df = dflt(k), h = (t) => { const e = document.createElement('h4'); e.textContent = t; b.append(e); }, p = (t) => { const e = document.createElement('p'); e.className = 'n'; e.textContent = t; b.append(e); };
-    const avg = () => { const P = pathOf(k); return -P.reduce((a, q) => a + q[1], 0) / P.length; };
-    const depthRow = () => b.append(row('Depth (m, average)', avg, (v) => { const P = ownPath(k), d = -v - (-avg()); for (const q of P) q[1] = r2(Math.min(-0.5, q[1] + d)); changed(); }, 0.5, 60, 0.1));
-    const pathNote = () => p('Drag the waypoints in the view from above; double-click the line to add one, right-click one to remove it. Their depths: the view on the right.');
+    const avg = () => { const P = act(k); return -P.reduce((a, q) => a + q[1], 0) / P.length; };
+    const depthRow = () => b.append(row(two ? 'Depth of the second path (m, average)' : 'Depth (m, average)', avg, (v) => { const P = ownAct(k), d = -v - (-avg()); for (const q of P) q[1] = r2(Math.min(-0.5, q[1] + d)); changed(); }, 0.5, 60, 0.1));
+    const pathNote = () => {
+      p('Drag the waypoints in the view from above; double-click the line to add one, right-click one to remove it. Their depths: the view on the right.');
+      if (!has2(k)) return;
+      h('A second path (green)');
+      const P2 = p2Of(k), bar = document.createElement('div'); bar.className = 'bar'; bar.style.padding = '4px 0'; bar.style.border = '0'; bar.style.flexWrap = 'wrap';
+      const btn = (t, f, on) => { const e = document.createElement('button'); e.className = 'b'; e.textContent = t; if (on) e.style.outline = '2px solid ' + (t.includes('green') ? '#6bff8f' : '#ffe66b'); e.onclick = f; bar.append(e); };
+      if (P2) {
+        btn('Edit the first (yellow)', () => { two = false; build(); fitTop(); fitDep(); drawAll(); }, !two);
+        btn('Edit the second (green)', () => { ownPath2(k); two = true; changed(); build(); fitTop(); fitDep(); drawAll(); }, two);
+        btn('Remove the second', () => { const b = ent(k); if (!b.path) ownPath(k); delete b.path2; delete b.swap; two = false; changed(); build(); fitTop(); fitDep(); }, false);
+        b.append(bar);
+        b.append(row('Chance it switches where they meet', () => swapOf(k), (v) => { ownPath(k); ent(k).swap = r2(v); changed(); }, 0, 1, 0.01));
+        p(`Each time it comes to where the two paths meet (the ring in the view from above), it takes the other one by this chance, else goes round the same again.${eightOf(k) && !got(k).path2 ? ' (Its figure-eight this visit: it takes it 3 times in 10 and comes back to its circle after one round; edited, it may go round it again by the same chance.)' : ''}`);
+        const kv = document.createElement('div'); kv.className = 'kv'; kv.id = 'bh-gap'; b.append(kv); gapInfo();
+      } else { btn('Add a second path', () => { ownPath2(k); two = true; changed(); build(); fitTop(); fitDep(); drawAll(); }, false); b.append(bar); p('It may switch to it, now and then, where the two meet.'); }
+    };
     const bobRows = (name, per) => {
       h(name);
       b.append(row('Height (m)', () => (got(k).bob || df.bob)[0], (v) => { const B = ent(k).bob || (ent(k).bob = df.bob.slice()); B[0] = r2(v); changed(); }, 0, 6, 0.05));
@@ -225,6 +273,11 @@
         const R = D.rules.dolphins, set = (key, v) => { R[key] = v; changed(); }, pair = (key, i, d) => (R[key] || d)[i], setPair = (key, i, v, d) => { const P = (R[key] || d).slice(); P[i] = v; R[key] = P; changed(); };
         p('The spinner dolphins (High detail only) patrol round the atoll, farther out than the grey reef shark, now and then passing by you, leaping; they also come for the sardines. These are their rules (where the pod is now: the views below). Changes show on their next pass: Call them now.');
         callRow('Call them now');
+        const pod = D.pod(), rp = (key, i, v, d) => { const P = (R[key] || d).slice(); P[i] = Math.max(0, Math.round(v)); if (P[1] < P[0]) P[1 - i] = P[i]; R[key] = P; changed(); D.repod(); build(); };
+        h('The pod (picked in these ranges each time the game starts)');
+        b.append(row('Dolphins, least', () => pair('pod', 0, [10, 16]), (v) => rp('pod', 0, Math.max(1, v), [10, 16]), 1, 40, 1, false)); b.append(row('Dolphins, most', () => pair('pod', 1, [10, 16]), (v) => rp('pod', 1, Math.max(1, v), [10, 16]), 1, 40, 1, false));
+        b.append(row('Calves, least', () => pair('calves', 0, [2, 2]), (v) => rp('calves', 0, v, [2, 2]), 0, 10, 1, false)); b.append(row('Calves, most', () => pair('calves', 1, [2, 2]), (v) => rp('calves', 1, v, [2, 2]), 0, 10, 1, false));
+        p(pod[0] ? `Now: ${pod[0]} dolphins, ${pod[1]} of them calves (picked again from the ranges when they change).` : 'The pod is there on High detail only.');
         h('The patrol'); b.append(row('Ring: beyond the reef edge (m)', () => R.ring ?? 50, (v) => set('ring', r2(v)), 0, 200, 1));
         b.append(row('Depth (m)', () => R.depth ?? 2.8, (v) => set('depth', r2(v)), 1, 20, 0.1)); b.append(row('Speed (m/s)', () => R.speed ?? 1.5, (v) => set('speed', r2(v)), 0.5, 6, 0.05));
         h('Between passes'); b.append(row('Least (s)', () => pair('gap', 0, [60, 150]), (v) => setPair('gap', 0, r2(v), [60, 150]), 0, 600, 1)); b.append(row('Most (s)', () => pair('gap', 1, [60, 150]), (v) => setPair('gap', 1, r2(v), [60, 150]), 0, 900, 1));
@@ -261,7 +314,9 @@
     info();
   }
   const loopLen = (P) => { let L = 0; for (let i = 0; i < P.length; i++) { const a = P[i], c = P[(i + 1) % P.length]; L += Math.hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2]); } return L; };
+  function gapInfo() { const kv = $('bh-gap'); if (!kv || !sel || !has2() || !p2Of()) return; const m = meet(); kv.textContent = m.gap < 2 ? `They meet (${m.gap.toFixed(1)} m apart there).` : `They do not meet: ${m.gap.toFixed(1)} m apart at their closest, so it jumps across when it switches. Drag them together.`; kv.style.color = m.gap < 2 ? '' : '#ffb86b'; }
   function info() {
+    gapInfo();
     const kv = $('bh-info'); if (!kv || !sel) return;
     const e = E();
     if (kOf(sel) === 'g' || kOf(sel) === 'r') { kv.textContent = kOf(sel) === 'g' ? (D.grb.path ? `Its own loop, about ${loopLen(pathOf()).toFixed(0)} m round: from its next pass on.` : 'A new route every pass (as in the game).') : ['dragonfish', 'lanternfish', 'jellies'].includes(rOf(sel)) ? 'Its rules: they show at once, wherever it is round you.' : 'Its rules: they apply from what it does next (Call it to see at once).'; say(dirty ? 'Changed: download the behaviours to keep it (else gone when the page is closed).' : 'As the default (the last download, or the game).'); return; }
@@ -270,7 +325,7 @@
     say(dirty ? 'Changed: download the behaviours to keep it (else gone when the page is closed).' : 'As the default (the last download, or the game).');
   }
   function pick(k) {
-    sel = k; if (fishSel.value !== nameOf(k)) { fishSel.value = nameOf(k); fillCopies(true); } copySel.value = k; build(); fitTop(); fitDep(); drawAll();
+    sel = k; two = false; if (fishSel.value !== nameOf(k)) { fishSel.value = nameOf(k); fillCopies(true); } copySel.value = k; build(); fitTop(); fitDep(); drawAll();
     if ($('bh-follow').checked) go();
   }
   // ---- the camera: to it, or following it
@@ -349,6 +404,7 @@
         'How the reef fish schools, the mantas and the blacktip reef sharks of Atoll: Outer reef swim, edited in the studio\'s Behaviours tab. The same at every detail level.',
         'To add it: replace const SCHB = {...} in source/src/world.js with code.SCHB, and const MTB = {}, BTB = {}; in source/src/shaders.js with code.MTB_BTB. Then run npm run build in source/.',
         'SCHB, by school number (the order of SCH in makeWorld: its 15 big schools, then the clouds over the coral, then the clownfish): count, path ([x, y, z] waypoints of the closed loop it swims), speed (m/s), spread (x), bob ([height m, bobs per lap]), graze ([x, y, z, radius]). schools: what each numbered school is (for checking only).',
+        'Any path may have a second one, path2 (a closed loop too), and swap: the chance that, each time it comes to where the two meet, it takes the other one (the 1st blacktip\'s figure-eight is kept this way when its path is edited).',
         'MTB, by manta (its place in MANTA_C): path, speed, bob ([height, rises per lap]). BTB, by blacktip (1st: over the reef, 2nd and 3rd: round the lagoon, 4th and 5th: over the reef): path (each waypoint at its own depth), speed (its pace).',
         'In source/src/shaders.js also: const RULES = {...}, GRB = {}; becomes code.RULES_GRB (the rules of the sardines, the dolphins, the dragonfish, the lanternfish and the jellies; the grey reef shark\'s own loop), and the rows of const BIGS (humpback cow, her calf, blue marlin, grey reef shark, in that order) take the numbers of code.BIGS_rows (keep their comments).',
       ],
@@ -371,7 +427,7 @@
   function fitTop() {
     if (!sel) return; size(TV);
     if (kOf(sel) === 'r') { const n = rOf(sel); TV.cx = n === 'dolphins' ? 0 : F[CX]; TV.cz = n === 'dolphins' ? 0 : F[CZ]; const ext = n === 'dolphins' ? 260 + (D.rules.dolphins.ring ?? 50) : n === 'sardines' ? 170 : n === 'jellies' ? 60 : n === 'dragonfish' || n === 'lanternfish' ? 110 : Math.max(BIGS[BI[n]][8], BIGS[BI[n]][4]) * 1.2 + 20; TV.s = Math.min(TV.w, TV.h) / 2 / ext; TV.bg = null; return; }
-    const P = pathOf(sel); let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const q of P) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); z0 = Math.min(z0, q[2]); z1 = Math.max(z1, q[2]); }
+    const P = [...pathOf(sel), ...(has2() && p2Of() ? p2Of() : [])]; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const q of P) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); z0 = Math.min(z0, q[2]); z1 = Math.max(z1, q[2]); }
     const m = 8; TV.cx = (x0 + x1) / 2; TV.cz = (z0 + z1) / 2; TV.s = Math.min((TV.w - 20) / (x1 - x0 + 2 * m), (TV.h - 30) / (z1 - z0 + 2 * m)); TV.bg = null;
   }
   // the loop drawn through the points (as main.js swims it: Catmull-Rom, closed)
@@ -406,7 +462,7 @@
       const g = SCHB[j]?.graze || [S[j][0], S[j][1], S[j][2], S[j][3]];
       return [{ id: 'gp', get: () => [g[0], g[2]], set: (x, z) => { const G = grazeOf(j); G[0] = r2(x); G[2] = r2(z); } }, { id: 'gr', rad: 1, get: () => [g[0] + g[3], g[2]], set: (x) => { const G = grazeOf(j); G[3] = Math.max(0.2, r2(x - G[0])); } }];
     }
-    return pathOf().map((q, i) => ({ id: i, get: () => [q[0], q[2]], set: (x, z) => { const P = ownPath(); P[i][0] = r2(x); P[i][2] = r2(z); } }));
+    return act().map((q, i) => ({ id: i, get: () => [q[0], q[2]], set: (x, z) => { const P = ownAct(); P[i][0] = r2(x); P[i][2] = r2(z); } }));
   }
   function drawTop() {
     const g = size(TV); g.fillStyle = '#0b1a24'; g.fillRect(0, 0, TV.w, TV.h);
@@ -416,16 +472,22 @@
     // the other schools near, faint
     g.lineWidth = 1;
     S.forEach((s, j) => { if ('s:' + j === sel) return; const [a, b] = tS(s[0], s[2]); if (a < -60 || b < -60 || a > TV.w + 60 || b > TV.h + 60) return; g.strokeStyle = 'rgba(255,255,255,.18)'; g.beginPath(); g.ellipse(a, b, s[3] * TV.s, s[3] * 0.6 * TV.s, 0, 0, Math.PI * 2); g.stroke(); });
-    const C = curve(pathOf(sel));
-    g.strokeStyle = '#ffe66b'; g.lineWidth = 2; g.beginPath(); C.forEach((q, k) => { const [a, b] = tS(q[0], q[2]); k ? g.lineTo(a, b) : g.moveTo(a, b); }); g.closePath(); g.stroke();
+    // the other path (faint), this one, where they meet
+    const P2 = has2() ? p2Of() : null;
+    if (P2) {
+      const O = curve(two ? pathOf() : P2); g.strokeStyle = two ? 'rgba(255,230,107,.45)' : 'rgba(107,255,143,.45)'; g.lineWidth = 2; g.setLineDash([5, 4]); g.beginPath(); O.forEach((q, k) => { const [a, b] = tS(q[0], q[2]); k ? g.lineTo(a, b) : g.moveTo(a, b); }); g.closePath(); g.stroke(); g.setLineDash([]);
+    }
+    const C = curve(act());
+    g.strokeStyle = colA(); g.lineWidth = 2; g.beginPath(); C.forEach((q, k) => { const [a, b] = tS(q[0], q[2]); k ? g.lineTo(a, b) : g.moveTo(a, b); }); g.closePath(); g.stroke();
+    if (P2 && meet().gap < 1e8) { const m = meet(), [a, b] = tS((m.a[0] + m.c[0]) / 2, (m.a[2] + m.c[2]) / 2); g.strokeStyle = m.gap < 2 ? '#fff' : '#ffb86b'; g.lineWidth = 2; g.beginPath(); g.arc(a, b, 9, 0, Math.PI * 2); g.stroke(); }
     // which way round: an arrow a third of the way
-    { const k = Math.floor(C.length / 3), a = tS(C[k][0], C[k][2]), b = tS(C[k + 1][0], C[k + 1][2]), an = Math.atan2(b[1] - a[1], b[0] - a[0]); g.fillStyle = '#ffe66b'; g.beginPath(); g.moveTo(b[0] + Math.cos(an) * 8, b[1] + Math.sin(an) * 8); g.lineTo(b[0] + Math.cos(an + 2.5) * 8, b[1] + Math.sin(an + 2.5) * 8); g.lineTo(b[0] + Math.cos(an - 2.5) * 8, b[1] + Math.sin(an - 2.5) * 8); g.fill(); }
+    { const k = Math.floor(C.length / 3), a = tS(C[k][0], C[k][2]), b = tS(C[k + 1][0], C[k + 1][2]), an = Math.atan2(b[1] - a[1], b[0] - a[0]); g.fillStyle = colA(); g.beginPath(); g.moveTo(b[0] + Math.cos(an) * 8, b[1] + Math.sin(an) * 8); g.lineTo(b[0] + Math.cos(an + 2.5) * 8, b[1] + Math.sin(an + 2.5) * 8); g.lineTo(b[0] + Math.cos(an - 2.5) * 8, b[1] + Math.sin(an - 2.5) * 8); g.fill(); }
     // its fish now (an edited school: as main.js has them)
     const e = E();
     if (kOf(sel) !== 's') { const [x, , z] = where(), [a, b] = tS(x, z); g.fillStyle = '#fff'; g.beginPath(); g.arc(a, b, 5, 0, Math.PI * 2); g.fill(); }
     else if (e) { g.fillStyle = 'rgba(255,255,255,.8)'; for (let k = 0; k < 60; k++) { const q = D.fish(e, (k * 0.618034) % 1, F[TIME], [0, 0, 0, 0, 0, 0]), [a, b] = tS(q[0], q[2]); g.fillRect(a - 1, b - 1, 2, 2); } }
     for (const h of topHandles()) {
-      const [a, b] = tS(...h.get()); g.fillStyle = h === hot || (drag && drag.h.id === h.id) ? '#fff' : h.rad ? '#ff9c6b' : '#ffe66b';
+      const [a, b] = tS(...h.get()); g.fillStyle = h === hot || (drag && drag.h.id === h.id) ? '#fff' : h.rad ? '#ff9c6b' : colA();
       if (h.rad) { g.beginPath(); g.arc(a, b, 5, 0, Math.PI * 2); g.fill(); } else g.fillRect(a - 4, b - 4, 8, 8);
       if (!isGraze(sel)) { g.fillStyle = '#03222d'; g.font = '9px system-ui'; g.fillText(h.id + 1, a - 3, b + 3); }
     }
@@ -435,7 +497,7 @@
   }
   // depth: along the path (m) right, depth down
   function depthData() {
-    const P = pathOf(sel), C = curve(P, 16), L = [0];
+    const P = act(), C = curve(P, 16), L = [0];
     for (let k = 1; k <= C.length; k++) { const a = C[k - 1], b = C[k % C.length]; L.push(L[k - 1] + Math.hypot(b[0] - a[0], b[2] - a[2])); }
     return { P, C, L, at: P.map((_, i) => L[C.findIndex((q) => q.i === i)]) };
   }
@@ -450,7 +512,7 @@
     if (!sel || kOf(sel) === 'r') return [];
     const j = iOf(sel), dd = depthData();
     if (isGraze(sel)) { const g = SCHB[j]?.graze || [S[j][0], S[j][1], S[j][2], S[j][3]]; return dd.P.map((q, i) => ({ id: i, get: () => [dd.at[i], g[1]], set: (d, y) => { grazeOf(j)[1] = r2(Math.min(-0.3, y)); } })); }
-    return dd.P.map((q, i) => ({ id: i, get: () => [dd.at[i], q[1]], set: (d, y) => { ownPath()[i][1] = r2(Math.min(-0.3, y)); } }));
+    return dd.P.map((q, i) => ({ id: i, get: () => [dd.at[i], q[1]], set: (d, y) => { ownAct()[i][1] = r2(Math.min(-0.3, y)); } }));
   }
   function drawDep() {
     const g = size(DV); g.fillStyle = '#0b1a24'; g.fillRect(0, 0, DV.w, DV.h);
@@ -466,8 +528,8 @@
     // the path's depth, and the band its bobbing sweeps
     const ys = C.map((q) => q[1]);
     g.fillStyle = 'rgba(255,230,107,.12)'; g.beginPath(); C.forEach((q, k) => { const [a, b] = dS(L[k], ys[k] + bob); k ? g.lineTo(a, b) : g.moveTo(a, b); }); for (let k = C.length - 1; k >= 0; k--) { const [a, b] = dS(L[k], ys[k] - bob); g.lineTo(a, b); } g.fill();
-    g.strokeStyle = '#ffe66b'; g.lineWidth = 2; g.beginPath(); C.forEach((q, k) => { const [a, b] = dS(L[k], q[1]); k ? g.lineTo(a, b) : g.moveTo(a, b); }); { const [a, b] = dS(Lt, C[0][1]); g.lineTo(a, b); } g.stroke();
-    for (const h of depHandles()) { const [a, b] = dS(...h.get()); g.fillStyle = h === hotD ? '#fff' : '#ffe66b'; g.fillRect(a - 4, b - 4, 8, 8); if (!isGraze(sel)) { g.fillStyle = '#03222d'; g.font = '9px system-ui'; g.fillText(h.id + 1, a - 3, b + 3); } }
+    g.strokeStyle = colA(); g.lineWidth = 2; g.beginPath(); C.forEach((q, k) => { const [a, b] = dS(L[k], q[1]); k ? g.lineTo(a, b) : g.moveTo(a, b); }); { const [a, b] = dS(Lt, C[0][1]); g.lineTo(a, b); } g.stroke();
+    for (const h of depHandles()) { const [a, b] = dS(...h.get()); g.fillStyle = h === hotD ? '#fff' : colA(); g.fillRect(a - 4, b - 4, 8, 8); if (!isGraze(sel)) { g.fillStyle = '#03222d'; g.font = '9px system-ui'; g.fillText(h.id + 1, a - 3, b + 3); } }
     g.fillStyle = 'rgba(255,255,255,.45)'; g.font = '10px system-ui';
     for (let y = 0; y > DV.y0 - DV.h / DV.k; y -= 5) { const [, b] = dS(0, y); g.fillText(`${-y} m`, DV.w - 34, b + 3); }
     $('bh-dl2').textContent = `Depth along the path (${Lt.toFixed(0)} m round): the surface, the bottom under it, the bobbing band · drag a waypoint up or down`;
@@ -522,7 +584,7 @@
   TV.c.addEventListener('contextmenu', (e) => e.preventDefault()); DV.c.addEventListener('contextmenu', (e) => e.preventDefault());
   TV.c.addEventListener('pointerdown', (e) => {
     const [sx, sy] = pos(e, TV.c), h = nearest(topHandles(), sx, sy, tS);
-    if (e.button === 2 && h && !isGraze(sel) && !h.rad) { const P = ownPath(sel); if (P.length > 3) { P.splice(h.id, 1); changed(); } return; }
+    if (e.button === 2 && h && !isGraze(sel) && !h.rad) { const P = ownAct(); if (P.length > 3) { P.splice(h.id, 1); changed(); } return; }
     if (e.button === 0 && h) { drag = { h, V: 'top' }; TV.c.setPointerCapture(e.pointerId); return; }
     drag = { pan: true, sx, sy, cx: TV.cx, cz: TV.cz, V: 'top' }; TV.c.setPointerCapture(e.pointerId);
   });
@@ -536,10 +598,10 @@
   TV.c.addEventListener('wheel', (e) => { e.preventDefault(); const [sx, sy] = pos(e, TV.c), [x, z] = tM(sx, sy); TV.s *= Math.exp(-e.deltaY * 0.0015); TV.cx = x - (sx - TV.w / 2) / TV.s; TV.cz = z - (sy - TV.h / 2) / TV.s; TV.bg = null; drawTop(); }, { passive: false });
   TV.c.addEventListener('dblclick', (e) => {
     if (!sel || isGraze(sel)) return;
-    const [sx, sy] = pos(e, TV.c), P = pathOf(sel), C = curve(P); let bi = -1, bd = 14;
+    const [sx, sy] = pos(e, TV.c), P = act(), C = curve(P); let bi = -1, bd = 14;
     C.forEach((q) => { const [a, b] = tS(q[0], q[2]), d = Math.hypot(a - sx, b - sy); if (d < bd) { bd = d; bi = q.i; } });
     if (bi < 0) return;
-    const Q = ownPath(sel), a = Q[bi], c = Q[(bi + 1) % Q.length], [x, z] = tM(sx, sy);
+    const Q = ownAct(), a = Q[bi], c = Q[(bi + 1) % Q.length], [x, z] = tM(sx, sy);
     Q.splice(bi + 1, 0, [r2(x), r2((a[1] + c[1]) / 2), r2(z)]); changed(); fitDep(); drawAll();
   });
   DV.c.addEventListener('pointerdown', (e) => { const [sx, sy] = pos(e, DV.c), h = nearest(depHandles(), sx, sy, dS); if (h) { drag = { h, V: 'dep' }; DV.c.setPointerCapture(e.pointerId); } });
