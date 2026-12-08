@@ -52,7 +52,7 @@ const SX = (() => {
   const T = {};
   const tab = (id, name) => {
     const b = el('button', { onclick: () => show(id) }, name), p = el('div', { class: 'sxtab', id: 'sx-' + id });
-    tabs.append(b); panel.append(p); T[id] = { b, p, on: [] }; return p;
+    tabs.append(b); panel.append(p); T[id] = { b, p, on: [] }; if (cur && cur !== id) p.hidden = true; return p; // (a tab made after one was shown: hidden till picked)
   };
   let cur = null;
   const show = (id) => {

@@ -148,7 +148,8 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   const rep1 = (t, a, b) => { const i = t.indexOf(a); return i < 0 ? t : t.slice(0, i) + b + t.slice(i + a.length); };
   const lookOn = (C) => LOOKS.some(([k, , , , d]) => Math.abs(C.look[k] - d) > 1e-4);
   const lookLine = (C, lv) => `  if (${C.kind}) { let lka = ${lv ? 'rfEd[0]' : `vec4f(${C.look.gloss}, ${C.look.sheen}, ${C.look.metal}, 0.)`}; let lkb = ${lv ? 'rfEd[1]' : `vec4f(${C.look.bright}, ${C.look.sat}, 0., 0.)`}; gloss = sat(gloss * lka.x); sv = sv * lka.y; met = met * lka.z; let lu = dot(alb, vec3f(.3, .59, .11)); alb = max(mix(vec3f(lu), alb, lkb.y) * lkb.x, vec3f(0.)); }\n`;
-  const lookText = (C) => (C.own ? C.own.look(`vec4f(${C.look.gloss}, ${C.look.sheen}, ${C.look.metal}, 0.)`, `vec4f(${C.look.bright}, ${C.look.sat}, 0., 0.)`) : lookLine(C, false)).trim();
+  const albLine = (b) => `  { let lkb = ${b}; let lu = dot(alb, vec3f(.3, .59, .11)); alb = max(mix(vec3f(lu), alb, lkb.y) * lkb.x, vec3f(0.)); }\n`;
+  const lookText = (C) => (C.lookAt ? albLine(`vec4f(${C.look.bright}, ${C.look.sat}, 0., 0.)`) : C.own ? C.own.look(`vec4f(${C.look.gloss}, ${C.look.sheen}, ${C.look.metal}, 0.)`, `vec4f(${C.look.bright}, ${C.look.sat}, 0., 0.)`) : lookLine(C, false)).trim();
   const eyeDecl = (C, S = C.spec) => `const ${C.eye.name} = vec3f(${C.eye.val(S).map((v) => +v.toFixed(6)).join(', ')});`;
   const eyeIn = (C, code, cur) => { if (!C.eye) return code; const re = new RegExp(`const ${C.eye.name} = vec3f\\([^)]*\\);`); return cur ? code.replace(re, '').replace(new RegExp(`\\b${C.eye.name}\\b`, 'g'), 'rfEd[6].xyz') : code.replace(re, () => eyeDecl(C)); };
   const shErr = (errs, l0, at) => { $('fe-err').textContent = errs.map((x) => (x.lineNum > l0 && at >= 0 ? `shader line ${x.lineNum - l0}` : `line ${x.lineNum}`) + `: ${x.message}`).join('\n'); say('Shader error: the last good version is still shown.'); };
@@ -175,7 +176,8 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
       code = rep1(code, C.W0, cur ? lv : C.W);
       if (C.consts) code = rep1(code, C.consts(C.orig), C.consts(C.spec));
       code = eyeIn(C, code, cur);
-      if (cur || lookOn(C)) looks += lookLine(C, cur);
+      if (C.lookAt) { if (cur || lookOn(C)) code = rep1(code, C.lookAt, C.lookAt + albLine(cur ? 'rfEd[1]' : `vec4f(${C.look.bright}, ${C.look.sat}, 0., 0.)`)); }
+      else if (cur || lookOn(C)) looks += lookLine(C, cur);
     }
     code = '@group(0) @binding(13) var<uniform> rfEd: array<vec4f, 160>;\n' + code.replace(eA, looks + eA);
     const m = device.createShaderModule({ code }), info = await m.getCompilationInfo(), errs = info.messages.filter((x) => x.type === 'error');
@@ -184,8 +186,9 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     const d = (vs, b) => ({ layout: pl0, vertex: { module: m, entryPoint: vs, buffers: b }, fragment: { module: m, entryPoint: 'fsBig', targets: [{ format: HDR }] },
       primitive: { topology: 'triangle-list', cullMode: 'none' }, depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'greater' }, multisample: { count: AA, alphaToCoverageEnabled: AA > 1 } });
     try {
-      const [a, b, c] = await Promise.all([device.createRenderPipelineAsync(d('vsBig', [vbSolid])), device.createRenderPipelineAsync(d('vsShark', [vbSolid, ibAnim])), device.createRenderPipelineAsync(d('vsDragon', [vbSolid]))]);
-      pBig = a; pShark = b; pDragon = c; $('fe-err').textContent = ''; if (!bake && BC) say(`${BC.short}: compiled.`);
+      const dm = { ...d('vsManta', [vbSolid, ibAnim]), fragment: { module: m, entryPoint: 'fsManta', targets: [{ format: HDR }] }, multisample: { count: AA } };
+      const [a, b, c, e] = await Promise.all([device.createRenderPipelineAsync(d('vsBig', [vbSolid])), device.createRenderPipelineAsync(d('vsShark', [vbSolid, ibAnim])), device.createRenderPipelineAsync(d('vsDragon', [vbSolid])), device.createRenderPipelineAsync(dm)]);
+      pBig = a; pShark = b; pDragon = c; pManta = e; $('fe-err').textContent = ''; if (!bake && BC) say(`${BC.short}: compiled.`);
     } catch (x) { $('fe-err').textContent = x.message; }
   }
   // leaving a creature for another: its colours written into its shader text, and its pipelines compiled with them
@@ -251,7 +254,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     const g = SP[sel].geo, H = [];
     const walk = (o, path) => {
       for (const k of Object.keys(o)) {
-        if (k === '_f' || k === 'wid' || k === 'sect') continue;
+        if (k === '_f' || k === 'wid' || k === 'sect' || k === 'mouth') continue;
         const v = o[k], p = path.concat(k), grp = p[0];
         if (isPts(v)) v.forEach(pt => H.push({ id: pt, grp, list: v, get: () => pt, set: (x, y) => { pt[0] = x; pt[1] = y; } }));
         else if (isPt(v) && (k === 'A' || k === 'B' || k === 'a' || k === 'b' || k === 'at')) H.push({ id: v, grp, get: () => v, set: (x, y) => { v[0] = x; v[1] = y; } });
@@ -271,7 +274,52 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     // the section stations: a marker under the body at each, drag it along the fish (click: show it in the front view)
     const f = FS();
     for (const st of stations()) H.push({ id: st, grp: 'st', rad: 1, st, get: () => [st.x, f.bot(st.x) - .025], set: x => { st.x = Math.max(f.X0 + .002, Math.min(f.X1 - .002, x)); } });
+    return lipHandles(H);
+  }
+  // ---- the reef fish's mouth: geo.mouth { tip, corner, bend, th, lip } and the shader's rfLips calls kept the same.
+  // Read from the first call when a species is picked (the tip and corner may be named vec2f lets, as the barracuda's);
+  // written into every call (and those lets) when the handles move. lip: the mesh's lips (geo.js), 0 none
+  const LIPRE = /rfLips\(\s*alb\s*,\s*\w+\s*,\s*(vec2f\([^)]*\)|\w+)\s*,\s*(vec2f\([^)]*\)|\w+)\s*,\s*([-\d.e]+)\s*,\s*([-\d.e]+)\s*,/g;
+  const v2Of = (t, a) => { const m = /^vec2f\(([^)]*)\)$/.exec(a) || new RegExp(`let\\s+${a}\\s*=\\s*vec2f\\(([^)]*)\\)`).exec(t); return m ? m[1].split(',').map(Number) : null; };
+  const fl = (v) => { let t = (+v).toFixed(4).replace(/0+$/, '').replace(/\.$/, '').replace(/^(-?)0\./, '$1.'); if (t === '' || t === '-') t = '0'; return /[.e]/.test(t) ? t : t + '.'; };
+  function lipsRead(k) {
+    const s = SP[k], g = s.geo; if (g.mouth && g.mouth.tip) return;
+    LIPRE.lastIndex = 0; const m = LIPRE.exec(s.wgsl); if (!m) return;
+    const tip = v2Of(s.wgsl, m[1]), corner = v2Of(s.wgsl, m[2]); if (!tip || !corner) return;
+    g.mouth = { tip, corner, bend: +m[3], th: +m[4], lip: 0 }; ORIG[k].geo.mouth = clone(g.mouth);
+  }
+  function lipsWrite() {
+    const M = SP[sel].geo.mouth; if (!M || !M.tip) return;
+    let t = baked(); const v2 = (q) => `vec2f(${fl(q[0])}, ${fl(q[1])})`;
+    t = t.replace(LIPRE, (all, a, b) => {
+      return all.replace(/,\s*(vec2f\([^)]*\)|\w+)\s*,\s*(vec2f\([^)]*\)|\w+)\s*,\s*[-\d.e]+\s*,\s*[-\d.e]+\s*,$/, `, ${a.startsWith('vec2f') ? v2(M.tip) : a}, ${b.startsWith('vec2f') ? v2(M.corner) : b}, ${fl(M.bend)}, ${fl(M.th)},`);
+    });
+    // (the named lets: after the calls, since those were matched on the text before)
+    LIPRE.lastIndex = 0; const m = LIPRE.exec(t);
+    if (m) for (const [nm, q] of [[m[1], M.tip], [m[2], M.corner]]) if (!nm.startsWith('vec2f')) t = t.replace(new RegExp(`(let\\s+${nm}\\s*=\\s*)vec2f\\([^)]*\\)`), `$1${v2(q)}`);
+    if (t === SP[sel].wgsl) return;
+    SP[sel].wgsl = t; cols = scan(t); buildCols(); codeStale = true;
+  }
+  const lipLine = (M, t) => [M.corner[0] + (M.tip[0] - M.corner[0]) * t, M.corner[1] + (M.tip[1] - M.corner[1]) * t + M.bend * t * (1 - t)];
+  function lipHandles(H) {
+    const M = SP[sel].geo.mouth; if (!M || !M.tip) return H;
+    H.push({ id: 'mouth.tip', grp: 'mouth', get: () => M.tip, set: (x, y) => { M.tip[0] = x; M.tip[1] = y; } },
+      { id: 'mouth.corner', grp: 'mouth', get: () => M.corner, set: (x, y) => { M.corner[0] = x; M.corner[1] = y; } },
+      { id: 'mouth.bend', grp: 'mouth', rad: 1, get: () => lipLine(M, 0.5), set: (x, y) => { M.bend = +((y - (M.corner[1] + M.tip[1]) / 2) / 0.25).toFixed(4); } },
+      { id: 'mouth.th', grp: 'teeth', rad: 1, get: () => { const q = lipLine(M, 0.5); return [q[0], q[1] + M.th * 0.8]; }, set: (x, y) => { M.th = +max(0.002, (y - lipLine(M, 0.5)[1]) / 0.8).toFixed(4); } });
     return H;
+  }
+  function lipFront(H) {
+    const M = SP[sel].geo.mouth; if (!M || !M.tip) return H;
+    const q = lipLine(M, 0.5), w = M.th * 0.8, z0 = () => FS().skinZ(q[0], q[1] + w * 0.5);
+    H.push({ id: 'mouth.lip', grp: 'mouth', rad: 1, line: [z0(), q[1] + w * 0.5], get: () => [z0() + w * 0.5 * M.lip * 0.65 + 0.002, q[1] + w * 0.5], set: (z) => { M.lip = +max(0, (z - z0() - 0.002) / (w * 0.5 * 0.65)).toFixed(3); } });
+    return H;
+  }
+  function lipDraw(c, P, front) {
+    const M = SP[sel].geo.mouth; if (!M || !M.tip) return;
+    if (front) { const q = lipLine(M, 0.5), w = M.th * 0.8, z = FS().skinZ(q[0], q[1] + w * 0.5), r = w * 0.5 * M.lip * 0.65; if (r > 0) for (const sg of [1, -1]) { ring(c, P, sg * z, q[1] + w * 0.5, r, COL.mouth); ring(c, P, sg * z, q[1] - w * 0.5, r * 0.9, COL.mouth); } return; }
+    const L = [], U = [], D = []; for (let k = 0; k <= 24; k++) { const t = k / 24, q = lipLine(M, t), w = M.th * (0.6 + 0.4 * t); L.push(q); U.push([q[0], q[1] + w]); D.push([q[0], q[1] - w]); }
+    poly(c, P, L, COL.mouth); poly(c, P, U, COL.mouth, false, [2, 3]); poly(c, P, D, COL.mouth, false, [2, 3]);
   }
   const topHandles = () => { if (BC) return BC.top(); const W2 = SP[sel].geo.wid || []; return W2.map(pt => ({ id: pt, grp: 'wid', list: W2, get: () => pt, set: (x, y) => { pt[0] = x; pt[1] = Math.max(.0005, Math.abs(y)); } })); };
   // front view: the current station's half section (real size: z x width, y over the height), plus the fins' spread
@@ -293,7 +341,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
       const p = g.pel, ty = p.edge[0][1];
       H.push({ id: 'pel.spread', grp: 'pel', rad: 1, line: [.012, p.A[1]], get: () => [.012 + (p.spread ?? .035), ty], set: z => { p.spread = +Math.max(0, z - .012).toFixed(4); } });
     }
-    return H;
+    return lipFront(H);
   }
   SV.hl = handles; TV.hl = topHandles; FV.hl = frontHandles;
   // fit a view to what it shows (first draw, species change, window resize)
@@ -339,6 +387,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     if (g.pec) poly(c, P, [g.pec.A, ...g.pec.edge, g.pec.B], COL.pec, true);
     if (g.pel) poly(c, P, [g.pel.A, ...g.pel.edge, g.pel.B], COL.pel, true);
     if (g.eye) { const [sx, sy] = toS(P, g.eye.x, g.eye.y); c.beginPath(); c.arc(sx, sy, g.eye.r * P.s, 0, TAUf); c.strokeStyle = '#fff'; c.stroke(); }
+    lipDraw(c, P);
     for (const st of stations()) poly(c, P, [[st.x, f.top(st.x) + .01], [st.x, f.bot(st.x) - .02]], st === curSt ? 'rgba(255,230,107,.9)' : 'rgba(255,230,107,.35)', false, [4, 3]);
     dots(c, P);
     label(c, 'Side · click/drag points · Shift+click add to selection · drag empty space: box select (Alt: remove) · S scale · R rotate · O soft · double-click line: add point · right-click: remove · wheel zoom · right-drag pan');
@@ -356,7 +405,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   function drawFront() {
     if (BC) { (BC.drawFront || genFront)(FV, begin(FV)); return; }
     const P = FV, c = begin(P), f = FS(), g = SP[sel].geo;
-    if (!stations().length) { label(c, 'Front · the section is one shape for the whole fish (lens).'); c.fillStyle = 'rgba(255,255,255,.6)'; c.fillText('Press "Start sections" to shape it along the body.', 8, 32); drawLensSection(c, P, f); return; }
+    if (!stations().length) { lipDraw(c, P, true); label(c, 'Front · the section is one shape for the whole fish (lens) · the red handle: the lips in the mesh (out: thicker, in: painted only)'); c.fillStyle = 'rgba(255,255,255,.6)'; c.fillText('Press "Start sections" to shape it along the body.', 8, 32); drawLensSection(c, P, f); return; }
     if (!curSt || !stations().includes(curSt)) curSt = stations()[0];
     // the other stations, faint (each at its own size)
     for (const st of stations()) if (st !== curSt) { const B = secBox(st.x), pr = f.profAt(st.x); const pts = pr.map(q => [q[0] * B.w, B.yc + q[1] * B.hy]); poly(c, P, pts, 'rgba(255,230,107,.18)'); poly(c, P, pts.map(q => [-q[0], q[1]]), 'rgba(255,230,107,.18)'); }
@@ -367,6 +416,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     poly(c, P, [[0, B.yc + B.hy], ...curSt.p.map(q => [q[0] * B.w, B.yc + q[1] * B.hy]), [0, B.yc - B.hy]], 'rgba(255,255,255,.25)', false, [2, 3]);
     c.strokeStyle = 'rgba(127,211,255,.35)'; c.setLineDash([3, 4]); const [a0, b0] = toS(P, -B.w, B.yc + B.hy), [a1, b1] = toS(P, B.w, B.yc - B.hy); c.strokeRect(a0, b0, a1 - a0, b1 - b0); c.setLineDash([]);
     dots(c, P);
+    lipDraw(c, P, true);
     const k = stations().indexOf(curSt) + 1;
     label(c, `Front · station ${k} of ${stations().length} at x ${curSt.x.toFixed(3)} · the box = height and width there`);
   }
@@ -424,9 +474,23 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     H.push({ id: 'll.f', grp: 'tail', get: () => [SHX(W.front0 + W.front), W.y0 - W.drop], set: (x, y) => { W.front = SHP(x) - W.front0; W.drop = W.y0 - y; } });
     H.push({ id: 'll.b', grp: 'tail', get: () => [SHX(W.back0 - W.back), W.y0 - W.drop], set: (x) => { W.back = W.back0 - SHP(x); } });
     H.push({ id: 'throat', grp: 'mouth', rad: 1, get: () => [SHX(SHK.throat), shBotY(SHK.throat) + 0.01], set: (x) => { SHK.throat = SHP(x); } });
+    const Mo = SHK.mouth;
+    H.push({ id: 'mouth.x', grp: 'mouth', get: () => [Mo.x, shBotY(SHP(Mo.x))], set: (x) => { Mo.x = +x.toFixed(4); } },
+      { id: 'mouth.hinge', grp: 'mouth', rad: 1, get: () => [Mo.hinge, shBotY(SHP(Mo.hinge)) - 0.006], set: (x) => { Mo.hinge = +min(x, Mo.x - 0.01).toFixed(4); } });
     return H;
   }
-  const shTop = () => SHK.body.map((r, i) => ({ id: r, grp: 'wid', list: SHK.body, get: () => [SHX(r[0]), r[2] ?? 0.03], set: (x, y) => { fixRow(r, i, SHK.body); r[0] = SHP(x); r[2] = max(0.0005, abs(y)); } }));
+  const shTop = () => {
+    const H = SHK.body.map((r, i) => ({ id: r, grp: 'wid', list: SHK.body, get: () => [SHX(r[0]), r[2] ?? 0.03], set: (x, y) => { fixRow(r, i, SHK.body); r[0] = SHP(x); r[2] = max(0.0005, abs(y)); } }));
+    // (the pectorals and pelvics from above: their root (where along, how far out) and their tip (back, spread))
+    for (const [F, nm] of [[SHK.pec, 'pec'], [SHK.pel, 'pel']]) H.push(
+      { id: nm + '.root', grp: nm, get: () => [SHX(F.lead0), F.z0], set: (x, y) => { F.lead0 = SHP(x); F.z0 = max(0, abs(y)); } },
+      { id: nm + '.tip', grp: nm, get: () => [SHX(F.lead0 + F.lead), F.z0 + F.out], set: (x, y) => { F.lead = SHP(x) - F.lead0; F.out = abs(y) - F.z0; } });
+    // (the mouth's U underneath: its front, and its corner (how wide, how far it sweeps back))
+    const Mo = SHK.mouth;
+    H.push({ id: 'mouth.x', grp: 'mouth', get: () => [Mo.x, 0], set: (x) => { Mo.x = +x.toFixed(4); } },
+      { id: 'mouth.c', grp: 'mouth', get: () => [Mo.x - Mo.k * Mo.w * Mo.w, Mo.w], set: (x, y) => { Mo.w = +max(0.005, abs(y)).toFixed(4); Mo.k = +max(0, (Mo.x - x) / (Mo.w * Mo.w)).toFixed(2); } });
+    return H;
+  };
   function shFront() {
     const C = SHK.pec, V = SHK.pel;
     return [
@@ -450,14 +514,17 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     poly(c, P, [g('ll.f0'), g('ll.f'), g('ll.b'), g('ll.b0')], COL.tail);
     { const E = SHK.eye, [sx, sy] = toS(P, E.x, E.y); c.beginPath(); c.arc(sx, sy, E.r * P.s, 0, TAUf); c.strokeStyle = '#fff'; c.lineWidth = 1; c.stroke(); }
     dots(c, P);
-    label(c, 'Side · the blacktip (and the grey reef shark): body outline, fins by their roots and tips, the tail edges · the same keys as for the reef fish');
+    { const M = SHK.mouth; poly(c, P, [[M.x, shBotY(SHP(M.x))], [M.hinge, shBotY(SHP(M.hinge)) - 0.006]], COL.mouth, false, [4, 3]); }
+    label(c, 'Side · the blacktip (and the grey reef shark): body outline, fins by their roots and tips, the tail edges, the mouth (front, hinge) · the same keys as for the reef fish');
   }
+  const shMouthTop = (c, P) => { const M = SHK.mouth, U = []; for (let k = -20; k <= 20; k++) { const z = M.w * k / 20; U.push([M.x - M.k * z * z, z]); } poly(c, P, U, COL.mouth, false, [4, 3]); poly(c, P, [[M.hinge, -M.w], [M.hinge, M.w]], COL.mouth, false, [1, 4]); };
   function shDrawTop(P, c) {
     const N = 160, B = shRows(), x0 = B[0][0], x1 = B[B.length - 1][0];
     c.beginPath(); for (let k = 0; k <= N; k++) { const x = x0 + (x1 - x0) * k / N, q = profAt(B, x); const s = toS(P, x, q[2]); k ? c.lineTo(...s) : c.moveTo(...s); }
     for (let k = N; k >= 0; k--) { const x = x0 + (x1 - x0) * k / N, q = profAt(B, x); c.lineTo(...toS(P, x, -q[2])); }
     c.closePath(); c.fillStyle = 'rgba(127,211,255,.12)'; c.fill(); c.strokeStyle = '#7fd3ff'; c.stroke();
-    dots(c, P); label(c, 'Top · half width of the body');
+    for (const [F, nm] of [[SHK.pec, 'pec'], [SHK.pel, 'pel']]) for (const sg of [1, -1]) poly(c, P, [[SHX(F.lead0), sg * F.z0], [SHX(F.lead0 + F.lead), sg * (F.z0 + F.out)], [SHX(F.trail0), sg * F.z0]], COL[nm]);
+    shMouthTop(c, P); dots(c, P); label(c, 'Top · half width of the body, the pectorals and pelvics (root, tip), the mouth\'s U underneath');
   }
   function shDrawFront(P, c) {
     // the body's slice at the pectorals' roots, and the pectoral and pelvic fins seen head-on (their spread and droop)
@@ -493,7 +560,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     c.closePath(); c.fillStyle = 'rgba(127,211,255,.12)'; c.fill(); c.strokeStyle = '#7fd3ff'; c.lineWidth = 1.2; c.stroke();
   }
   function genSide(P, c) { outline(c, P, BC.rows()); if (BC.extra) BC.extra(c, P); const E = BC.spec.eye; if (E) ring(c, P, E.x, E.y, E.r); dots(c, P); label(c, `Side · ${BC.short}: ${BC.sideNote}`); }
-  function genTop(P, c) { outline(c, P, BC.rows(), true); if (BC.extraTop) BC.extraTop(c, P); dots(c, P); label(c, 'Top · half width of the body'); }
+  function genTop(P, c) { outline(c, P, BC.rows(), true); if (BC.extraTop) BC.extraTop(c, P); dots(c, P); label(c, `Top · half width of the body${BC.topNote ? ', ' + BC.topNote : ''}`); }
   function genFront(P, c) {
     const q = BC.sec(), pts = []; for (let k = 0; k <= 48; k++) { const a = k / 48 * TAUf; pts.push([q.w * cos(a), q.yc + q.h * sin(a)]); }
     poly(c, P, pts, '#7fd3ff', true); if (BC.extraFront) BC.extraFront(c, P); dots(c, P); label(c, `Front · ${BC.frontNote}`);
@@ -524,12 +591,24 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     const T = [0.05, 0.11, 0.16, 0.21, 0.26, 0.36, 0.46, 0.565, 0.665, 0.77, 0.82, 0.87, 0.905, 0.94, 0.96, 1], f = (v) => { const s = String(+v.toFixed(4)); return s.includes('.') ? s : s + '.'; };
     return `const DLP_T = array<f32, 16>(${T.map(f).join(', ')});\nconst DLP_C = array<f32, 16>(${T.map((t) => f(pl(srt(D.C), t))).join(', ')});\nconst DLP_H = array<f32, 16>(${T.map((t) => f(pl(srt(D.H), t) * (t > 0.985 ? 0.8 : 1))).join(', ')});`;
   };
+  // (the manta: its wing at a point of the span (Catmull-Rom, as meshManta), a new row or point filled in from its
+  // neighbours, the thickness handles' own ids, the section's height for a half thickness (MNK_K: the most of
+  // sin a (0.62 + 0.38 cos a)))
+  const mnAt = (u) => profAt(MNK.wing.slice().sort((a, b) => a[0] - b[0]), u);
+  const mnFill = (r, L, u) => { if (r.length >= (L === MNK.wing ? 4 : 3)) return; if (L === MNK.wing) { const q = profAt(L.filter((x) => x !== r && x.length >= 4).sort((a, b) => a[0] - b[0]), u ?? 0.5); r.splice(0, r.length, ...q.map((v) => +v.toFixed(4))); } else { r[2] ??= r[0]; r[0] = 0.1; r[1] ??= 0; } };
+  const thIds = new WeakMap(), thId = (r) => { let o = thIds.get(r); if (!o) thIds.set(r, (o = {})); return o; };
+  const MNK_K = (() => { let m = 0; for (let k = 0; k <= 400; k++) { const a = k / 400 * PI; m = max(m, sin(a) * (0.62 + 0.38 * cos(a))); } return m; })();
+  const mnMouthSide = (H) => { const M = MNK.mouth; H.push({ id: 'mouth', grp: 'mouth', get: () => [M.z, M.y], set: (x, y) => { M.z = +x.toFixed(4); M.y = +y.toFixed(4); } }, { id: 'mouth.d', grp: 'mouth', rad: 1, get: () => [M.z - M.d - 0.015, M.y], set: (x) => { M.d = +max(0, M.z - 0.015 - x).toFixed(4); } }); };
+  const mnMouthTop = (H) => { const M = MNK.mouth; H.push({ id: 'mouth.w', grp: 'mouth', get: () => [M.z, M.w], set: (x, y) => { M.z = +x.toFixed(4); M.w = +max(0.01, abs(y)).toFixed(4); } }); };
+  const mnMouthFront = (H) => { const M = MNK.mouth; H.push({ id: 'mouth.w', grp: 'mouth', get: () => [M.w, M.y], set: (x, y) => { M.w = +max(0.01, abs(x)).toFixed(4); M.y = +y.toFixed(4); } }, { id: 'mouth.lip', grp: 'teeth', rad: 1, get: () => [M.w * 0.5, M.y + 0.012 + 0.02 * M.lip], set: (x, y) => { M.lip = +clamp((y - M.y - 0.012) / 0.02, 0, 2).toFixed(2); } }); };
+  const mnMouthDraw = (c, P, v) => { const M = MNK.mouth; if (v === 'side') poly(c, P, [[M.z + 0.01, M.y], [M.z - M.d - 0.015, M.y]], COL.mouth); else if (v === 'top') poly(c, P, [[M.z - M.d, -M.w], [M.z - M.d, M.w]], COL.mouth); else { poly(c, P, [[-M.w, M.y], [M.w, M.y]], COL.mouth); poly(c, P, [[-M.w, M.y + 0.012], [M.w, M.y + 0.012]], COL.mouth, false, [2, 3]); } };
   const BIGS = [
     big({
       id: 'blacktip', name: 'Blacktip reef shark (and grey reef shark)', short: 'Blacktip', stK: 2, len: 3.8, kind: 'kind == 2',
       say: 'Blacktip reef shark, 3.8 m (the grey reef shark shares its shape and colours).',
       spec: SHK, specName: 'SHK', specFile: 'source/src/world.js', specNote: 'body, tailUp and tailLo: the S, UP and LO tables of meshShark; eye: SHK_EYE in source/src/shaders.js',
-      specKey: (k) => (k === 'eye' ? 'SHK_EYE /* ' + js(SHK.eye) + ' */' : null),
+      specKey: (k) => (k === 'eye' ? 'SHK_EYE /* ' + js(SHK.eye) + ' */' : k === 'mouth' ? 'SHK_MOUTH /* ' + js(SHK.mouth) + ' */' : null),
+      consts: (S) => shmConst(S.mouth),
       about: ['The blacktip reef shark of Atoll: Outer reef; the grey reef shark uses the same mesh (meshShark) and the same colour branch, with its own tints where gry says so.'],
       build: () => meshShark(SHK), mesh: SHARK,
       cut: ['  } else if (kind == 2) {\n', '  } else {\n    // dragonfish'], cutFile: 'source/src/shaders.js', cutNote: 'fsBig: the branch from "} else if (kind == 2) {" up to "} else {" before "// dragonfish"',
@@ -537,7 +616,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
       rows: shRows, side: shHandles, top: shTop, front: shFront, drawSide: shDrawSide, drawTop: shDrawTop, drawFront: shDrawFront,
       sec: () => shAt((SHK.pec.lead0 + SHK.pec.trail0) / 2),
       final: () => { SHK.body.sort((a, b) => a[0] - b[0]); SHK.tailUp.sort((a, b) => a[0] - b[0]); SHK.tailLo.sort((a, b) => a[0] - b[0]); },
-      numKeys: ['throat', 'tailThick', 'eye', 'dorsal', 'dorsal2', 'anal', 'pec', 'pel', 'lowLobe'],
+      numKeys: ['throat', 'mouth', 'tailThick', 'eye', 'dorsal', 'dorsal2', 'anal', 'pec', 'pel', 'lowLobe'],
       where: (line) => (/\bb4\b|part == 4/.test(line) ? 'body' : /eye|ey\b|pupil|iris/.test(line) ? 'eye' : 'body, fins and markings'),
     }),
     big({
@@ -575,7 +654,11 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
         for (const t of D.teethLo) poly(c, P, [[t[0], mY(t[0]) - 0.002], [t[0], mY(t[0]) - 0.002 + t[1]]], COL.teeth);
         poly(c, P, [...D.barbel.map((q) => [q[0], q[1]]), [D.lure.x, D.lure.y + 0.02]], COL.barbels); ring(c, P, D.lure.x, D.lure.y, D.lure.r, COL.lure);
       },
-      top: () => hRowsTop(DRK.body), front: () => [], sec: () => rowAt(DRK.body, 0.32), frontNote: 'the body at x 0.32',
+      top: () => { const D = DRK, H = hRowsTop(D.body); D.barbel.forEach((q) => H.push({ id: q, grp: 'barbels', list: D.barbel, get: () => [q[0], q[2] || 0], set: (x, y) => { q[0] = x; q[2] = y; } })); return H; },
+      extraTop: (c, P) => poly(c, P, [...DRK.barbel.map((q) => [q[0], q[2] || 0]), [DRK.lure.x, 0]], COL.barbels), topNote: 'the barbel (its side to side)',
+      front: () => DRK.barbel.map((q) => ({ id: q, grp: 'barbels', list: DRK.barbel, get: () => [q[2] || 0, q[1]], set: (z, y) => { q[2] = z; q[1] = y; } })),
+      extraFront: (c, P) => { poly(c, P, [...DRK.barbel.map((q) => [q[2] || 0, q[1]]), [0, DRK.lure.y]], COL.barbels); ring(c, P, 0, DRK.lure.y, DRK.lure.r, COL.lure); },
+      sec: () => rowAt(DRK.body, 0.32), frontNote: 'the body at x 0.32, the barbel and its lure head-on',
       final: () => DRK.body.sort((a, b) => a[0] - b[0]),
       numKeys: ['eye', 'mouth', 'dorsal', 'anal', 'tail', 'lure'],
       where: byPart(['teeth', 'lure', 'barbel', 'fins', 'body'], 'teeth'),
@@ -615,7 +698,17 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
         poly(c, P, [[V.x0, bt(V.x0)], [V.x1, V.y1]], COL.pel);
         for (const L of [M.tailUp, M.tailLo]) { poly(c, P, srt(L.outer), COL.tail); poly(c, P, srt(L.inner), COL.tail); }
       },
-      top: () => hRowsTop(MRK.body),
+      top: () => {
+        const M = MRK, H = hRowsTop(M.body), C = M.pec, V = M.pel;
+        for (const L of [M.jawUp, M.jawLo]) L.forEach((q) => H.push({ id: q, grp: 'mouth', get: () => [q[0], q[4]], set: (x, y) => { q[0] = x; q[4] = max(0.0003, abs(y)); } }));
+        H.push({ id: 'pec.R', grp: 'pec', get: () => [C.R[0], C.R[2]], set: (x, y) => { C.R[0] = x; C.R[2] = max(0, abs(y)); } }, { id: 'pec.T', grp: 'pec', get: () => [C.T[0], C.T[2]], set: (x, y) => { C.T[0] = x; C.T[2] = max(0, abs(y)); } },
+          { id: 'pel.tip', grp: 'pel', get: () => [V.x1, V.z1], set: (x, y) => { V.x1 = x; V.z1 = max(0, abs(y)); } });
+        return H;
+      },
+      extraTop: (c, P) => {
+        const M = MRK, C = M.pec, V = M.pel, srt = (L) => L.slice().sort((a, b) => a[0] - b[0]);
+        for (const sg of [1, -1]) { for (const L of [M.jawUp, M.jawLo]) poly(c, P, srt(L).map((q) => [q[0], sg * q[4]]), COL.mouth, false, L === M.jawLo ? [3, 3] : null); poly(c, P, [[C.R[0], sg * C.R[2]], [C.T[0], sg * C.T[2]]], COL.pec); poly(c, P, [[V.x0, sg * V.z0], [V.x1, sg * V.z1]], COL.pel); }
+      },
       front: () => {
         const C = MRK.pec, V = MRK.pel;
         return [{ id: 'pec.Rz', grp: 'pec', get: () => [C.R[2], C.R[1]], set: (z, y) => { C.R[2] = max(0, z); C.R[1] = y; } }, { id: 'pec.Tz', grp: 'pec', get: () => [C.T[2], C.T[1]], set: (z, y) => { C.T[2] = max(0, z); C.T[1] = y; } },
@@ -624,6 +717,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
       extraFront: (c, P) => { const C = MRK.pec, V = MRK.pel; for (const s of [1, -1]) { poly(c, P, [[s * C.R[2], C.R[1]], [s * C.T[2], C.T[1]]], COL.pec); poly(c, P, [[s * V.z0, botAt(MRK.body, V.x0) + 0.006], [s * V.z1, V.y1]], COL.pel); } },
       sec: () => rowAt(MRK.body, 0.13), frontNote: 'the body at the pectorals, the pectorals\' root and tip and the pelvic tip (their spread and droop)',
       final: () => { const S = (L) => L.sort((a, b) => a[0] - b[0]); S(MRK.body); for (const k of ['dorsal', 'dorsal2', 'anal', 'anal2']) S(MRK[k].H); for (const L of [MRK.tailUp, MRK.tailLo]) { S(L.outer); S(L.inner); } },
+      topNote: 'the jaws\' and bill\'s half width (solid upper, dashed lower), the pectorals (root, tip) and the pelvic tip',
       numKeys: ['eye', 'pec', 'pel', 'keel', 'dorsal', 'dorsal2', 'anal', 'anal2'],
       where: byPart(['part 0', 'tail', 'pectoral and pelvic fins', 'dorsal and anal fins', 'body'], 'body and fins'),
     }),
@@ -659,6 +753,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
       top: () => {
         const H = HBK, L = H.hw.map((q) => ({ id: q, grp: 'wid', list: H.hw, get: () => q, set: (x, y) => { q[0] = x; q[1] = max(0.001, abs(y)); } }));
         L.push({ id: 'fluke.span', grp: 'tail', get: () => [H.fluke.dx - 0.48, H.fluke.span], set: (x, y) => { H.fluke.span = max(0.05, abs(y)); } });
+        L.push({ id: 'flip.root', grp: 'pec', get: () => [H.flipper.x, H.flipper.zr], set: (x) => { H.flipper.x = x; } }, { id: 'flip.tip', grp: 'pec', get: () => { const t = flipTip(); return [t[0], t[2]]; }, set: (x, y) => { const t = flipTip(); setFlip([x, t[1], abs(y)]); } });
         return L;
       },
       drawTop: (P, c) => {
@@ -666,7 +761,8 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
         for (let k = 0; k <= N; k++) { const x = x0 + (x1 - x0) * k / N; up.push([x, pl(W, x)]); }
         c.beginPath(); [...up, ...up.slice().reverse().map(([x, y]) => [x, -y])].forEach((q, k) => (k ? c.lineTo(...toS(P, ...q)) : c.moveTo(...toS(P, ...q)))); c.closePath(); c.fillStyle = 'rgba(127,211,255,.12)'; c.fill(); c.strokeStyle = '#7fd3ff'; c.stroke();
         const fx = H.fluke.dx, S = H.fluke.span; for (const s of [1, -1]) poly(c, P, [[fx - 0.44, 0], [fx - 0.51 - 0.03, s * S], [fx - 0.52 - 0.022, s * S * 0.9], [fx - 0.49, 0]], COL.tail);
-        dots(c, P); label(c, 'Top · half width of the body, the flukes\' span');
+        { const F = H.flipper, t = flipTip(); for (const s of [1, -1]) poly(c, P, [[F.x + 0.03, s * F.zr], [t[0], s * t[2]], [F.x - 0.04, s * F.zr]], COL.pec, true); }
+        dots(c, P); label(c, 'Top · half width of the body, the flukes\' span, the flipper (root along, tip)');
       },
       front: () => { const F = HBK.flipper; return [{ id: 'flip.tipz', grp: 'pec', get: () => { const t = flipTip(); return [t[2], t[1]]; }, set: (z, y) => { const t = flipTip(); setFlip([t[0], y, z]); } }]; },
       extraFront: (c, P) => { const F = HBK.flipper, t = flipTip(); for (const s of [1, -1]) poly(c, P, [[s * F.zr, F.y], [s * t[2], t[1]]], COL.pec); },
@@ -689,7 +785,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
         set: (p) => { pDolphin = p; },
       },
       cut: ['fn dlpSkin(', '@fragment fn fsDolphin'], cutFile: 'source/src/dolphin.js', cutNote: 'DLP_WGSL: the function dlpSkin, from "fn dlpSkin(" up to "@fragment fn fsDolphin"',
-      consts: (D) => dlpTabs(D), eye: { name: 'DLE', val: (S) => [S.eye.t, S.eye.s, S.eye.r / 0.0066] },
+      consts: (D) => dlpTabs(D) + '\n' + dlmConst(D.mouth), eye: { name: 'DLE', val: (S) => [S.eye.t, S.eye.s, S.eye.r / 0.0066] },
       rows: () => { const D = DLK, T = [...new Set(D.H.map((q) => q[0]))].sort((a, b) => a - b); return T.map((t) => [t - 0.5, pl(srt(D.H), t), pl(srt(D.W), t), pl(srt(D.C), t)]); },
       side: () => {
         const D = DLK, L = [], cc = (t) => pl(srt(D.C), t), hh = (t) => pl(srt(D.H), t), E = D.eye, Fd = D.dorsal, F = D.flipper;
@@ -703,6 +799,9 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
         L.push({ id: 'flip.root', grp: 'pec', get: () => [F.t - 0.5, cc(F.t) + F.s * hh(F.t)], set: (x, y) => { F.t = x + 0.5; F.s = clamp((y - cc(F.t)) / max(hh(F.t), 1e-4), -1, 1); } },
           { id: 'flip.tip', grp: 'pec', get: () => dlpTip().slice(0, 2), set: (x, y) => { const t = dlpTip(); dlpSetTip([x, y, t[2]]); } });
         L.push({ id: 'fluke', grp: 'tail', get: () => [D.fluke.dt + 0.075 - 0.5, cc(0.07)], set: (x) => { D.fluke.dt = x + 0.5 - 0.075; } });
+        const Mo = D.mouth, sY = (t, s) => cc(t) + s * hh(t), sS = (t, y) => clamp((y - cc(t)) / max(hh(t), 1e-4), -1, 1);
+        L.push({ id: 'mouth.tip', grp: 'mouth', get: () => [Mo.t1 - 0.5, sY(Mo.t1, Mo.tip)], set: (x, y) => { Mo.t1 = +clamp(x + 0.5, Mo.t0 + 0.02, 0.999).toFixed(4); Mo.tip = +sS(Mo.t1, y).toFixed(3); } },
+          { id: 'mouth.corner', grp: 'mouth', get: () => [Mo.t0 - 0.5, sY(Mo.t0, Mo.corner)], set: (x, y) => { Mo.t0 = +clamp(x + 0.5, 0.8, Mo.t1 - 0.02).toFixed(4); Mo.corner = +sS(Mo.t0, y).toFixed(3); } });
         return L;
       },
       drawSide: (P, c) => {
@@ -713,23 +812,90 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
         const Fd = D.dorsal, bk = (t) => cc(t) + hh(t); poly(c, P, [[Fd.le - 0.5, bk(Fd.le)], [Fd.apex - 0.5, bk(0.55) + Fd.h], [Fd.te - 0.5 + 0.012, bk(Fd.te) + Fd.h * 0.4], [Fd.te - 0.5, bk(Fd.te)]], COL.dorsal);
         const F = D.flipper, r = [F.t - 0.5, cc(F.t) + F.s * hh(F.t)], t = dlpTip(); poly(c, P, [[r[0] + 0.02, r[1]], t.slice(0, 2), [r[0] - 0.02, r[1]]], COL.pec, true);
         const fx = D.fluke.dt - 0.5; poly(c, P, [[fx + 0.105, cc(0.07)], [fx + 0.022, cc(0.07) + 0.004], [fx + 0.046, cc(0.07)]], COL.tail);
+        { const Mo = D.mouth, m = []; for (let k = 0; k <= 30; k++) { const t = Mo.t0 - 0.01 + (0.999 - Mo.t0 + 0.01) * k / 30, s = mix(Mo.tip, Mo.corner, sstep(Mo.t1, Mo.t0, t)); m.push([t - 0.5, cc(t) + s * hh(t)]); } poly(c, P, m, COL.mouth); }
         const E = D.eye; ring(c, P, E.t - 0.5, cc(E.t) + E.s * hh(E.t), E.r); dots(c, P);
-        label(c, 'Side · Dolphin: the back (half height over the centre line), the centre line (dashed), eye, dorsal fin, the flipper\'s root and tip, the flukes (drag along)');
+        label(c, 'Side · Dolphin: the back (half height over the centre line), the centre line (dashed), eye, the mouth line (tip, corner), dorsal fin, the flipper\'s root and tip, the flukes (drag along)');
       },
-      top: () => { const D = DLK, L = D.W.map((q) => ({ id: q, grp: 'wid', list: D.W, get: () => [q[0] - 0.5, q[1]], set: (x, y) => { q[0] = x + 0.5; q[1] = max(0.001, abs(y)); } })); L.push({ id: 'fluke.span', grp: 'tail', get: () => [D.fluke.dt + 0.06 - 0.5, D.fluke.span], set: (x, y) => { D.fluke.span = max(0.03, abs(y)); } }); return L; },
+      top: () => { const D = DLK, L = D.W.map((q) => ({ id: q, grp: 'wid', list: D.W, get: () => [q[0] - 0.5, q[1]], set: (x, y) => { q[0] = x + 0.5; q[1] = max(0.001, abs(y)); } })); L.push({ id: 'fluke.span', grp: 'tail', get: () => [D.fluke.dt + 0.06 - 0.5, D.fluke.span], set: (x, y) => { D.fluke.span = max(0.03, abs(y)); } });
+        L.push({ id: 'flip.root', grp: 'pec', get: () => { const r = dlpRoot(); return [r[0], r[2]]; }, set: (x) => { D.flipper.t = x + 0.5; } }, { id: 'flip.tip', grp: 'pec', get: () => { const t = dlpTip(); return [t[0], t[2]]; }, set: (x, y) => { const t = dlpTip(); dlpSetTip([x, t[1], abs(y)]); } });
+        return L; },
       drawTop: (P, c) => {
         const D = DLK, W = srt(D.W), up = []; for (let k = 0; k <= 200; k++) { const t = W[0][0] + (W[W.length - 1][0] - W[0][0]) * k / 200; up.push([t - 0.5, pl(W, t)]); }
         c.beginPath(); [...up, ...up.slice().reverse().map(([x, y]) => [x, -y])].forEach((q, k) => (k ? c.lineTo(...toS(P, ...q)) : c.moveTo(...toS(P, ...q)))); c.closePath(); c.fillStyle = 'rgba(127,211,255,.12)'; c.fill(); c.strokeStyle = '#7fd3ff'; c.stroke();
         const fx = D.fluke.dt - 0.5, S = D.fluke.span; for (const s of [1, -1]) poly(c, P, [[fx + 0.105, 0], [fx + 0.022, s * S], [fx + 0.008, s * S * 0.95], [fx + 0.046, 0]], COL.tail);
-        dots(c, P); label(c, 'Top · half width of the body, the flukes\' span');
+        { const r = dlpRoot(), t = dlpTip(); for (const s of [1, -1]) poly(c, P, [[r[0] + 0.02, s * r[2]], [t[0], s * t[2]], [r[0] - 0.02, s * r[2]]], COL.pec, true); }
+        dots(c, P); label(c, 'Top · half width of the body, the flukes\' span, the flipper (root along, tip)');
       },
       front: () => [{ id: 'flip.tipz', grp: 'pec', get: () => { const t = dlpTip(); return [t[2], t[1]]; }, set: (z, y) => { const t = dlpTip(); dlpSetTip([t[0], y, z]); } }],
       extraFront: (c, P) => { const t = dlpTip(), r = dlpRoot(); for (const s of [1, -1]) poly(c, P, [[s * r[2], r[1]], [s * t[2], t[1]]], COL.pec); },
       sec: () => { const D = DLK, t = 0.8; return { yc: pl(srt(D.C), t), h: pl(srt(D.H), t), w: pl(srt(D.W), t) }; }, frontNote: 'the body at the flippers, the flipper\'s tip (its spread and droop)',
       final: () => { for (const L of [DLK.H, DLK.C, DLK.W]) L.sort((a, b) => a[0] - b[0]); },
-      numKeys: ['eye', 'dorsal', 'flipper', 'fluke'],
+      numKeys: ['eye', 'mouth', 'dorsal', 'flipper', 'fluke'],
       where: byPart(['part 0', 'flukes', 'flippers', 'dorsal fin', 'body'], 'body'),
     })] : []),
+    big({
+      id: 'manta', name: 'Manta ray', short: 'Manta', stK: 6, len: 6, kind: '',
+      say: 'Manta ray, 6 m across (held at the studio\'s spot, nose along +x; its wings always beat).',
+      spec: MNK, specName: 'MNK', specFile: 'source/src/world.js', specNote: 'meshManta reads it; mouth: MNK_MOUTH in source/src/shaders.js',
+      specKey: (k) => (k === 'mouth' ? 'MNK_MOUTH /* ' + js(MNK.mouth) + ' */' : null), consts: (S) => mnmConst(S.mouth),
+      about: ['The manta of Atoll: Outer reef: its mesh is meshManta (world.js, from MNK), its colours fsManta (shaders.js); vsManta beats its wings by the span (the mesh\'s x), so the shape keeps its half span at 1.'],
+      build: () => meshManta(MNK), mesh: MANTA,
+      cut: ['@fragment fn fsManta(', '// ---- the whales, the marlin'], cutFile: 'source/src/shaders.js', cutNote: 'the function fsManta, from "@fragment fn fsManta(" up to "// ---- the whales, the marlin"',
+      lookAt: '  var alb = mix(belly, back, top);\n', pipe: 'manta',
+      rows: () => [],
+      side: () => {
+        const M = MNK, T = M.tail, H = [];
+        M.ceph.pts.forEach((q) => H.push({ id: q, grp: 'lure', list: M.ceph.pts, get: () => [q[2], q[1]], set: (x, y) => { mnFill(q, M.ceph.pts); q[2] = x; q[1] = y; } }));
+        H.push({ id: 'ceph.r', grp: 'lure', rad: 1, get: () => [M.ceph.pts[0][2], M.ceph.pts[0][1] + M.ceph.r], set: (x, y) => { M.ceph.r = max(0.005, y - M.ceph.pts[0][1]); } });
+        H.push({ id: 'tail.z0', grp: 'tail', get: () => [T.z0, 0], set: (x) => { T.z0 = min(x, 0); } }, { id: 'tail.tip', grp: 'tail', get: () => [T.z0 - T.len, 0], set: (x) => { T.len = max(0.05, T.z0 - x); } },
+          { id: 'tail.r', grp: 'tail', rad: 1, get: () => [T.z0 - 0.06, T.r], set: (x, y) => { T.r = max(0.003, y); } });
+        mnMouthSide(H);
+        return H;
+      },
+      drawSide: (P, c) => {
+        const q = mnAt(0), pts = []; for (let k = 0; k <= 64; k++) { const a = k / 64 * TAUf; pts.push([mix(q[2], max(q[1], q[2] + 0.004), 0.5 + 0.5 * cos(a)), q[3] * sin(a) * (0.62 + 0.38 * cos(a))]); }
+        c.beginPath(); pts.forEach((p, k) => (k ? c.lineTo(...toS(P, ...p)) : c.moveTo(...toS(P, ...p)))); c.closePath(); c.fillStyle = 'rgba(127,211,255,.12)'; c.fill(); c.strokeStyle = '#7fd3ff'; c.lineWidth = 1.2; c.stroke();
+        const M = MNK, T = M.tail; poly(c, P, M.ceph.pts.map((p) => [p[2], p[1]]), COL.lure); poly(c, P, [[T.z0, T.r], [T.z0 - T.len, 0], [T.z0, -T.r]], COL.tail);
+        mnMouthDraw(c, P, 'side'); dots(c, P);
+        label(c, 'Side · Manta: the body down its middle (head +x), the cephalic fins, the tail (root, tip, thickness), the mouth');
+      },
+      top: () => {
+        const M = MNK, W = M.wing, H = [];
+        W.forEach((r) => {
+          H.push({ id: r, grp: 'top', list: W, get: () => [r[1], r[0]], set: (x, y) => { mnFill(r, W, abs(y)); r[0] = clamp(abs(y), 0, 1); r[1] = x; } });
+          H.push({ id: bid(r), grp: 'bot', list: W, get: () => [r[2], r[0]], set: (x, y) => { mnFill(r, W, abs(y)); r[0] = clamp(abs(y), 0, 1); r[2] = x; } });
+        });
+        M.ceph.pts.forEach((q) => H.push({ id: q, grp: 'lure', list: M.ceph.pts, get: () => [q[2], q[0]], set: (x, y) => { mnFill(q, M.ceph.pts); q[2] = x; q[0] = max(0, abs(y)); } }));
+        mnMouthTop(H); // (the tail's tip: in the side view; here it would squash the wing to fit)
+        return H;
+      },
+      drawTop: (P, c) => {
+        const up = [], dn = []; for (let k = 0; k <= 200; k++) { const u = k / 200, q = mnAt(u); up.push([max(q[1], q[2] + 0.004), u]); dn.push([q[2], u]); }
+        const half = [...up, ...dn.reverse()];
+        for (const s of [1, -1]) { c.beginPath(); half.forEach((p, k) => (k ? c.lineTo(...toS(P, p[0], s * p[1])) : c.moveTo(...toS(P, p[0], s * p[1])))); c.closePath(); c.fillStyle = 'rgba(127,211,255,.12)'; c.fill(); c.strokeStyle = '#7fd3ff'; c.lineWidth = 1.2; c.stroke(); }
+        const M = MNK, T = M.tail; for (const s of [1, -1]) poly(c, P, M.ceph.pts.map((p) => [p[2], s * p[0]]), COL.lure); poly(c, P, [[T.z0, 0], [T.z0 - min(T.len, 0.3), 0]], COL.tail, false, [3, 3]);
+        mnMouthDraw(c, P, 'top'); dots(c, P);
+        label(c, 'Top · Manta (head +x): the wing\'s leading edge (blue) and trailing edge (blue, lower) by the span, the cephalic fins, the tail, the mouth');
+      },
+      front: () => {
+        const M = MNK, W = M.wing, H = [];
+        W.forEach((r) => H.push({ id: thId(r), grp: 'wid', list: W, get: () => [r[0], (r[3] ?? 0.01) * MNK_K], set: (x, y) => { mnFill(r, W, abs(x)); r[0] = clamp(abs(x), 0, 1); r[3] = max(0.002, abs(y) / MNK_K); } }));
+        M.ceph.pts.forEach((q) => H.push({ id: q, grp: 'lure', list: M.ceph.pts, get: () => [q[0], q[1]], set: (x, y) => { mnFill(q, M.ceph.pts); q[0] = max(0, abs(x)); q[1] = y; } }));
+        mnMouthFront(H);
+        return H;
+      },
+      drawFront: (P, c) => {
+        const up = []; for (let k = 0; k <= 200; k++) { const u = k / 100 - 1, q = mnAt(abs(u)); up.push([u, q[3] * MNK_K]); }
+        c.beginPath(); [...up, ...up.slice().reverse().map(([x, y]) => [x, -y])].forEach((p, k) => (k ? c.lineTo(...toS(P, ...p)) : c.moveTo(...toS(P, ...p)))); c.closePath(); c.fillStyle = 'rgba(127,211,255,.12)'; c.fill(); c.strokeStyle = '#7fd3ff'; c.lineWidth = 1.2; c.stroke();
+        for (const s of [1, -1]) poly(c, P, MNK.ceph.pts.map((p) => [s * p[0], p[1]]), COL.lure);
+        mnMouthDraw(c, P, 'front'); dots(c, P);
+        label(c, 'Front · Manta: the wing\'s thickness along the span (drag up / down), the cephalic fins, the mouth');
+      },
+      sec: () => ({ w: 1, yc: 0, h: 0.25 }), frontNote: 'the wing\'s thickness along the span',
+      final: () => { MNK.wing.sort((a, b) => a[0] - b[0]); },
+      numKeys: ['mouth', 'tail', 'ceph'],
+      where: (line) => (/belly/.test(line) ? 'belly' : /back/.test(line) ? 'back' : /\bir\b|ir \*/.test(line) ? 'sheen' : 'markings and light'),
+    }),
   ];
   const BIGS_NEXT = [];
   let hot = null, undo = [], selS = new Set(), selV = null, op = null, lastV = SV;
@@ -829,7 +995,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   function afterShape(final) {
     const g = geoObj();
     if (final && BC) { if (BC.final) BC.final(); }
-    else if (final) { for (const k of ['top', 'bot', 'wid']) if (g[k]) g[k].sort((a, b) => a[0] - b[0]); if (g.sect) g.sect.sort((a, b) => a.x - b.x); }
+    else if (final) { for (const k of ['top', 'bot', 'wid']) if (g[k]) g[k].sort((a, b) => a[0] - b[0]); if (g.sect) g.sect.sort((a, b) => a.x - b.x); lipsWrite(); }
     remesh(); pushED(); redraw();
     if (final) { buildNums(); compile(); }
   }
@@ -930,7 +1096,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     const b = $('fe-look'); b.textContent = '';
     if (BC) {
       const SHLK = BC.look, h = document.createElement('h4'); h.textContent = 'Body and fins'; b.append(h);
-      LOOKS.forEach(([k, name, a, z, d]) => {
+      (BC.lookAt ? LOOKS.filter(([k]) => k === 'bright' || k === 'sat') : LOOKS).forEach(([k, name, a, z, d]) => {
         const r = document.createElement('label'), i = document.createElement('input'), o = document.createElement('output');
         i.type = 'range'; i.min = a; i.max = z; i.step = .01; i.value = SHLK[k]; o.textContent = (+SHLK[k]).toFixed(2);
         i.oninput = () => { SHLK[k] = +i.value; o.textContent = (+i.value).toFixed(2); pushED(); };
@@ -998,10 +1164,10 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
         engine: `Atoll: Outer reef, creature-editor (big creatures: ${C.specFile}, ${C.cutFile})`,
         howToAdd: [...C.about,
           `spec: replaces ${C.specName} in ${C.specFile}${C.specNote ? ' (' + C.specNote + ')' : ''}.`,
-          `shader.text: replaces, in ${C.cutFile}, ${C.cutNote}. look: if not all 1, the line in lookLine goes just before "let E = sunE(i.wp.y, z) * min(lt + .3, 1.);" in fsBig (source/src/shaders.js).`,
+          `shader.text: replaces, in ${C.cutFile}, ${C.cutNote}. look: if not all 1, the line in lookLine goes ${C.lookAt ? `just after "${C.lookAt.trim()}" in fsManta` : 'just before "let E = sunE(i.wp.y, z) * min(lt + .3, 1.);" in fsBig'} (source/src/shaders.js).`,
           'Then run npm run build in source/.'],
         spec: clone(C.spec), shader: { file: C.cutFile, where: C.cutNote, text: baked() },
-        look: { ...C.look }, lookLine: lookText(C), lookWhere: C.own ? `in fsDolphin, replacing "${C.own.lookAt.trim()}"` : 'in fsBig, just before "let E = sunE(i.wp.y, z) * min(lt + .3, 1.);"',
+        look: { ...C.look }, lookLine: lookText(C), lookWhere: C.lookAt ? `in fsManta, just after "${C.lookAt.trim()}"` : C.own ? `in fsDolphin, replacing "${C.own.lookAt.trim()}"` : 'in fsBig, just before "let E = sunE(i.wp.y, z) * min(lt + .3, 1.);"',
         ...(C.consts && C.consts(C.spec) !== C.consts(C.orig) ? { shaderConsts: C.consts(C.spec) } : {}),
       };
     }
@@ -1060,7 +1226,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   const selectShark = () => selectBig(BIGS[0]);
   function select(k) {
     leave(); mode = 'reef'; BC = null;
-    sel = k; spSel.value = k; cols = scan(SP[k].wgsl); undo = []; SV.s = TV.s = FV.s = 0; selS.clear(); selV = null; curSt = null; op = null;
+    sel = k; spSel.value = k; lipsRead(k); cols = scan(SP[k].wgsl); undo = []; SV.s = TV.s = FV.s = 0; selS.clear(); selV = null; curSt = null; op = null;
     studioReef(k);
     remesh(); buildNums(); buildCols(); buildLook(); pushED(); refreshCode(); redraw(); compile();
     const b = SP[k].beh; say(`${SP[k].name}: ${Math.round(b.size[0] * 100)}-${Math.round(b.size[1] * 100)} cm. Compiling...`);
@@ -1077,5 +1243,5 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   softUI();
   let started = false;
   SX.onShow('editor', () => { if (!started) { started = true; select(0); } else { if (!stu) studioOn(true); if (BC) studioPick(BC.stK); else studioReef(sel); redraw(); } });
-  self.FEDEV = { handles, frontHandles, SV, FV, TV, toS, geo: () => geoObj(), sel: () => selS, select, selectShark, selectBig, BIGS: () => BIGS, mode: () => mode, creatureFile, compile: () => compile() }; // (for tests)
+  self.FEDEV = { handles, frontHandles, SV, FV, TV, toS, geo: () => geoObj(), sel: () => selS, select, selectShark, selectBig, BIGS: () => BIGS, mode: () => mode, creatureFile, compile: () => compile(), after: () => afterShape(true), wgsl: () => (BC ? BC.W : SP[sel].wgsl) }; // (for tests)
 }

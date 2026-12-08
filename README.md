@@ -142,10 +142,17 @@ sharks and the sardines are put away.
   stations along the body) and top views under the scene (select several points, move, scale, rotate, soft selection),
   its colours, look sliders and shader code live. Export copies the changes, or downloads the whole species as a
   creature file (`<id>.atoll-creature.json`) to give the simulation (and an LLM) to add it. The big creatures too: the
-  blacktip (and grey reef shark), the dragonfish, the blue marlin, the humpback (cow and calf) and, on High detail, the
-  spinner dolphin. Each one's shape is a table of numbers the editor works on (`SHK` in `world.js`, `DRK` in
-  `dragonfish.js`, `MRK` in `world.js`, `HBK` in `humpback.js`, `DLK` in `dolphin.js`; their eyes `SHK_EYE` and
-  `MRK_EYE` in `shaders.js`), and its colours are its part of the shaders.
+  blacktip (and grey reef shark), the dragonfish, the blue marlin, the humpback (cow and calf), the manta ray and, on
+  High detail, the spinner dolphin. Each one's shape is a table of numbers the editor works on (`SHK` in `world.js`,
+  `DRK` in `dragonfish.js`, `MRK` in `world.js`, `HBK` in `humpback.js`, `DLK` in `dolphin.js`, `MNK` in `world.js`: the
+  manta's wing by its span, tail and cephalic fins; their eyes `SHK_EYE` and `MRK_EYE` and the blacktip's and manta's
+  mouths `SHK_MOUTH` and `MNK_MOUTH` in `shaders.js`), and its colours are its part of the shaders. What shows from
+  more than one side has handles in each view that shows it (the marlin's bill and jaws in the top view as well, the
+  fins' spread, the dragonfish's barbel head-on). Every creature's mouth is editable and both its shader and its mesh
+  read it: the reef fish's lips (their `rfLips` line and thickness, kept the same as `geo.mouth`, whose `lip` adds lips
+  to the mesh too), the blacktip's U under the head and the jaw's hinge, the dolphin's mouth line and the crease between
+  its jaws (`DLK.mouth`), the manta's slit across its head (cut into the mesh by `d`), the dragonfish's and humpback's
+  mouth lines, the marlin's jaws.
 - **Fish viewer:** pick a creature and get its own actions: the dolphin's leaps, the blacktip's surface swim, a reef
   species alone or as a school on the reef (scared by a passing shark or manta, its school settings tried live), the
   splash sounds, slow motion, and the things that come by out in the world (whales, marlin, sharks, dolphins, sardines).
@@ -161,8 +168,9 @@ sharks and the sardines are put away.
   patrol ring, pace, pauses, leaps), and the deep and drifting ones (`RULES` too): the dragonfish and the lanternfish
   (how often, how deep, how high over the floor, their loops and pace, a shoal's size) and the crystal jellies (how
   often, their depths, sizes, swarms). Any path (a big school's, a blacktip's, a manta's, the grey reef shark's) may
-  have a second one, drawn in green (`path2`), and a chance it switches where they meet (`swap`); the 1st blacktip's
-  figure-eight becomes its second path when its path is edited. The dolphin pod's size and its calves are ranges
+  have a second one, drawn in green (`path2`), and a chance it switches where they meet (`swap`); the blacktips'
+  paths are fixed (`BTB`): the 1st, 4th and 5th a circle with its figure-eight as the second path (chance 0.3), the
+  2nd and 3rd round the lagoon (the 3rd rising), and the game reads them as they are. The dolphin pod's size and its calves are ranges
   (`RULES.dolphins.pod`, `calves`), picked each time the game starts.
   Reef fish schools and clouds can be cloned (a copy beside it, with all it does, that keeps its fish and its Ultra
   species wherever it goes: `SCHX` in `world.js`), copies deleted, and any school hidden (0 fish); Shift+drag a

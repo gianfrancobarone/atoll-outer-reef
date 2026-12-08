@@ -13,7 +13,7 @@
   const body = $('vw-body'), say = (t) => ($('vw-status').textContent = t);
   const pick = $('vw-pick');
   // the menu: the big creatures (the studio's), the dolphin, every reef species
-  const ITEMS = [...STU.map((s, k) => ({ kind: 'big', k, name: s[0] })), { kind: 'dolphin', name: 'spinner dolphin' }, ...REEF_SPECIES.map((s, k) => ({ kind: 'reef', k, name: s.name }))];
+  const ITEMS = [...STU.map((s, k) => s && ({ kind: 'big', k, name: s[0] })).filter(Boolean), { kind: 'dolphin', name: 'spinner dolphin' }, ...REEF_SPECIES.map((s, k) => ({ kind: 'reef', k, name: s.name }))];
   {
     const g1 = document.createElement('optgroup'); g1.label = 'Big creatures'; pick.append(g1);
     const g2 = document.createElement('optgroup'); g2.label = 'Reef fish (Ultra detail in the game)'; pick.append(g2);

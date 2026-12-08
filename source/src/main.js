@@ -154,7 +154,7 @@ const pLeaf5 = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: 
 const pLeafS = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 3, FAR: 70 } });
 const pLeafF = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 3 } });
 const pFish = scenePipe(mAnim, 'vsFish', 'fsFish', [vbSolid, ibAnim]);
-const pManta = scenePipe(mAnim, 'vsManta', 'fsManta', [vbSolid, ibAnim]);
+let pManta = scenePipe(mAnim, 'vsManta', 'fsManta', [vbSolid, ibAnim]); // (let: the studio's editor swaps it)
 // (alpha to coverage: a fragment's alpha decides how many of a pixel's samples it covers, so the marlin's thin fins
 // let what is behind them through, without sorting; with no multisampling they are simply opaque)
 let pBig = scenePipe(mAnim, 'vsBig', 'fsBig', [vbSolid], { a2c: true }); // (let: the studio's editor swaps these for new ones as you edit a big creature)
@@ -1379,10 +1379,13 @@ function render() {
   // (the mantas and the reef fish: only those in view are sent, copied each frame into the buffers)
   const nMv = stu ? 0 : cullMantaE(Wd.mantas, nManta, MV), nFv = RFON ? REEF.cullFish(Wd.fish, nFish, FV, inView) : cullFishE(Wd.fish, nFish, FV); // (the reef fish: schools on a path tested round their whole path)
   const ibMa = MM ? ibMantaM : ibManta, ibFi = MM ? ibFishM : ibFish;
-  if (nMv) { Q.writeBuffer(ibMa, 0, MV, 0, nMv * 8); r.setPipeline(pManta); r.setVertexBuffer(1, ibMa); r.drawIndexed(MANTA.ib.length, nMv, MANTA.i0, MANTA.v0, 0); }
+  if (nMv) { Q.writeBuffer(ibMa, 0, MV, 0, nMv * 8); r.setPipeline(pManta); r.setVertexBuffer(1, ibMa); bigDraw(r, MANTA, nMv, 0); }
   // the whales and the marlin: the instance number picks the swimmer
   r.setPipeline(pBig);
-  if (stu) bigDraw(r, STM[stK], 1, 0);
+  if (stu && stK === 6) { // (the studio's manta: held at the spot, head along +x, as an edited manta is (vsManta, a.w < -1))
+    STMI[0] = stX + stOff; STMI[1] = stY; STMI[2] = stZ; STMI[3] = -2; STMI[4] = 0; STMI[5] = 0; STMI[6] = STU[6][2] / 2; STMI[7] = 0.3;
+    Q.writeBuffer(ibStuM, 0, STMI); r.setPipeline(pManta); r.setVertexBuffer(1, ibStuM); bigDraw(r, MANTA, 1, 0); r.setPipeline(pBig);
+  } else if (stu) bigDraw(r, STM[stK], 1, 0);
   else for (let i = 0; i < BIGS.length; i++) {
     const o = 68 + i * 12, sz = UB[o + 3];
     if (sz <= 0 || !inView(UB[o], UB[o + 1], UB[o + 2], sz * 0.75, 320)) continue; // (not there, behind you or lost in the blue)
@@ -2337,8 +2340,9 @@ function soloStep(t, dt) {
 const dlpState = () => !NDL ? 'none (High detail only)' : DP.st ? `${['', 'on patrol round the atoll', 'coming for the sardines', `hunting the sardines (${DP.atk} of ${DP.atkN} charges)`, 'leaving the sardines'][DP.st]}, ${hypot(DP.x - F[CX], DP.z - F[CZ]).toFixed(0)} m away` : `none about (the next pass in ${max(0, DP.next - F[TIME]).toFixed(0)} s)`;
 const STU = [ // name, kind, length, beats per body length swum, speed
   ['humpback', 0, 13, 0.7, 2.4], ['blue marlin', 1, 3.4, 0.9, 3.5], ['blacktip reef shark', 2, 3.8, 0.7, 0.7], ['dragonfish', 3, 0.55, 0.45, 0.25],
-  ['grey reef shark', 4, 5.5, 0.7, 1.4]];
-const STM = [WHALE, MARLIN, SHARK, DRAGON, SHARK];
+  ['grey reef shark', 4, 5.5, 0.7, 1.4], null, ['manta ray', 6, 6, 1.2, 1.2]]; // (5: the dolphin, its own; 6: the manta, its span)
+const STM = [WHALE, MARLIN, SHARK, DRAGON, SHARK, null, MANTA];
+const STMI = new Float32Array(8), ibStuM = self.STUDIO ? buf(STMI, BU.VERTEX) : null;
 let stu = false, stK = 2, stYaw = 2.3, stPit = -0.12, stD = 4, stX = 0, stY = 0, stZ = 0, stSwim = true, stPh = 0, stDrag = false, stOff = 0;
 // U: the surface swim (the blacktip only): round a 20 m circle at its own pace, on a stretch of each lap rising till
 // its fin cuts the surface, cruising so with its wake behind it, and sinking back to 3 m, as the 3rd blacktip does

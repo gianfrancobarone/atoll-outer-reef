@@ -857,10 +857,22 @@ const MARLIN_I = BIGS.findIndex((b) => b[1] === 1 && b[11] < 0);
 const SHK_EYE = { x: 0.425, y: 0.004, r: 0.0115 };
 // the marlin's eye (an ellipse, its rim at r): the same, for the shader's MRE
 const MRK_EYE = { x: 0.266, y: 0.013, r: 0.0098 };
+// the blacktip's (and grey reef shark's) mouth, a U under the head: x where its middle is (the front), k how fast it
+// sweeps back going out (x = x - k z^2), hinge where the lower jaw turns down, w its half width. jaw() and fsBig read
+// it as SHM; the studio's fish editor moves it
+const SHK_MOUTH = { x: 0.435, k: 26, hinge: 0.375, w: 0.04 };
+// the manta's mouth (MNK.mouth, world.js): a wide slit across the front of its head between the cephalic fins. z where
+// it opens (the head's front), y its height, w its half width, d how deep the mesh is cut in along it (0: painted
+// only), lip: how far its rim shows paler. meshManta and fsManta read it (MNM)
+const MNK_MOUTH = { z: 0.47, y: -0.01, w: 0.1, d: 0, lip: 0.5 };
+const mnmConst = (M) => `const MNM = vec4f(${M.z}, ${M.y}, ${M.w}, ${M.lip});`; // (MNK.mouth: where it opens, its height, half width, rim; no comment in the WGSL: the game's is on one line)
+const shmConst = (M) => `const SHM = vec4f(${M.x}, ${M.k}, ${M.hinge}, ${M.w});`; // (SHK_MOUTH: the U's front, its sweep, the hinge, half width; no comment in the WGSL: the game's is on one line)
 const W_ANIM = S_B + HBK_WGSL + DRG_WGSL + /*wgsl*/`
 // hashes for placing the creatures of the deep (the same as the terrain's)
 const SHE = vec3f(${SHK_EYE.x}, ${SHK_EYE.y}, ${SHK_EYE.r / 0.0115}); // (SHK_EYE: x, y, size)
 const MRE = vec3f(${MRK_EYE.x}, ${MRK_EYE.y}, ${MRK_EYE.r / 0.0098}); // (MRK_EYE)
+${shmConst(SHK_MOUTH)}
+${mnmConst(MNK_MOUTH)}
 fn ah31(p: vec3f) -> f32 { var q = fract(p * vec3f(.1031, .1030, .0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 fn ah33(p: vec3f) -> vec3f { var q = fract(p * vec3f(.1031, .1030, .0973)); q += dot(q, q.yxz + 33.33); return fract((q.xxy + q.yxx) * q.zyx); }
 struct VI { @location(0) p: vec3f, @location(1) n: vec4f, @location(2) a: vec4f, @location(3) b: vec4f };
@@ -995,6 +1007,11 @@ fn skin(p: vec3f, n: vec3f, V: vec3f, z: f32, sky: f32, E: vec3f, sd: f32) -> ve
   var back = vec3f(.04, .065, .10) + vec3f(.10, .16, .2) * ss(.5, .75, tx.a);
   back = mix(back, vec3f(.36, .46, .52), ss(.25, .0, abs(au - .26) * 3.5 + abs(i.op.z - .12) * 5.) * .8);
   var alb = mix(belly, back, top);
+  // the mouth (MNM): a dark slit across the front of the head, its rim (the lips) a little paler round it
+  let mfr = ss(MNM.x - .06, MNM.x - .025, i.op.z) * ss(MNM.z, MNM.z * .82, abs(i.op.x));
+  let mdy = abs(i.op.y - MNM.y);
+  alb = mix(alb, min(alb * 1.5 + .05, vec3f(1.)), ss(.02, .01, mdy) * ss(.002, .006, mdy) * mfr * MNM.w);
+  alb = mix(alb, vec3f(.01, .012, .015), ss(.006, .0025, mdy) * mfr);
   let E = sunE(i.wp.y, z) * shadow4(i.wp + n * .3);
   let ndv = sat(dot(n, V));
   let ir = .5 + .5 * cos(TAU * (vec3f(0., .33, .67) + ndv * 1.1 + tx.a * 1.5 + .55));
@@ -1041,16 +1058,16 @@ fn bend(p: ptr<function, vec3f>, nn: ptr<function, vec3f>, ph: f32, kind: i32, a
 // A shark's mouth: these breathe partly by swimming with it a little open, so it is never quite shut, and opens and
 // closes slowly, on a rhythm of its own (about 7 s); 0.15-1 of the most it opens
 fn mouthOpen(t: f32, sd: f32) -> f32 { return .15 + .85 * (.5 + .5 * sin(t * .9 + sd * 31.)); }
-// The lower jaw let down: the strip of the underside between the mouth's U (x = .435 - 26 z^2, as painted in fsBig)
-// and back to the hinge (x .375, a little behind the eye: the whole underside of the jaw swings down as one, a long
+// The lower jaw let down: the strip of the underside between the mouth's U (x = .435 - 26 z^2 as first made, SHM now,
+// as painted in fsBig) and back to the hinge (x .375 (SHM.z), a little behind the eye: the whole underside of the jaw swings down as one, a long
 // even drop, not a bump under the chin) turns down about it, by up to 0.25 rad (at its widest the front of the lower
 // lip 0.015 down, 6 cm on a 4 m shark), the front most. The skin behind the upper lip stretches across the opening,
 // gently over 0.02 (twice the mouth's inside, so the triangles shear evenly and the lips stay smooth): fsBig paints
 // the first 0.009 of it as the mouth's inside, teeth and all (its dark middle see-through when open); the rest is the
 // lower jaw's front
 fn jaw(l: ptr<function, vec3f>, ln: ptr<function, vec3f>, p: vec3f, n: vec3f, a: f32) -> f32 {
-  let ma = p.x - (.435 - 26. * p.z * p.z); let wl = ss(0., -.02, ma);
-  let w = wl * ss(.04, .029, abs(p.z)) * ss(-.25, -.5, n.y); let lv = p.x - .375;
+  let ma = p.x - (SHM.x - SHM.y * p.z * p.z); let wl = ss(0., -.02, ma);
+  let w = wl * ss(SHM.w, SHM.w * .725, abs(p.z)) * ss(-.25, -.5, n.y); let lv = p.x - SHM.z;
   if (w <= 0. || lv <= 0.) { return wl; }
   let th = .25 * a * w;
   (*l).y -= th * lv; (*l).x -= .5 * th * th * lv;
@@ -1377,7 +1394,7 @@ fn eyeBump(n: vec3f, wpx: vec3f, wpy: vec3f, ehx: f32, ehy: f32, esc: f32) -> ve
       // The U is deep and narrow enough that its corners stay on the flat of the underside (they had climbed the sides of
       // the head, and still read as a smile); at each corner a short furrow runs back and a little out, down the falling
       // underside, which turns the line down at its ends as seen from the side
-      let um = ss(-.45, -.7, on.y); let ma = o.x - (.435 - 26. * o.z * o.z); let mz = ss(.031, .025, abs(o.z));
+      let um = ss(-.45, -.7, on.y); let ma = o.x - (SHM.x - SHM.y * o.z * o.z); let mz = ss(SHM.w * .775, SHM.w * .625, abs(o.z));
       // The mouth, opening and closing (jaw(), above). Its inside is the band of skin just behind the upper lip (ma 0
       // to -.009, mb 0 to 1), which stretches across the gap as the lower jaw drops: painted in the head's own fixed
       // coordinates, so lips, gums and teeth follow smooth curves however the triangles stretch, and on the underside
@@ -1385,7 +1402,7 @@ fn eyeBump(n: vec3f, wpx: vec3f, wpy: vec3f, ehx: f32, ehy: f32, esc: f32) -> ve
       // Inside: a pink gum under the upper lip, a broad one along the lower jaw, dark between; on each gum a row of white
       // teeth, always there however little it is open, those below between those above, about twenty across
       let mb = -ma / .009; let mo = mouthOpen(g.cam.w, sd);
-      let inm = ss(-.03, .03, mb) * ss(1.03, .97, mb) * ss(.043, .031, abs(o.z)) * ss(.405, .415, o.x) * ss(-.004, -.01, o.y);
+      let inm = ss(-.03, .03, mb) * ss(1.03, .97, mb) * ss(SHM.w * 1.075, SHM.w * .775, abs(o.z)) * ss(SHM.x - .03, SHM.x - .02, o.x) * ss(-.004, -.01, o.y);
       var mc = mix(vec3f(.05, .025, .03), vec3f(.58, .28, .3) * (.85 + .2 * m2.b), max(ss(.2, .12, mb), ss(.58, .7, mb)));
       // each tooth a little different in size (5% either way), and not a flat white: the skin's own pattern there,
       // blotches and speckles, whitened to the colour of old ivory
@@ -1402,7 +1419,7 @@ fn eyeBump(n: vec3f, wpx: vec3f, wpy: vec3f, ehx: f32, ehy: f32, esc: f32) -> ve
       fa = mix(fa, .08, gap * ss(.25, .8, mo));
       emi += vec3f(.05, .05, .046) * tth * inm * deep(i.wp.y); // (the enamel bright even in the shade of the mouth)
       alb = mix(alb, belly * 1.06, ss(.01, .006, abs(ma - .0075)) * ss(.005, .008, abs(ma)) * mz * um * .5);
-      let fa = vec2f(.4147, .028); let fd = vec2f(-.014, .004); let fq = vec2f(o.x, abs(o.z)) - fa;
+      let fa = vec2f(SHM.x - SHM.y * SHM.w * SHM.w * .49, SHM.w * .7); let fd = vec2f(-.014, .004); let fq = vec2f(o.x, abs(o.z)) - fa;
       let fu = sat(dot(fq, fd) / dot(fd, fd)); let fw = length(fq - fd * fu) / (.0019 * (1. - .5 * fu));
       alb = mix(alb, vec3f(mix(.05, .3, ss(.2, 1., fw))), ss(1.1, .8, fw) * ss(-.2, -.45, on.y) * .85);
     }

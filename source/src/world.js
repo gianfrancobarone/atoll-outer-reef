@@ -588,26 +588,36 @@ function meshShip() {
   m.sweep([[Lh + 1.4, 2.6, 0], [Lh + 8, 5.2, 0.2]], 0.34, 0.34, up);
   return m;
 }
-// manta ray: span along x (half span = 1), nose +z; aux = span coordinate for the flap animation
-function meshManta() {
-  const m = new Mesh(), NU = 72, M = 22, rings = [];
+// manta ray: span along x (half span = 1), nose +z; aux = span coordinate for the flap animation. Its shape is MNK
+// (the studio's Fish editor edits it): wing rows [|x| along the span, leading edge z, trailing edge z, half
+// thickness], a Catmull-Rom through them (their x increasing); the tail from z0 back len, its radius at the root; the
+// cephalic fins (the "horns" either side of the mouth) through their points [x, y, z] (the right one; the left
+// mirrored), radius r at the root
+const MNK = {
+  wing: [[0, 0.4701, -0.48, 0.204], [0.025, 0.4768, -0.4643, 0.1998], [0.05, 0.4941, -0.4527, 0.1921], [0.08, 0.5174, -0.4402, 0.1789], [0.105, 0.5386, -0.4306, 0.1655],
+    [0.13, 0.5428, -0.4214, 0.1508], [0.155, 0.5148, -0.4125, 0.1357], [0.18, 0.4726, -0.4039, 0.1211], [0.21, 0.4354, -0.394, 0.1048], [0.25, 0.4063, -0.3811, 0.0866],
+    [0.3, 0.3741, -0.3657, 0.0697], [0.37, 0.3261, -0.3451, 0.0549], [0.45, 0.2667, -0.3231, 0.045], [0.55, 0.1858, -0.2981, 0.036], [0.65, 0.097, -0.2767, 0.0279],
+    [0.75, -0.0008, -0.2607, 0.0202], [0.84, -0.0983, -0.2525, 0.0137], [0.91, -0.1815, -0.2517, 0.009], [0.96, -0.2456, -0.2549, 0.006], [1, -0.256, -0.26, 0.004]],
+  tail: { z0: -0.42, len: 1.71, r: 0.016 },
+  ceph: { pts: [[0.12, -0.02, 0.48], [0.135, -0.05, 0.6], [0.115, -0.09, 0.69], [0.085, -0.125, 0.74]], r: 0.045 },
+  mouth: MNK_MOUTH, // (in shaders.js: fsManta reads it as MNM)
+};
+function meshManta(S = MNK) {
+  const m = new Mesh(), NU = 72, M = 22, rings = [], W = S.wing.slice().sort((a, b) => a[0] - b[0]);
   for (let j = 0; j <= NU; j++) {
-    const u = j / NU * 2 - 1, au = abs(u);
-    let zl = 0.52 - 0.74 * pow(au, 1.35) + 0.07 * exp(-pow((au - 0.13) / 0.05, 2)) - 0.05 * exp(-pow(au / 0.05, 2)) - 0.08 * pow(au, 5);
-    const zt = -0.5 + 0.3 * pow(au, 0.8) + 0.02 - 0.08 * pow(au, 5);
-    if (zl < zt + 0.004) zl = zt + 0.004;
-    const th = 0.08 * pow(1 - au, 1.15) + 0.004 + 0.12 * exp(-pow(u / 0.2, 2)), ring = [];
-    for (let k = 0; k < M; k++) { const a = k / M * TAU; ring.push(m.v(u, th * sin(a) * (0.62 + 0.38 * cos(a)), mix(zt, zl, 0.5 + 0.5 * cos(a)), u)); }
+    const u = j / NU * 2 - 1, q = profAt(W, abs(u)), zt = q[2], zl = max(q[1], zt + 0.004), th = max(q[3], 0.002), ring = [];
+    const Mo = S.mouth, mc = Mo && Mo.d > 0 ? sstep(Mo.w, Mo.w * 0.75, abs(u)) * Mo.d : 0; // (the mouth cut in: across the front, at its height)
+    for (let k = 0; k < M; k++) { const a = k / M * TAU, y = th * sin(a) * (0.62 + 0.38 * cos(a)); ring.push(m.v(u, y, mix(zt, zl, 0.5 + 0.5 * cos(a)) - (mc ? mc * max(0, cos(a)) ** 2 * exp(-(((y - Mo.y) / max(th * 0.18, 0.004)) ** 2)) : 0), u)); }
     rings.push(ring);
   }
   for (let j = 0; j < NU; j++) for (let k = 0; k < M; k++) { const k2 = (k + 1) % M; m.quad(rings[j][k], rings[j + 1][k], rings[j + 1][k2], rings[j][k2]); }
-  const tail = []; for (let i = 0; i <= 8; i++) tail.push([0, 0, -0.42 - i * 0.19]);
+  const T = S.tail, tail = []; for (let i = 0; i <= 8; i++) tail.push([0, 0, T.z0 - i * T.len / 9]);
   const n0 = m.p.length / 3;
-  m.tube(tail, (k) => 0.016 * (1 - k / 9), 4, true);
+  m.tube(tail, (k) => T.r * (1 - k / 9), 4, true);
   for (let k = n0; k < m.aux.length; k++) m.aux[k] = 0;
   for (const sx of [-1, 1]) { // cephalic fins
-    const n1 = m.p.length / 3;
-    m.tube([[sx * 0.12, -0.02, 0.48], [sx * 0.135, -0.05, 0.6], [sx * 0.115, -0.09, 0.69], [sx * 0.085, -0.125, 0.74]], (k) => 0.045 * (1 - k / 4.4), 6, true);
+    const n1 = m.p.length / 3, C = S.ceph, n = C.pts.length;
+    m.tube(C.pts.map((p) => [sx * p[0], p[1], p[2]]), (k) => C.r * (1 - k / (n + 0.4)), 6, true);
     for (let k = n1; k < m.aux.length; k++) m.aux[k] = sx * 0.1;
   }
   return m;
@@ -842,6 +852,7 @@ const SHK = {
   tailUp: null, tailLo: null, tailThick: 0.016, // (below: UP, LO)
   lowLobe: { y0: -0.006, drop: 0.064, front0: 0.79, front: 0.05, back0: 0.875, back: 0.035, thick: 0.012 },
   throat: 0.405,
+  mouth: SHK_MOUTH, // (in shaders.js: the shader reads it as SHM)
 };
 function meshShark(SK = SHK) {
   const m = new Mesh();

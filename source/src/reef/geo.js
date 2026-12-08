@@ -11,7 +11,9 @@
 //   barbels       [{ a: [x, y], b: [x, y], r }] thin feelers under the chin (goatfish), a pair each (moves like the pelvics)
 //   tail          { root: [x, yTop, yBottom], edge: [[x, y], ...] trailing edge from the upper tip to the lower tip }
 //   pec           { A: [x, y], B: [x, y] root (A upper), edge: [[x, y], ...] from the tip to the lower rear corner, tilt }
-//   pel           { A, B, edge, spread }      eye  { x, y, r }      mouth { x, y } (dark lips)
+//   pel           { A, B, edge, spread }      eye  { x, y, r }      mouth { tip, corner, bend, th, lip } (the
+//   lips: the line and thickness its rfLips call paints (the studio's editor keeps the two the same); lip > 0: lips in the
+//   mesh too, that thick)
 // aux per vertex -> part in the shader (and how far out from the fin root, 0..1, for fin motion):
 //   1.00 body · 0.80 eye · dorsal 0.04..0.14 · anal 0.16..0.26 · tail 0.28..0.38 · pectoral 0.40..0.50 · pelvic 0.52..0.62
 const REEF_GEO = (() => {
@@ -154,6 +156,23 @@ const REEF_GEO = (() => {
       for (let j = 0; j < NJ; j++) face([tip, R[j], R[(j + 1) % NJ]], [1, 0, 0]);
       const ce = m.v(X0, (top(X0) + bot(X0)) / 2, 0, 1), R0 = rings[0];
       for (let j = 0; j < NJ; j++) face([ce, R0[j], R0[(j + 1) % NJ]], [-1, 0, 0]);
+    }
+    // ---------------- lips (mouth.lip > 0): an upper and a lower lip along the mouth line on each side, half sunk in the
+    // skin, as thick as the painted ones (rfLips: th, thicker toward the front) times lip; they take the species' own
+    // colours (the shader paints the lips where they lie). mouth: { tip, corner, bend, th, lip }, as its rfLips call
+    const Mo = S.mouth;
+    if (Mo && Mo.lip > 0) {
+      const NL = [14, 9, 6][lod], SD = [6, 5, 4][lod];
+      for (const sd of [1, -1]) for (const up of [1, -1]) {
+        const pts = [], R = [];
+        for (let k = 0; k <= NL; k++) {
+          const t = 0.03 + 0.95 * k / NL, x = Mo.corner[0] + (Mo.tip[0] - Mo.corner[0]) * t, w = Mo.th * (0.6 + 0.4 * t);
+          const y = Mo.corner[1] + (Mo.tip[1] - Mo.corner[1]) * t + Mo.bend * t * (1 - t) + up * w * 0.5;
+          const r = w * 0.5 * Mo.lip * (0.35 + 0.65 * Math.min(1, t / 0.3)) * (up < 0 ? 0.9 : 1);
+          pts.push([x, y, sd * Math.max(0, skinZ(x, y) - r * 0.35)]); R.push(r);
+        }
+        m.tube(pts, (k) => R[k], SD, true, () => 1);
+      }
     }
     // ---------------- fins: double-sided sheets, rays from root to edge ----------------
     const sheet = (root, edge, NU, NV, zOf, th, aux0, mirror) => {
