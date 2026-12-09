@@ -181,6 +181,53 @@ sharks and the sardines are put away.
 | `+` / `-` / `0`, `T` | the light, the torch |
 | `I` | back to swimming |
 
+`studio.html` also has three tools in a panel beside the scene (`source/src/studio/`, built into `studio.html` only):
+
+- **Fish editor:** a reef fish species held in the studio's spot; its shape edited in side, front (cross-section, by
+  stations along the body) and top views under the scene (select several points, move, scale, rotate, soft selection),
+  its colours, look sliders and shader code live. Export copies the changes, or downloads the whole species as a
+  creature file (`<id>.atoll-creature.json`) to give the simulation (and an LLM) to add it. The big creatures too: the
+  blacktip (and grey reef shark), the dragonfish, the blue marlin, the humpback (cow and calf), the manta ray and, on
+  High detail, the spinner dolphin. Each one's shape is a table of numbers the editor works on (`SHK` in `world.js`,
+  `DRK` in `dragonfish.js`, `MRK` in `world.js`, `HBK` in `humpback.js`, `DLK` in `dolphin.js`, `MNK` in `world.js`: the
+  manta's wing by its span, tail and cephalic fins; their eyes `SHK_EYE` and `MRK_EYE` and the blacktip's and manta's
+  mouths `SHK_MOUTH` and `MNK_MOUTH` in `shaders.js`), and its colours are its part of the shaders. What shows from
+  more than one side has handles in each view that shows it (the marlin's bill and jaws in the top view as well, the
+  fins' spread, the dragonfish's barbel head-on). Every creature's mouth is editable and both its shader and its mesh
+  read it: the reef fish's lips (their `rfLips` line and thickness, kept the same as `geo.mouth`, whose `lip` adds lips
+  to the mesh too), the blacktip's U under the head and the jaw's hinge, the dolphin's mouth line and the crease between
+  its jaws (`DLK.mouth`), the manta's slit across its head (cut into the mesh by `d`), the dragonfish's and humpback's
+  mouth lines, the marlin's jaws. A reference picture can sit behind each of the three views (loaded, pasted or dropped on
+  it; moved, scaled, turned and flipped; kept for next time), to draw the fish over a photo.
+- **Fish viewer:** pick a creature and get its own actions: the dolphin's leaps, the blacktip's surface swim, a reef
+  species alone or as a school on the reef (scared by a passing shark or manta, its school settings tried live), the
+  splash sounds, slow motion, and the things that come by out in the world (whales, marlin, sharks, dolphins, sardines).
+- **Behaviours:** how the reef fish schools swim, the same at every detail level (the old reef fish on Low and High
+  and the species that take their place on Ultra share their schools). Pick a fish and which of its schools; a big
+  school's path from above over the sea floor (drag, add or remove waypoints) and its depth along the path between
+  the surface and the bottom; a cloud over the coral grazes round a point you move. Size, spread, speed, depth and
+  bobbing (height, bobs per lap) per school. The blacktips and the mantas too (all five candidates of each are in the
+  studio; the game still picks some at random): their own waypoint loops, depth along them, pace, the mantas' rise
+  and fall (`BTB`, `MTB` in `shaders.js`). The grey reef shark can have a loop of its own round the reef (`GRB`); the
+  swimmers that come by wherever you are have their rules: the whales and the marlin (their `BIGS` rows: speed, pass,
+  depth, how near, pauses, the calf's place), the sardines and the dolphins (`RULES`: size, depth, rise and fall,
+  patrol ring, pace, pauses, leaps), and the deep and drifting ones (`RULES` too): the dragonfish and the lanternfish
+  (how often, how deep, how high over the floor, their loops and pace, a shoal's size) and the crystal jellies (how
+  often, their depths, sizes, swarms). Any path (a big school's, a blacktip's, a manta's, the grey reef shark's) may
+  have a second one, drawn in green (`path2`), and a chance it switches where they meet (`swap`); the blacktips'
+  paths are fixed (`BTB`): the 1st, 4th and 5th a circle with its figure-eight as the second path (chance 0.3), the
+  2nd and 3rd round the lagoon (the 3rd rising), and the game reads them as they are. The dolphin pod's size and its calves are ranges
+  (`RULES.dolphins.pod`, `calves`), picked each time the game starts.
+  Reef fish schools and clouds can be cloned (a copy beside it, with all it does, that keeps its fish and its Ultra
+  species wherever it goes: `SCHX` in `world.js`), copies deleted, and any school hidden (0 fish); Shift+drag a
+  waypoint moves a whole path. The edits (`SCHB` in `world.js`) are kept only when downloaded
+  (`atoll-behaviours.json`, for the game and the LLM that adds it); the last download is the studio's default.
+- **Sound editor:** every sound's settings (`SNDP` in `audio.js`) as sliders, with buttons to play each one; copy the
+  changed values back into `audio.js`.
+
+The bars between the parts can be dragged (double-click: back to their size). In the game the new reef fish species are
+on Ultra detail only; in the studio they are always on.
+
 ## To do
 
 ### Urgent
@@ -267,6 +314,7 @@ them by ear and copy the values back into `audio.js`.
 | [`source/src/splash.js`](source/src/splash.js) | The splashes: the water carried up on a leaping body, the crown, the foam and its lace, the rings on the water, the bubble plume |
 | [`source/src/jelly.js`](source/src/jelly.js) | The crystal jelly (High detail only): its mesh (`buildCrystalJelly`) and its see-through shader (`JLY_WGSL`); where they are is worked out in `main.js` (`jellies()`). |
 | [`source/src/shaders.js`](source/src/shaders.js) | The look: water and fog colors, lighting, how the light dies out with depth, the torch, plants, rocks, the whales and the marlin, the water surface and light rays (WGSL shader code). How the whales and the marlin come by (`BIGS`) is here too |
+| [`source/src/reef/`](source/src/reef) | The reef fish species that take over the look of the old reef fish on every detail level: their model builder (`geo.js`: outline, slices, fins, eye), behaviours (`behav.js`), swimming and schools (`anim.js`), their shared shader (`wgsl.js`) and one file per species in `reef/species/` (shape, swimming, behaviour and colours; the file-name order is each species' number). |
 | [`source/src/main.js`](source/src/main.js) | The renderer, the camera, the controls, the six viewpoints and the camera path the world is laid out around |
 | [`source/src/audio.js`](source/src/audio.js) | The soundscape |
 | [`source/src/quality.js`](source/src/quality.js) | The detail levels: which one a device starts on, and what is remembered between visits |
@@ -342,3 +390,8 @@ Since v1.0 (commit `abc42f9`, the blacktip breaking the surface):
 [MIT](LICENSE): free to use, change and share, including in your own projects. Based on
 [Abyssal Garden](https://github.com/Noniv/abyssal-garden) by Noniv, under the same license.
 
+
+The night sky's stars are the Hipparcos bright stars as packaged by
+[d3-celestial](https://github.com/ofrohn/d3-celestial), Copyright (c) 2015 Olaf Frohn, under the BSD 3-Clause license.
+The moon's face is from NASA's lunar map made by the Lunar Reconnaissance Orbiter (NASA's Scientific
+Visualization Studio, CGI Moon Kit; public domain).

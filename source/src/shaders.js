@@ -218,9 +218,45 @@ const WK = array<vec3f, 10>(vec3f(1., 2., 1.), vec3f(-2., 1., .9), vec3f(3., 1.,
 // the rest blacktips, 3-5 (with only 4, 1 manta and 3 blacktips; the grey reef shark is not counted). The mantas swim these circles (picked from the candidates below at
 // random); the blacktips' paths are worked out in main.js, so the shaders need only the mantas.
 const MANTA_C = [[100, -9.5, 12, 6, 0.029, -0.08, 3.0, 0.4], [-18, -9, 30, 8, 1, 0.09, 2.5, 0.1], [140, -14, -60, 22, 0.3, 0.06, 4.8, 0.7], [-130, -18, 130, 20, 5, -0.075, 3.8, 0.55], [40, -20, -134, 18, 2.2, 0.07, 4.4, 0.85]];
-const NREEF = 4 + (Math.random() * 3 | 0), NMANTA = NREEF > 4 && Math.random() < 0.5 ? 2 : 1;
-const MANTAS = MANTA_C.map((m) => [Math.random(), m]).sort((a, b) => a[0] - b[0]).slice(0, NMANTA).map((m) => m[1]);
-const NSHARK = NREEF - NMANTA;
+// MTB, BTB: the mantas' and the blacktips' behaviour as edited in the studio (its Behaviours tab; empty: as they always
+// were). MTB by manta (its place in MANTA_C): path [[x, y, z], ...], a closed loop it swims instead of its circle;
+// speed (m/s); bob [height (m), rises per lap]. BTB by blacktip (1st: the circle or figure-eight over the reef; 2nd and
+// 3rd: round the lagoon; 4th and 5th: circles over the reef): path, its waypoints each at their own depth; speed (its
+// pace, m/s); rise: true, now and then up until its fin cuts the surface. Any of them (and a big school in SCHB, and the grey reef shark's GRB) may have a second path, path2, and
+// swap: the chance that each time it comes to where the two meet it takes the other one. In the studio all five of each are there, to edit any; the game still picks some at random.
+// (BTB: the blacktips' paths, fixed, the same every visit, laid out once with the game's own path finder clear of the
+// rock: the 1st, 4th and 5th a circle over the reef with its figure-eight (path2: taken 3 times in 10 where they
+// meet), the 2nd round the lagoon, the 3rd the same ring the other way 3 m down, rising to the surface now and then
+// (rise). A blacktip with no entry here gets a path worked out when the game starts, as before.)
+const MTB = {};
+const BTB = {
+  0: { path: [[20.19, -10.71, 25.96], [17.32, -10.71, 25.26], [13.92, -10.71, 25.81], [11.41, -10.71, 27.37], [9.41, -10.71, 30.17], [8.76, -10.71, 33.05], [9.35, -10.71, 36.44], [10.95, -10.71, 38.93], [13.78, -10.71, 40.89], [16.68, -10.71, 41.5], [19.6, -10.71, 41.03], [22.52, -10.71, 39.22], [24.24, -10.71, 36.81], [25, -10.71, 33.45], [24.49, -10.71, 30.54], [22.63, -10.71, 27.64]], path2: [[20.19, -10.71, 25.96], [16.54, -10.71, 24.33], [12.44, -10.71, 22.49], [8.79, -10.71, 20.85], [5.44, -10.71, 18.76], [3.29, -10.71, 14.9], [3.34, -10.71, 10.96], [5.24, -10.71, 7.51], [9.01, -10.71, 5.21], [12.95, -10.71, 5.1], [16.47, -10.71, 6.85], [18.76, -10.71, 10.06], [19.19, -10.71, 14.46], [17.59, -10.71, 18.07], [15.32, -10.71, 21.35], [12.76, -10.71, 25.05]], swap: 0.3 },
+  1: { path: [[52.57, -9.5, 0], [52.98, -9.5, 8.53], [51.77, -9.5, 16.58], [49.21, -9.5, 24.97], [45.52, -9.5, 33.14], [40.46, -9.5, 40.75], [34.14, -9.5, 46.66], [25.83, -9.5, 50.6], [16.59, -9.5, 51.4], [7.58, -9.5, 49.29], [0.11, -9.5, 45.72], [-6.63, -9.5, 41.78], [-12.73, -9.5, 38.8], [-18.67, -9.5, 37], [-25.61, -9.5, 35.36], [-32.92, -9.5, 32.84], [-39.81, -9.5, 28.7], [-45.27, -9.5, 23.24], [-49.73, -9.5, 16.18], [-52.95, -9.5, 8.27], [-55.05, -9.5, -0.26], [-55.77, -9.5, -8.71], [-54.58, -9.5, -17.76], [-50.89, -9.5, -26.13], [-45.21, -9.5, -32.59], [-37.59, -9.5, -37.5], [-29.48, -9.5, -40.69], [-21.71, -9.5, -43.03], [-14.82, -9.5, -45.17], [-7.54, -9.5, -47.55], [0.12, -9.5, -49.35], [7.62, -9.5, -49.56], [15.35, -9.5, -47.54], [22.12, -9.5, -43.33], [27.68, -9.5, -37.83], [32.15, -9.5, -32.38], [36.75, -9.5, -26.75], [41.59, -9.5, -21.11], [46.4, -9.5, -14.86], [50.17, -9.5, -8.08]] },
+  2: { path: [[50.17, -3, -8.08], [46.4, -3, -14.86], [41.59, -3, -21.11], [36.75, -3, -26.75], [32.15, -3, -32.38], [27.68, -3, -37.83], [22.12, -3, -43.33], [15.35, -3, -47.54], [7.62, -3, -49.56], [0.12, -3, -49.35], [-7.54, -3, -47.55], [-14.82, -3, -45.17], [-21.71, -3, -43.03], [-29.48, -3, -40.69], [-37.59, -3, -37.5], [-45.21, -3, -32.59], [-50.89, -3, -26.13], [-54.58, -3, -17.76], [-55.77, -3, -8.71], [-55.05, -3, -0.26], [-52.95, -3, 8.27], [-49.73, -3, 16.18], [-45.27, -3, 23.24], [-39.81, -3, 28.7], [-32.92, -3, 32.84], [-25.61, -3, 35.36], [-18.67, -3, 37], [-12.73, -3, 38.8], [-6.63, -3, 41.78], [0.11, -3, 45.72], [7.58, -3, 49.29], [16.59, -3, 51.4], [25.83, -3, 50.6], [34.14, -3, 46.66], [40.46, -3, 40.75], [45.52, -3, 33.14], [49.21, -3, 24.97], [51.77, -3, 16.58], [52.98, -3, 8.53], [52.57, -3, 0]], rise: true },
+  3: { path: [[-39.99, -9.99, -10.48], [-42.54, -9.99, -12.85], [-45.32, -9.99, -13.9], [-48.79, -9.99, -13.83], [-51.94, -9.99, -12.36], [-53.96, -9.99, -10.18], [-55.2, -9.99, -6.93], [-55.13, -9.99, -3.95], [-53.76, -9.99, -0.77], [-51.21, -9.99, 1.6], [-48.43, -9.99, 2.65], [-44.96, -9.99, 2.58], [-41.81, -9.99, 1.11], [-39.79, -9.99, -1.07], [-38.55, -9.99, -4.32], [-38.62, -9.99, -7.3]], path2: [[-39.99, -9.99, -10.48], [-42.59, -9.99, -14.16], [-44.89, -9.99, -17.43], [-47.49, -9.99, -21.1], [-49.44, -9.99, -25.09], [-49.3, -9.99, -29.02], [-47.04, -9.99, -32.83], [-43.65, -9.99, -34.83], [-39.23, -9.99, -34.97], [-35.35, -9.99, -32.86], [-33.22, -9.99, -29.54], [-32.92, -9.99, -25.13], [-34.89, -9.99, -21.17], [-38.12, -9.99, -18.91], [-42.21, -9.99, -17.03], [-45.85, -9.99, -15.37]], swap: 0.3 },
+  4: { path: [[-1.57, -11.56, -29.77], [-3.98, -11.56, -27.26], [-7.63, -11.56, -25.71], [-11.11, -11.56, -25.72], [-14.34, -11.56, -27], [-17.16, -11.56, -29.79], [-18.48, -11.56, -33.01], [-18.52, -11.56, -36.49], [-17.01, -11.56, -40.15], [-14.53, -11.56, -42.59], [-11.33, -11.56, -43.95], [-7.85, -11.56, -44.04], [-4.16, -11.56, -42.57], [-1.69, -11.56, -40.13], [-0.29, -11.56, -36.95], [-0.25, -11.56, -32.98]], path2: [[-1.57, -11.56, -29.77], [-4.3, -11.56, -25.59], [-6.75, -11.56, -21.84], [-9.48, -11.56, -17.66], [-11.34, -11.56, -13.64], [-11.05, -11.56, -8.76], [-8.68, -11.56, -5.03], [-4.39, -11.56, -2.69], [0.5, -11.56, -2.85], [4.29, -11.56, -5.11], [6.75, -11.56, -9.34], [6.85, -11.56, -13.75], [4.57, -11.56, -18.09], [0.88, -11.56, -20.52], [-3.73, -11.56, -22.44], [-7.87, -11.56, -24.16]], swap: 0.3 },
+};
+// RULES: the open-water swimmers that come by wherever you are, as edited in the studio (their rules, not a path):
+//   sardines: { count (fish), radius (m), depth (m), bob: [height (m), seconds per rise and fall], arrive (s: how slowly
+//   it drifts in), chance (that one comes, each time it may) };
+//   dolphins: { pod: [least, most] and calves: [least, most] (how many: picked when the game starts), ring (m beyond
+//   the grey reef shark's ring round the atoll), depth (m), speed (m/s), gap: [min, max] (s
+//   between passes), leap: [min, max] (s between leaps on patrol) }.
+// (The whales, the marlin and the grey reef shark: their rows of BIGS below.) GRB: the grey reef shark's own route,
+// { path: [[x, y, z], ...] }, a closed loop round the reef; each pass it swims the stretch of it by you, instead of a
+// new route round the atoll.
+//   dragonfish: { chance (that a 40 m square of the deep floor has one), floor (m: only where it is deeper), height (m
+//   over the floor), radius (m, its loop), speed (m/s) };
+//   lanternfish: { chance (that a 40 m cell of dark water has a shoal), depth (m: only below), clear (m over the floor),
+//   count (in a shoal, up to 24), radius: [least, most] (m, their loops), speed (m/s) };
+//   jellies: { chance (that a 30 m column of the upper water has a group), top, bottom (m: the depths they hang
+//   between), size: [least, most] (m across), swarm (the chance a group is a swarm of 15-20) }.
+const RULES = { sardines: {}, dolphins: {}, dragonfish: {}, lanternfish: {}, jellies: {} }, GRB = {};
+const NREEF = 4 + (Math.random() * 3 | 0), NMANTA = self.STUDIO ? MANTA_C.length : NREEF > 4 && Math.random() < 0.5 ? 2 : 1;
+const MANTAS = self.STUDIO ? MANTA_C.slice() : MANTA_C.map((m) => [Math.random(), m]).sort((a, b) => a[0] - b[0]).slice(0, NMANTA).map((m) => m[1]);
+const NSHARK = self.STUDIO ? 5 : NREEF - NMANTA;
+// (the mantas whose shadow the shaders work out from their circle: those that swim one)
+const MSH = MANTAS.filter((m) => !(MTB[MANTA_C.indexOf(m)] && MTB[MANTA_C.indexOf(m)].path)), MSH1 = MSH.length ? MSH : [[1e5, 0, 1e5, 1, 0, 0, 1, 0]];
 // The big swimmers live out over deep water only, where the floor is 100 m down or more (from about 420 m off the
 // centre of the atoll, far beyond the reef). While you are out there, now and then one comes by: a long straight pass
 // with a gentle weave, roughly along the slope and on its seaward side, that begins about 150 m away (where the water
@@ -249,7 +285,7 @@ const S_G = /*wgsl*/`
 // sc0: the sardine school's centre and radius (0: none), sc1: its seed; dv0, dv1: a lanternfish shoal and a dragonfish
 // called up in developer mode (w > 0: there); mt: where the hunting marlin is and was 0.6, 1.2 ... 3 s ago (w: how
 // hard the sardines still shy from that spot)
-struct G { vp: mat4x4f, sm: mat4x4f, cam: vec4f, right: vec4f, up: vec4f, fwd: vec4f, sun: vec4f, res: vec4f, mis: vec4f, tp: vec4f, td: vec4f, bg: array<vec4f, ${BIGS.length * 3}>, sc0: vec4f, sc1: vec4f, dv0: vec4f, dv1: vec4f, mt: array<vec4f, 6>, wk: array<vec4f, 49>, sp: array<vec4f, 192>, bt: array<vec4f, 12> }; // (sp: the live splashes, splash.js)
+struct G { vp: mat4x4f, sm: mat4x4f, cam: vec4f, right: vec4f, up: vec4f, fwd: vec4f, sun: vec4f, res: vec4f, mis: vec4f, tp: vec4f, td: vec4f, bg: array<vec4f, ${BIGS.length * 3}>, sc0: vec4f, sc1: vec4f, dv0: vec4f, dv1: vec4f, mt: array<vec4f, 6>, wk: array<vec4f, 49>, sp: array<vec4f, 192>, bt: array<vec4f, 12>, rl: array<vec4f, 3> }; // (sp: the live splashes, splash.js)
 const SIG = vec3f(.058, .0235, .0195);
 const KD = vec3f(.056, .0245, .0170);
 const WCOL = vec3f(.16, .58, .90);
@@ -281,6 +317,16 @@ fn torch(p: vec3f) -> vec3f {
   return TORC * (g.tp.w * cone / (d2 + 3.)) * exp(-SIG * d);
 }
 fn tdir(p: vec3f) -> vec3f { return normalize(g.tp.xyz - p); }
+// the night sky's own light: a deep blue, lighter down to the horizon, paler and bluer under the full
+// moon, a glow round the moon; in the picture's light (so divided by NIGHTX). The sky draws its stars, its moon and its
+// clouds over it; the haze over the far sea is this, so the far pinnacle melts into it as by day
+fn nightBase(rd: vec3f) -> vec3f {
+  let y = max(rd.y, 0.); let mu = max(dot(rd, g.sun.xyz), 0.);
+  var c = select(mix(vec3f(.024, .05, .125), vec3f(.005, .016, .06), 1. - exp(-y * 4.)), mix(vec3f(.08, .14, .27), vec3f(.025, .06, .19), 1. - exp(-y * 3.)), ${MOON === 1});
+  if (${MOON === 1}) { c += vec3f(.16, .2, .3) * pow(mu, 10.) * .4 + vec3f(.3, .3, .32) * pow(mu, 120.) * .9; } // (the moon's glow; the starry night has none)
+  return c / ${NIGHTX};
+}
+${PIN_HDR}
 // the sea floor around the atoll: sand at 30 m under the wall, then a slope that steepens to 1 in 2 and never ends
 // (the same function as sandH in world.js)
 fn sandH(p: vec2f) -> f32 {
@@ -290,7 +336,8 @@ fn sandH(p: vec2f) -> f32 {
   let b = .45 * sin(p.x * .05 + 1.3 * sin(p.y * .031)) + .3 * sin(p.y * .073 + 1.7 * sin(p.x * .041));
   let c = .3 * sin(p.x * .19 + 2. * sin(p.y * .11)) * sin(p.y * .23 + 1.5 * sin(p.x * .13));
   let h = max(sin(p.x * .083 + 1.9 * sin(p.y * .047)) * sin(p.y * .071 + 2.3 * sin(p.x * .039)), 0.);
-  return -30. - .12 * x - .33 * (x - 400. * (1. - exp(-x / 400.))) + (a + b + c - 1.4 * h * h * h) * ss(0., 60., x);
+  let h0 = -30. - .12 * x - .33 * (x - 400. * (1. - exp(-x / 400.))) + (a + b + c - 1.4 * h * h * h) * ss(0., 60., x);
+  return select(h0, max(h0, pinShelf(p)), PIN_ON); // (and out at sea, the shelf round the pinnacle: pinnacle.js)
 }
 // small dunes on the sand: crests 2-3 m apart that fork and die out, steeper on one side
 fn mdune(p: vec2f) -> f32 {
@@ -302,9 +349,9 @@ fn mduneG(p: vec2f) -> vec2f { let e = .07; return vec2f(mdune(p + vec2f(e, 0.))
 // The shadow map is baked once, so what moves is not in it. Mantas get theirs here: each is where its circle puts it
 // at this moment (as in vsManta), and darkens what lies under it along the sun, softer the higher it swims.
 fn mantaSh(p: vec3f) -> f32 {
-  var M = array<vec4f, ${MANTAS.length * 2}>(${MANTAS.map((m) => `vec4f(${m.slice(0, 4).map((v) => v.toFixed(3)).join(',')}),vec4f(${m.slice(4).map((v) => v.toFixed(3)).join(',')})`).join(',')});
+  var M = array<vec4f, ${MSH1.length * 2}>(${MSH1.map((m) => `vec4f(${m.slice(0, 4).map((v) => v.toFixed(3)).join(',')}),vec4f(${m.slice(4).map((v) => v.toFixed(3)).join(',')})`).join(',')});
   var sh = 1.; let L = g.sun.xyz;
-  for (var i = 0; i < ${MANTAS.length}; i++) {
+  for (var i = 0; i < ${MSH1.length}; i++) {
     let a = M[i * 2]; let b = M[i * 2 + 1];
     if (abs(p.x - a.x) > a.w + 30. || abs(p.z - a.z) > a.w + 30.) { continue; }
     let ta = g.cam.w * b.y + b.x;
@@ -380,6 +427,8 @@ const S_B = S_G + /*wgsl*/`
 @group(0) @binding(8) var tM: texture_2d<f32>;
 @group(0) @binding(9) var tC: texture_2d<f32>;
 @group(0) @binding(10) var tPv: texture_2d<f32>; // (the mirror's picture, Ultra)
+@group(0) @binding(11) var tSt: texture_2d<f32>; // (the real stars by night: stars.js)
+@group(0) @binding(12) var tMn: texture_2d<f32>; // (the moon's face by night: stars.js)
 fn shUV(p: vec3f) -> vec3f { let s = g.sm * vec4f(p, 1.); return vec3f(s.x * .5 + .5, .5 - s.y * .5, min(s.z, .9999) - .0007); }
 fn shadow1(p: vec3f) -> f32 { let s = shUV(p); return textureSampleCompareLevel(tSh, sS, s.xy, s.z); }
 fn shadow4(p: vec3f) -> f32 {
@@ -477,6 +526,9 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
 }
 @fragment fn fs(i: VO, @builtin(front_facing) ff0: bool) -> @location(0) vec4f {
   let ff = ff0 != (g.mis.w == 1.); if (g.mis.w == 1. && i.wp.y > 0.) { discard; } // (the mirror: faces turned, nothing above the water)
+  // (the pinnacle's part under the water, seen from above past the surface's own quad: the open sea's surface is drawn
+  // there instead, over the background, so it is not drawn)
+  if (g.cam.y > 0. && i.wp.y < -.05 && length(i.wp.xz - g.cam.xz) > 860.) { discard; }
   let mat = i32(i.m.x + .5); let sd = i.m.y; let fl_ = select(-1., 1., ff);
   let on = normalize(i.on) * fl_; let n0 = normalize(i.n) * fl_;
   let dist = length(i.wp - g.cam.xyz);
@@ -577,10 +629,28 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
   let rip = sand * cos((i.wp.x * .8 + i.wp.z * .35) * 4. + A.c * 14. + big * 30.) * .5 * ss(60., 20., dist);
   let N = normalize(qrot(i.q, normalize(on + (A.n * .85 + B.n * .65 + C.n * .45 * ss(60., 12., dist) + F.n * .5 * fk) * bump + vec3f(.8, sgro, .35) * vec3f(rip, 1., rip) - vec3f(dg.x, 0., dg.y))));
   let L = g.sun.xyz; let V = normalize(g.cam.xyz - i.wp);
-  let v1 = vol(i.wp + n0 * 1.5); let v2 = vol(i.wp + n0 * 4.5);
-  let ao = (sat((v1.r - .5) * 8.) * .55 + sat((v2.r - .5) * 2.7) * .45) * vao * mix(ss(.12, .6, hgt), 1., sand);
+  // (far from the reef, the pinnacle out at sea: outside the reef's light volume and its shadow map; its own openness,
+  // baked into its mesh, instead)
+  let far = max(abs(i.wp.x), abs(i.wp.z)) > 400.;
+  if (far && i.wp.y > 0.) {
+    // above the water: the sun and the open sky, the rock wet and dark at the waterline with a line of foam, a glint
+    // where it is wet, and the haze over the sea with distance
+    let ndA = sat(dot(N, L));
+    let wl = .03 * sin(i.wp.x * 3. + g.cam.w * 1.1) * sin(i.wp.z * 2.7 - g.cam.w * .9);
+    let wet = ss(1.8, .0, i.wp.y - wl);
+    let skyA = mix(vec3f(.28, .38, .44), vec3f(.55, .75, 1.05), N.y * .5 + .5);
+    let aoA = i.ao * ss(.0, .6, hgt + .3);
+    var ca2 = alb * (1. - .5 * wet) * (SUNC * ndA * 1.05 + skyA * .6 * aoA);
+    ca2 += SUNC * pow(sat(dot(N, normalize(V + L))), 40.) * .25 * wet;
+    let fo = ss(.3, .0, abs(i.wp.y - wl - .05)) * (.55 + .45 * sin(i.wp.x * 13. + i.wp.z * 11. + g.cam.w * 1.7)) * ss(.3, .6, B.c);
+    ca2 = mix(ca2, vec3f(1.2, 1.25, 1.3) * (.55 + .45 * sat(ndA + .5)), fo * .8);
+    // (the haze: none to speak of close by, coming in with distance, about 15% at 1 km, all but white by PIN_VIS)
+    return fin(mix(ca2, pinHaze(-V), 1. - exp(-3.9 * pow(dist / PIN_VIS, 2.))));
+  }
+  let v1 = select(vol(i.wp + n0 * 1.5), vec4f(1., i.ao, 0., 0.), far); let v2 = select(vol(i.wp + n0 * 4.5), vec4f(.5 + .5 * i.ao, 1., 0., 0.), far);
+  let ao = select((sat((v1.r - .5) * 8.) * .55 + sat((v2.r - .5) * 2.7) * .45), i.ao, far) * vao * mix(ss(.12, .6, hgt), 1., sand);
   let z = zone(i.wp);
-  let E = sunE(i.wp.y, z) * shadow9(i.wp + n0 * .35) * mantaSh(i.wp);
+  let E = sunE(i.wp.y, z) * select(shadow9(i.wp + n0 * .35) * mantaSh(i.wp), 1., far);
   let ndl = sat(dot(N, L));
   let am = (amb(i.wp, N, v1.g, z) + side(i.wp, N, sat((v2.r - .5) * 2.7), z)) * ao;
   let dl = E * ndl * (.10 + mix(vec3f(.33), ca, ss(.1, .45, dot(n0, L))) * 2.5);
@@ -782,8 +852,27 @@ struct VO { @builtin(position) cp: vec4f, @location(0) uv: vec2f, @location(1) f
 
 // ---------------------------------------------------------------- fish, mantas, the whales and the marlin
 const MARLIN_I = BIGS.findIndex((b) => b[1] === 1 && b[11] < 0);
+// the blacktip's (and the grey reef shark's) eye on the mesh: its centre (x, y) and the blacktip's eye radius (the grey's
+// in proportion). The studio's fish editor moves and sizes it
+const SHK_EYE = { x: 0.425, y: 0.004, r: 0.0115 };
+// the marlin's eye (an ellipse, its rim at r): the same, for the shader's MRE
+const MRK_EYE = { x: 0.266, y: 0.013, r: 0.0098 };
+// the blacktip's (and grey reef shark's) mouth, a U under the head: x where its middle is (the front), k how fast it
+// sweeps back going out (x = x - k z^2), hinge where the lower jaw turns down, w its half width. jaw() and fsBig read
+// it as SHM; the studio's fish editor moves it
+const SHK_MOUTH = { x: 0.435, k: 26, hinge: 0.375, w: 0.04 };
+// the manta's mouth (MNK.mouth, world.js): a wide slit across the front of its head between the cephalic fins. z where
+// it opens (the head's front), y its height, w its half width, d how deep the mesh is cut in along it (0: painted
+// only), lip: how far its rim shows paler. meshManta and fsManta read it (MNM)
+const MNK_MOUTH = { z: 0.47, y: -0.01, w: 0.1, d: 0, lip: 0.5 };
+const mnmConst = (M) => `const MNM = vec4f(${M.z}, ${M.y}, ${M.w}, ${M.lip});`; // (MNK.mouth: where it opens, its height, half width, rim; no comment in the WGSL: the game's is on one line)
+const shmConst = (M) => `const SHM = vec4f(${M.x}, ${M.k}, ${M.hinge}, ${M.w});`; // (SHK_MOUTH: the U's front, its sweep, the hinge, half width; no comment in the WGSL: the game's is on one line)
 const W_ANIM = S_B + HBK_WGSL + DRG_WGSL + /*wgsl*/`
 // hashes for placing the creatures of the deep (the same as the terrain's)
+const SHE = vec3f(${SHK_EYE.x}, ${SHK_EYE.y}, ${SHK_EYE.r / 0.0115}); // (SHK_EYE: x, y, size)
+const MRE = vec3f(${MRK_EYE.x}, ${MRK_EYE.y}, ${MRK_EYE.r / 0.0098}); // (MRK_EYE)
+${shmConst(SHK_MOUTH)}
+${mnmConst(MNK_MOUTH)}
 fn ah31(p: vec3f) -> f32 { var q = fract(p * vec3f(.1031, .1030, .0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 fn ah33(p: vec3f) -> vec3f { var q = fract(p * vec3f(.1031, .1030, .0973)); q += dot(q, q.yxz + 33.33); return fract((q.xxy + q.yxx) * q.zyx); }
 struct VI { @location(0) p: vec3f, @location(1) n: vec4f, @location(2) a: vec4f, @location(3) b: vec4f };
@@ -795,14 +884,18 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
   let ta = t * i.b.y + i.b.w * 6.3 + (h.x - .5) * (26. / R);
   let ph = i.b.w * 17.;
   let sm = min(1., R / 9.); let vy = 2.2 * sm;
-  let P = i.a.xyz + vec3f(R * cos(ta), vy * sin(3. * ta + ph), R * .6 * sin(ta));
-  let T = normalize(vec3f(-R * sin(ta), 3. * vy * cos(3. * ta + ph), R * .6 * cos(ta))) * sign(i.b.y);
+  var P = i.a.xyz + vec3f(R * cos(ta), vy * sin(3. * ta + ph), R * .6 * sin(ta));
+  var T = normalize(vec3f(-R * sin(ta), 3. * vy * cos(3. * ta + ph), R * .6 * cos(ta))) * sign(i.b.y);
+  // a school edited in the studio (SCHB, main.js): main.js has each fish where its path takes it (a.w < -1: a.xyz the
+  // place, a.w + 2 the pitch, b.y the heading), its place in the school already in it
+  let ed = R < -1.;
+  if (ed) { let pt = R + 2.; P = i.a.xyz; T = vec3f(cos(pt) * cos(i.b.y), sin(pt), cos(pt) * sin(i.b.y)); }
   var S = normalize(cross(vec3f(0., 1., 0.), T)); var Up = cross(T, S);
   // each fish rolls a little now and then, so its mirror flanks catch the light from above (that is when fish flash)
   let rl = .32 * sin(t * (.9 + h.x) + s * 40.) * sin(t * .37 + s * 17.);
   let S2 = S * cos(rl) + Up * sin(rl); Up = Up * cos(rl) - S * sin(rl); S = S2;
   // clownfish (kind 6) keep within a hand's breadth of their anemone
-  let off = (S * ((h.y - .5) * 5. + sin(t * .6 + s * 40.) * .5) + Up * ((h.z - .5) * 3.2 + cos(t * .5 + s * 31.) * .4)) * mix(.45, 1., sm) * select(1., .1, i.b.w * 6. >= 6.);
+  let off = (S * ((h.y - .5) * 5. + sin(t * .6 + s * 40.) * .5) + Up * ((h.z - .5) * 3.2 + cos(t * .5 + s * 31.) * .4)) * mix(.45, 1., sm) * select(1., .1, i.b.w * 6. >= 6.) * select(1., 0., ed);
   // no two alike: 15% either way in size, and in length, depth and girth
   var l = i.p * i.b.z * (.85 + .3 * h.z) * (vec3f(.85) + .3 * vec3f(hs(s + .13), hs(s + .53), hs(s + .91)));
   l.z += sin(t * 9. + s * 50. + l.x * 5.) * .22 * (.25 * i.b.z - l.x);
@@ -878,8 +971,11 @@ fn skin(p: vec3f, n: vec3f, V: vec3f, z: f32, sky: f32, E: vec3f, sd: f32) -> ve
   var o: VO;
   let t = g.cam.w; let R = i.a.w; let sz = i.b.z;
   let ta = t * i.b.y + i.b.x;
-  let P = i.a.xyz + vec3f(R * cos(ta), 2.5 * sin(2. * ta + i.b.w), R * .75 * sin(ta));
-  let T = normalize(vec3f(-R * sin(ta), 5. * cos(2. * ta + i.b.w) * 1., R * .75 * cos(ta))) * sign(i.b.y);
+  var P = i.a.xyz + vec3f(R * cos(ta), 2.5 * sin(2. * ta + i.b.w), R * .75 * sin(ta));
+  var T = normalize(vec3f(-R * sin(ta), 5. * cos(2. * ta + i.b.w) * 1., R * .75 * cos(ta))) * sign(i.b.y);
+  // a manta edited in the studio (MTB, main.js): main.js has it where its path takes it (a.w < -1: a.w + 2 its pitch,
+  // b.x its heading, b.y's sign the way it turns)
+  if (R < -1.) { let pt = R + 2.; P = i.a.xyz; T = vec3f(cos(pt) * cos(i.b.x), sin(pt), cos(pt) * sin(i.b.x)); }
   var S = normalize(cross(vec3f(0., 1., 0.), T)); var Up = cross(T, S);
   let bank = -.28 * sign(i.b.y);
   let S2 = S * cos(bank) + Up * sin(bank); Up = Up * cos(bank) - S * sin(bank); S = S2;
@@ -911,6 +1007,11 @@ fn skin(p: vec3f, n: vec3f, V: vec3f, z: f32, sky: f32, E: vec3f, sd: f32) -> ve
   var back = vec3f(.04, .065, .10) + vec3f(.10, .16, .2) * ss(.5, .75, tx.a);
   back = mix(back, vec3f(.36, .46, .52), ss(.25, .0, abs(au - .26) * 3.5 + abs(i.op.z - .12) * 5.) * .8);
   var alb = mix(belly, back, top);
+  // the mouth (MNM): a dark slit across the front of the head, its rim (the lips) a little paler round it
+  let mfr = ss(MNM.x - .06, MNM.x - .025, i.op.z) * ss(MNM.z, MNM.z * .82, abs(i.op.x));
+  let mdy = abs(i.op.y - MNM.y);
+  alb = mix(alb, min(alb * 1.5 + .05, vec3f(1.)), ss(.02, .01, mdy) * ss(.002, .006, mdy) * mfr * MNM.w);
+  alb = mix(alb, vec3f(.01, .012, .015), ss(.006, .0025, mdy) * mfr);
   let E = sunE(i.wp.y, z) * shadow4(i.wp + n * .3);
   let ndv = sat(dot(n, V));
   let ir = .5 + .5 * cos(TAU * (vec3f(0., .33, .67) + ndv * 1.1 + tx.a * 1.5 + .55));
@@ -957,16 +1058,16 @@ fn bend(p: ptr<function, vec3f>, nn: ptr<function, vec3f>, ph: f32, kind: i32, a
 // A shark's mouth: these breathe partly by swimming with it a little open, so it is never quite shut, and opens and
 // closes slowly, on a rhythm of its own (about 7 s); 0.15-1 of the most it opens
 fn mouthOpen(t: f32, sd: f32) -> f32 { return .15 + .85 * (.5 + .5 * sin(t * .9 + sd * 31.)); }
-// The lower jaw let down: the strip of the underside between the mouth's U (x = .435 - 26 z^2, as painted in fsBig)
-// and back to the hinge (x .375, a little behind the eye: the whole underside of the jaw swings down as one, a long
+// The lower jaw let down: the strip of the underside between the mouth's U (x = .435 - 26 z^2 as first made, SHM now,
+// as painted in fsBig) and back to the hinge (x .375 (SHM.z), a little behind the eye: the whole underside of the jaw swings down as one, a long
 // even drop, not a bump under the chin) turns down about it, by up to 0.25 rad (at its widest the front of the lower
 // lip 0.015 down, 6 cm on a 4 m shark), the front most. The skin behind the upper lip stretches across the opening,
 // gently over 0.02 (twice the mouth's inside, so the triangles shear evenly and the lips stay smooth): fsBig paints
 // the first 0.009 of it as the mouth's inside, teeth and all (its dark middle see-through when open); the rest is the
 // lower jaw's front
 fn jaw(l: ptr<function, vec3f>, ln: ptr<function, vec3f>, p: vec3f, n: vec3f, a: f32) -> f32 {
-  let ma = p.x - (.435 - 26. * p.z * p.z); let wl = ss(0., -.02, ma);
-  let w = wl * ss(.04, .029, abs(p.z)) * ss(-.25, -.5, n.y); let lv = p.x - .375;
+  let ma = p.x - (SHM.x - SHM.y * p.z * p.z); let wl = ss(0., -.02, ma);
+  let w = wl * ss(SHM.w, SHM.w * .725, abs(p.z)) * ss(-.25, -.5, n.y); let lv = p.x - SHM.z;
   if (w <= 0. || lv <= 0.) { return wl; }
   let th = .25 * a * w;
   (*l).y -= th * lv; (*l).x -= .5 * th * th * lv;
@@ -1014,7 +1115,7 @@ fn place(o: ptr<function, BO>, P: vec3f, T: vec3f, l: vec3f, ln: vec3f, p: vec3f
   let ph = C.y;
   var l = p; var ln = n.xyz;
   // the grey reef shark's eye bulges from the skin, a low dome over it (0.0024 high at its middle), not painted on flat
-  if (kind == 4 && part == 4 && abs(p.z) > .01) { let ed = length(vec2f(p.x - .425, p.y - .004)) / .0072; let eu = sat(1. - ed * ed); l += n.xyz * .0024 * eu * eu; }
+  if (kind == 4 && part == 4 && abs(p.z) > .01) { let ed = length(vec2f(p.x - SHE.x, p.y - SHE.y)) / (.0072 * SHE.z); let eu = sat(1. - ed * ed); l += n.xyz * .0024 * SHE.z * eu * eu; }
   // and the marlin's: a wider dome over its elliptical eye (marlinEye)
   if (kind == 1 && part == 4 && abs(p.z) > .01) { let eu = sat(1. - pow(marlinEye(p) / .0118, 2.)); l += n.xyz * .0022 * eu * eu; }
   // the flippers rise and fall slowly, hinged just outside the body (their roots stay on it)
@@ -1059,7 +1160,7 @@ fn place(o: ptr<function, BO>, P: vec3f, T: vec3f, l: vec3f, ln: vec3f, p: vec3f
 // developer mode (25 and 26 are unused). It swims slowly on a wide loop, rippling like an eel.
 @vertex fn vsDragon(@builtin(instance_index) ii: u32, @location(0) p: vec3f, @location(1) n: vec4f) -> BO {
   var o: BO;
-  let called = ii == 27u; var R = 9.;
+  let called = ii == 27u; var R = g.rl[0].w; // (g.rl: RULES.dragonfish and lanternfish, main.js deepUB)
   if (!called && ii > 24u) { o.cp = vec4f(0., 0., 2., 1.); return o; }
   let off = vec2f(f32(ii % 5u), f32(ii / 5u)) - 2.;
   let c2 = floor(g.cam.xz / 40.) + off; var c = vec3f(c2.x, 0., c2.y); var C = vec3f(0.);
@@ -1068,13 +1169,13 @@ fn place(o: ptr<function, BO>, P: vec3f, T: vec3f, l: vec3f, ln: vec3f, p: vec3f
   if (!called) {
     let cx = (c2 + .5 + (hc.xz - .5) * .5) * 40.;
     C = vec3f(cx.x, 0., cx.y);
-    if (ah31(c * 2.3 + 17.) > .4 || sandH(cx) > -154.) { o.cp = vec4f(0., 0., 2., 1.); return o; }
+    if (ah31(c * 2.3 + 17.) > g.rl[0].x || sandH(cx) > -g.rl[0].y) { o.cp = vec4f(0., 0., 2., 1.); return o; }
   }
   let t = g.cam.w; let sz = .45 + .25 * hc.y; let dir = select(-1., 1., hc.z > .5);
   // .12 m/s round its loop (the called one turns on the spot, nearly still)
-  let ta = t * .12 / R * dir + hc.x * TAU;
+  let ta = t * g.rl[1].x / R * dir + hc.x * TAU;
   var P = C + vec3f(R * cos(ta), sin(t * .1 + hc.y * 9.) * .6, R * sin(ta));
-  if (!called) { P.y = sandH(P.xz) + 2.5 + sin(t * .1 + hc.y * 9.) * .6; } // (2-3 m above the floor beneath it)
+  if (!called) { P.y = sandH(P.xz) + g.rl[0].z + sin(t * .1 + hc.y * 9.) * .6; } // (2-3 m above the floor beneath it)
   let T = normalize(vec3f(-sin(ta), .0, cos(ta))) * dir;
   var l = p; var ln = n.xyz;
   bend(&l, &ln, t * 2.2 + hc.z * 20., 3, 1.);
@@ -1085,7 +1186,7 @@ fn place(o: ptr<function, BO>, P: vec3f, T: vec3f, l: vec3f, ln: vec3f, p: vec3f
 // a raised contour across a distance d from its line: (the groove's shade, the ridge's light) for a contour w wide
 fn emb(d: f32, w: f32) -> vec2f { return vec2f(ss(w, w * .2, abs(d + w * .3)), ss(w, w * .2, abs(d - w * .9))); }
 // the marlin's eye: how far from its middle, in an ellipse half as wide again as it is tall (its rim at .0098)
-fn marlinEye(o: vec3f) -> f32 { return length(vec2f((o.x - .266) * .8, (o.y - .013) * 1.2)); }
+fn marlinEye(o: vec3f) -> f32 { return length(vec2f((o.x - MRE.x) * .8, (o.y - MRE.y) * 1.2)) / MRE.z; }
 // an eye's dome lighting: the normal n tilted by the slope of the dome's height (ehx, ehy: its screen derivatives;
 // wpx, wpy the world position's; esc world metres per model unit), bump mapping without tangents, the tilt held to at
 // most about 30 degrees (at the dome's edge, seen edge on, the screen's slopes can be wild)
@@ -1105,7 +1206,7 @@ fn eyeBump(n: vec3f, wpx: vec3f, wpy: vec3f, ehx: f32, ehy: f32, esc: f32) -> ve
   // worked out here, where every fragment of the draw takes the same path; esc: world metres to the body's own units.
   // The dome is (1 - d²)², flat where it meets the skin, so its edge has no steep ring catching the light)
   // (and the marlin's, the same way, its dome wider over its elliptical eye)
-  let eu = select(sat(1. - pow(length(vec2f(i.op.x - .425, i.op.y - .004)) / .0072, 2.)), sat(1. - pow(marlinEye(i.op) / .0118, 2.)), kind == 1);
+  let eu = select(sat(1. - pow(length(vec2f(i.op.x - SHE.x, i.op.y - SHE.y)) / (.0072 * SHE.z), 2.)), sat(1. - pow(marlinEye(i.op) / .0118, 2.)), kind == 1);
   let eh = eu * eu * select(.0024, .0022, kind == 1) * step(.01, abs(i.op.z));
   let wpx = dpdx(i.wp); let wpy = dpdy(i.wp); let ehx = dpdx(eh); let ehy = dpdy(eh);
   let opx = dpdx(i.op); let opy = dpdy(i.op);
@@ -1293,7 +1394,7 @@ fn eyeBump(n: vec3f, wpx: vec3f, wpy: vec3f, ehx: f32, ehy: f32, esc: f32) -> ve
       // The U is deep and narrow enough that its corners stay on the flat of the underside (they had climbed the sides of
       // the head, and still read as a smile); at each corner a short furrow runs back and a little out, down the falling
       // underside, which turns the line down at its ends as seen from the side
-      let um = ss(-.45, -.7, on.y); let ma = o.x - (.435 - 26. * o.z * o.z); let mz = ss(.031, .025, abs(o.z));
+      let um = ss(-.45, -.7, on.y); let ma = o.x - (SHM.x - SHM.y * o.z * o.z); let mz = ss(SHM.w * .775, SHM.w * .625, abs(o.z));
       // The mouth, opening and closing (jaw(), above). Its inside is the band of skin just behind the upper lip (ma 0
       // to -.009, mb 0 to 1), which stretches across the gap as the lower jaw drops: painted in the head's own fixed
       // coordinates, so lips, gums and teeth follow smooth curves however the triangles stretch, and on the underside
@@ -1301,7 +1402,7 @@ fn eyeBump(n: vec3f, wpx: vec3f, wpy: vec3f, ehx: f32, ehy: f32, esc: f32) -> ve
       // Inside: a pink gum under the upper lip, a broad one along the lower jaw, dark between; on each gum a row of white
       // teeth, always there however little it is open, those below between those above, about twenty across
       let mb = -ma / .009; let mo = mouthOpen(g.cam.w, sd);
-      let inm = ss(-.03, .03, mb) * ss(1.03, .97, mb) * ss(.043, .031, abs(o.z)) * ss(.405, .415, o.x) * ss(-.004, -.01, o.y);
+      let inm = ss(-.03, .03, mb) * ss(1.03, .97, mb) * ss(SHM.w * 1.075, SHM.w * .775, abs(o.z)) * ss(SHM.x - .03, SHM.x - .02, o.x) * ss(-.004, -.01, o.y);
       var mc = mix(vec3f(.05, .025, .03), vec3f(.58, .28, .3) * (.85 + .2 * m2.b), max(ss(.2, .12, mb), ss(.58, .7, mb)));
       // each tooth a little different in size (5% either way), and not a flat white: the skin's own pattern there,
       // blotches and speckles, whitened to the colour of old ivory
@@ -1318,14 +1419,14 @@ fn eyeBump(n: vec3f, wpx: vec3f, wpy: vec3f, ehx: f32, ehy: f32, esc: f32) -> ve
       fa = mix(fa, .08, gap * ss(.25, .8, mo));
       emi += vec3f(.05, .05, .046) * tth * inm * deep(i.wp.y); // (the enamel bright even in the shade of the mouth)
       alb = mix(alb, belly * 1.06, ss(.01, .006, abs(ma - .0075)) * ss(.005, .008, abs(ma)) * mz * um * .5);
-      let fa = vec2f(.4147, .028); let fd = vec2f(-.014, .004); let fq = vec2f(o.x, abs(o.z)) - fa;
+      let fa = vec2f(SHM.x - SHM.y * SHM.w * SHM.w * .49, SHM.w * .7); let fd = vec2f(-.014, .004); let fq = vec2f(o.x, abs(o.z)) - fa;
       let fu = sat(dot(fq, fd) / dot(fd, fd)); let fw = length(fq - fd * fu) / (.0019 * (1. - .5 * fu));
       alb = mix(alb, vec3f(mix(.05, .3, ss(.2, 1., fw))), ss(1.1, .8, fw) * ss(-.2, -.45, on.y) * .85);
     }
     if (part == 0) { alb = vec3f(.012, .008, .01); sv = 0.; } // the throat (meshShark): the dark beyond the open mouth
     // the eye (p .075): the blacktip's dark, with a thin golden-green ring; the grey reef shark's smaller, pale (a creamy
     // white) with an upright slit of a pupil, as in the reference painting. Wet and bright, set in a soft shadow
-    let ey = length(vec2f(o.x - .425, o.y - .004)); let se = ss(.0, .01, abs(o.z));
+    let ey = length(vec2f(o.x - SHE.x, o.y - SHE.y)) / SHE.z; let se = ss(.0, .01, abs(o.z));
     if (gry) {
       // the eye's light follows its dome, not the flat skin under it, so its wet highlight slides over it as you move
       // round it, like a real eye's
@@ -1337,7 +1438,7 @@ fn eyeBump(n: vec3f, wpx: vec3f, wpy: vec3f, ehx: f32, ehy: f32, esc: f32) -> ve
       let gt = g.cam.w / 6. + sd * 7.3; let gc = floor(gt); let gf = fract(gt) * 6.;
       let gw = ss(0., .6, gf) * ss(3.4, 2.3, gf) * step(.25, hs(gc * 1.37 + sd * 5.1));
       let ga = hs(gc * 3.7 + sd * 11.) * TAU; let po = vec2f(cos(ga), sin(ga) * .55) * gw * .00153;
-      let pe = length(vec2f((o.x - .425 - po.x) / .0011, (o.y - .004 - po.y) / .0047));
+      let pe = length(vec2f((o.x - SHE.x) / SHE.z - po.x, (o.y - SHE.y) / SHE.z - po.y) / vec2f(.0011, .0047));
       alb = mix(alb, vec3f(.012), ss(1.15, .85, pe) * ss(er, er - .0006, ey) * se);
       alb = mix(alb, vec3f(.35, .33, .28), ss(.0009, .0003, abs(ey - er + .00048)) * se * .6); // a thin darker rim
     } else {
@@ -1464,10 +1565,11 @@ fn sardAt(h: vec3f, t: f32, R: f32) -> vec3f {
   let hc = ah33(c * 1.37 + 11.);
   if (!called) {
     C = (c + .5 + (hc - .5) * .5) * 40.;
-    if (ah31(c * 2.3 + 5.) > .45 || C.y > -150. || C.y < sandH(C.xz) + 10.) { o.cp = vec4f(0., 0., 2., 1.); return o; }
+    if (ah31(c * 2.3 + 5.) > g.rl[1].y || C.y > -g.rl[1].z || C.y < sandH(C.xz) + g.rl[1].w) { o.cp = vec4f(0., 0., 2., 1.); return o; }
   }
   let hj = ah33(vec3f(j * .37, c.x * .13 + c.z * .71, c.y * .29)); let t = g.cam.w;
-  let R = 2.5 + 5. * hj.x; let dir = select(-1., 1., hc.z > .5); let ta = t * (.15 + .1 * hj.y) * dir + hj.z * TAU;
+  if (!called && j >= g.rl[2].x) { o.cp = vec4f(0., 0., 2., 1.); return o; }
+  let R = g.rl[2].y + g.rl[2].z * hj.x; let dir = select(-1., 1., hc.z > .5); let ta = t * g.rl[2].w * (1. + .667 * hj.y) * dir + hj.z * TAU;
   let P = C + vec3f(R * cos(ta), (hj.y - .5) * 4. + sin(t * .3 + hj.x * 9.) * .6, R * .7 * sin(ta));
   let T = normalize(vec3f(-R * sin(ta), .1 * cos(t * .3 + hj.x * 9.), R * .7 * cos(ta))) * dir;
   let S = normalize(cross(vec3f(0., 1., 0.), T)); let Up = cross(T, S);
@@ -1547,13 +1649,14 @@ fn vn(p: vec3f) -> f32 {
   return mix(mix(mix(hc(i).x, hc(i + vec3f(1, 0, 0)).x, u.x), mix(hc(i + vec3f(0, 1, 0)).x, hc(i + vec3f(1, 1, 0)).x, u.x), u.y),
              mix(mix(hc(i + vec3f(0, 0, 1)).x, hc(i + vec3f(1, 0, 1)).x, u.x), mix(hc(i + vec3f(0, 1, 1)).x, hc(i + vec3f(1, 1, 1)).x, u.x), u.y), u.z);
 }
-// the clouds: 0 the great heap, 1-4 small ones; xyz centre of its base (km), w its size
+// the clouds: 0 the great heap, 1-4 small ones; xyz centre of its base (km), w its size. Their bases a little under
+// the horizon (hidden by the curve of the sea, as with clouds this far off): they rise from the horizon
 fn obj(k: i32) -> vec4f {
-  if (k == 0) { let a = ${CLOUDC} * TAU; return vec4f(cos(a) * 10., .05, sin(a) * 10., 1.); }
+  if (k == 0) { let a = ${CLOUDC} * TAU; return vec4f(cos(a) * 10., -.12, sin(a) * 10., 1.); }
   let h = hk(f32(k) * 3. + 50.);
   // (all of each inside the baked strip, CLA either side: their middles at most .085 turn off, their widths under .014)
   let a = (${CLOUDC} + (select(-1., 1., k % 2 == 0)) * (.045 + .028 * h.x + .012 * f32((k - 1) / 2))) * TAU; let r = 16. + 10. * h.y;
-  return vec4f(cos(a) * r, .05, sin(a) * r, .35 + .3 * h.z);
+  return vec4f(cos(a) * r, -.1, sin(a) * r, .35 + .3 * h.z);
 }
 // how much a cloud's towers fill this point (>0 inside), in its own frame (x across the line of sight, z away, base at
 // y 0): a low wide body with towers rising out of it, the tallest near the middle
@@ -1630,6 +1733,19 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f };
   o.cp = g.vp * vec4f(o.wp, 1.);
   return o;
 }
+// (near the pinnacle the sea is a grid that the waves lift (pinWave): ${SURFG} cells a side round you, closest together
+// under you (some 2 m apart), further out wider)
+@vertex fn vsG(@builtin(vertex_index) i: u32) -> VO {
+  var o: VO;
+  let c = i / 6u; let k = i % 6u;
+  let cx = array<u32, 6>(0u, 1u, 0u, 1u, 1u, 0u); let cz = array<u32, 6>(0u, 0u, 1u, 0u, 1u, 1u);
+  let q = vec2f(f32(c % ${SURFG}u + cx[k]), f32(c / ${SURFG}u + cz[k])) / ${SURFG}. * 2. - 1.;
+  let w = q * (.12 + .88 * abs(q));
+  o.wp = vec3f(g.cam.x + w.x * 900., 0., g.cam.z + w.y * 900.);
+  o.wp.y = pinWave(o.wp.xz).x;
+  o.cp = g.vp * vec4f(o.wp, 1.);
+  return o;
+}
 // The sky seen with the head out of the water. Clouds are painted on the dome, in (direction round the horizon, height
 // above it): ranks of cumulus with flat bases, far off and low over the sea. Their noise is the detail texture, which
 // tiles round the horizon.
@@ -1647,7 +1763,138 @@ fn bank(az: f32, y: f32, base: f32, hk: f32, sd: f32, sc: f32) -> vec2f {
   return vec2f(ss(.0, .1, d) * ss(-.02, .05, f), f);
 }
 // a fixed hash for the cumulus turrets (each world its own: CLOUDC)
+// ---- the night sky, in the picture's own light (shown at NIGHTX: so divided by it here) ----
+// The moon, where the sun is by day (g.sun): full and high, or a thin crescent low over the sea with the faint light
+// of the earth on the rest of it; a glow round it. Stars on a cube round you, in three layers (a few bright, more
+// fainter, a dust of the faintest), each its own colour from blue-white to orange, twinkling the more the lower they
+// are. The Milky Way across the sky, the other side from the moon: brighter and warmer to its core, with dark lanes of
+// dust along it, more faint stars in it. Shooting stars now and then. The clouds lit by the moon, dark against the stars.
+// With the full moon the sky is paler and bluer, only the brighter stars show and the Milky Way all but goes.
+fn nh3(p: vec3f) -> vec3f { var q = fract(p * vec3f(.1031, .1030, .0973)); q += dot(q, q.yxz + 33.33); return fract((q.xxy + q.yxx) * q.zyx); }
+fn cubeF(rd: vec3f) -> vec3f {
+  let a = abs(rd);
+  if (a.x >= a.y && a.x >= a.z) { return vec3f(rd.y / a.x, rd.z / a.x, select(1., 0., rd.x > 0.)); }
+  if (a.y >= a.z) { return vec3f(rd.x / a.y, rd.z / a.y, select(3., 2., rd.y > 0.)); }
+  return vec3f(rd.x / a.z, rd.y / a.z, select(5., 4., rd.z > 0.));
+}
+// one layer of stars: N cells across each face, a star in dens of them; b0, b1 how bright (the brightest few the most)
+fn starL(rd: vec3f, N: f32, dens: f32, b0: f32, b1: f32, pa: f32) -> vec3f {
+  let f = cubeF(rd); let P = f.xy * N; let c = floor(P);
+  let h = nh3(vec3f(c, f.z * 31.7 + N));
+  if (h.x > dens) { return vec3f(0.); }
+  let j = nh3(vec3f(c + 7.1, f.z + N * 1.3));
+  let d = length(P - (c + .25 + .5 * j.xy)) / N * (1. + .5 * dot(f.xy, f.xy));
+  let b = b0 + b1 * pow(h.y, 5.);
+  let tw = 1. + (.04 + .2 * ss(.4, .0, rd.y)) * (.6 * sin(g.cam.w * (11. + 7. * j.z) + h.z * 60.) + .4 * sin(g.cam.w * (19.3 + 9. * h.x) + h.z * 23.));
+  let col = mix(mix(vec3f(1., .72, .48), vec3f(1., .97, .92), ss(.0, .35, h.z)), vec3f(.72, .84, 1.), ss(.55, 1., h.z));
+  return col * b * tw * exp(-d * d / (pa * pa));
+}
+// the real stars (stars.js): those listed in this direction's cell, each a point of its own colour, as bright as its
+// magnitude says (times g.td.w, the Stars setting); under the full moon only those brighter than magnitude 3.5 show
+fn realStars(rd: vec3f, pa: f32) -> vec3f {
+  let f = cubeF(rd); let N = ${STAR_N}.;
+  let cc = min(floor((f.xy * .5 + .5) * N), vec2f(N - 1.));
+  let ci = i32(f.z * N * N + cc.y * N + cc.x);
+  let hd = textureLoad(tSt, vec2i(ci % ${STAR_W}, ci / ${STAR_W}), 0);
+  let lim = select(5.8, 3.6, ${MOON === 1});
+  var acc = vec3f(0.);
+  for (var k = 0; k < min(i32(hd.y), 16); k++) {
+    let ti = i32(hd.x) + k * 2;
+    let a = textureLoad(tSt, vec2i(ti % ${STAR_W}, ti / ${STAR_W}), 0); let b = textureLoad(tSt, vec2i((ti + 1) % ${STAR_W}, (ti + 1) / ${STAR_W}), 0);
+    let m = a.w;
+    let fl = 3. * pow(10., -.4 * m) * ss(lim + .4, lim - .6, m);
+    let r = pa * (1. + .35 * sat(1.5 - m));
+    let d = length(rd - a.xyz);
+    // (its twinkle: a small, quick, irregular flicker, a few per cent overhead, stronger low over the horizon where its
+    // light crosses more air; three quick waves out of step, never a steady pulse)
+    let fq = fract(b.w * .618);
+    let tw = 1. + (.04 + .2 * ss(.4, .0, rd.y)) * (.5 * sin(g.cam.w * (11. + 7. * fq) + b.w * 1.7) + .3 * sin(g.cam.w * (19.3 + 9. * fract(b.w * .371)) + b.w * 4.1) + .2 * sin(g.cam.w * (6.1 + 3. * fq) + b.w * .3));
+    acc += b.rgb * fl * tw * (exp(-d * d / (r * r)) + .04 * exp(-d / (r * 4.)) * sat(1. - m) * ss(.0098, .005, d)); // (the halo kept within the cells it is listed in)
+  }
+  return acc;
+}
+fn nightSky(rd: vec3f) -> vec3f {
+  let FULL = ${MOON === 1};
+  let y = max(rd.y, 0.);
+  let pa = 1.1 * g.up.w * 2. * g.res.w;   // (a pixel's angle)
+  // the sky's own glow: deep blue overhead, a little lighter down to the horizon (the airglow); paler and bluer under
+  // the full moon, more so round it
+  var c = nightBase(rd) * ${NIGHTX};
+  let L = g.sun.xyz; let mu = max(dot(rd, L), 0.);
+  // the Milky Way: a band round the sky, its pole level with the horizon the way the moon is (so it arches high
+  // across the sky, the other side), its core low on one side
+  // (it rises from the horizon a quarter of the way round from the moon, arches 50 degrees up over the sky facing away
+  // from it and goes down the other side; its core low over the sea where it rises)
+  // (where it really is in that sky, stars.js)
+  let mwP = vec3f(${MW_POLE.map((v) => v.toFixed(5)).join(', ')});
+  let gc = vec3f(${MW_CORE.map((v) => v.toFixed(5)).join(', ')});
+  let b2 = cross(mwP, gc);
+  let lat = asin(clamp(dot(rd, mwP), -1., 1.)); let lon = atan2(dot(rd, b2), dot(rd, gc));
+  let core = exp(-lon * lon / .8);
+  let w = .1 + .13 * core;
+  let band = exp(-pow(lat / w, 2.));
+  let n1 = textureSampleLevel(tD, sR, vec2f(lon * .32, lat * 1.3 + .37), 1.).a;
+  let n2 = textureSampleLevel(tD, sR, vec2f(lon * 1.1 + .2, lat * 4.2 + .71), 0.).a;
+  let n3 = textureSampleLevel(tD, sR, vec2f(lon * .7 + .5, lat * 2.6 + .13), 0.).a;
+  var mw = band * (.3 + .7 * n1) * (.55 + .45 * n2) * (1. + 2.4 * core);
+  mw *= 1. - .8 * ss(.45, .7, n3) * exp(-pow((lat - .02 * sin(lon * 3.)) / (w * .35), 2.));   // (the dark lanes of dust)
+  c += mix(vec3f(.62, .7, .9), vec3f(1., .84, .64), core) * mw * select(.13, .01, FULL) * ss(.0, .08, y) * (.5 + .5 * g.td.w);
+  // the stars
+  let up = ss(-.01, .06, rd.y);
+  // (as many as the eye sees on a dark night: some 350 bright, 3000 fainter, and the faintest dust thickest along the
+  // Milky Way; under the full moon only the bright ones, dimmed)
+  // (the real ones; then, too faint to name, a scatter of fainter ones, thickest along the Milky Way)
+  var st = realStars(rd, pa);
+  if (!FULL) { st += starL(rd, 40., .3, .012, .03, pa) + starL(rd, 110., .1 + .55 * band, .01, .025, pa); }
+  c += st * g.td.w * up * (1. - select(0., .7 * ss(.85, .99, mu), FULL));
+  // shooting stars: two at most at once, now and then (every 7 s or so; under the full moon rarely), a short bright
+  // streak falling across the sky
+  let P = select(7., 30., FULL);
+  for (var k = 0; k < 2; k++) {
+    let tt = g.cam.w + f32(k) * P * .5; let id = floor(tt / P); let ft = (tt / P - id) * P;
+    let h = nh3(vec3f(id, f32(k) * 9.1, 4.2)); let h2 = nh3(vec3f(id + 3.7, 1.9, f32(k)));
+    let dur = .45 + .6 * h.x;
+    if (ft < dur && h2.z > select(.25, .5, FULL)) {
+      let az = h.y * TAU; let el = .45 + .6 * h.z;
+      let s0 = vec3f(cos(el) * cos(az), sin(el), cos(el) * sin(az));
+      let T = normalize(cross(s0, normalize(vec3f(h2.x - .5, .0, h2.y - .5) + vec3f(0., 1e-3, 0.))) - s0 * .2 + vec3f(0., -.35, 0.));
+      let Ln = .12 + .2 * h2.x; let u = ft / dur;
+      let q = rd - s0; let al = dot(q, T); let pr = length(q - T * al - s0 * dot(q, s0));
+      let tl = .3;
+      let a0 = Ln * (u - tl); let a1 = Ln * u;
+      let along = ss(a0, a1, al) * step(al, a1 + pa);
+      c += vec3f(.85, 1., .9) * 3. * along * along * exp(-pr * pr / (pa * pa * 1.4)) * sin(u * 3.1416) * up;
+    }
+  }
+  // the moon: its disc. The full moon as the tropics show it low over the sea, huge (some five times its true size: the
+  // eye's own illusion, made real) and a little golden, its real face; seen from the south, upside down against the
+  // view from the north. The thin moon smaller (twice its size), lit from the side, the earth's faint light on the rest
+  let MR = select(.0085, .022, FULL);
+  let e1 = normalize(cross(L, vec3f(0., 1., 0.))); let e2 = cross(e1, L);
+  let mp = vec2f(dot(rd, e1), dot(rd, e2)) / MR; let mr = length(mp);
+  if (FULL && mr < 1.15 && dot(rd, L) > 0.) {   // (no moon in the starry sky)
+    let nz = sqrt(max(1. - mr * mr, 0.)); let nn = vec3f(mp, nz);
+    // (its face from NASA's map, stars.js: turned round, as the south sees it)
+    let q = -mp;
+    let qc = q * min(1., .985 / max(mr, 1e-4));   // (never past its rim)
+    let alb = textureSampleLevel(tMn, sC, vec2f(qc.x * .5 + .5, .5 - qc.y * .5), 0.).r * 2.;
+    let lit = select(ss(-.05, .08, dot(nn, normalize(vec3f(.78, -.42, -.46)))), 1., FULL);
+    let disc = ss(1. + pa / MR, 1. - pa / MR, mr);   // (its edge a pixel soft)
+    let tint = select(vec3f(1., .97, .9), vec3f(1., .9, .74), FULL);
+    let mc = tint * alb * (.88 + .12 * nz) * select(4., 1.25, FULL) * (lit + .025 * (1. - lit));   // (the full moon's face not so bright that its seas wash out)
+    c = mix(c, mc, disc);
+  }
+  // the clouds (the same as by day), lit by the moon, dark against the sky beyond
+  let az2 = atan2(rd.z, rd.x) / TAU + g.cam.w * .00012;
+  let da = fract(az2 - ${CLOUDC} + .5) - .5;
+  if (abs(da) < ${CLA} && y < ${CLY}) {
+    let cl = textureSampleLevel(tC, sC, vec2f(da / ${CLA} * .5 + .5, 1. - y / ${CLY}), 0.) * ss(${CLA}, ${CLA} * .9, abs(da));
+    c = c * (1. - cl.a) + cl.rgb * select(.022, .14, FULL) * (1. + 1.5 * pow(mu, 8.));
+  }
+  return c / ${NIGHTX};
+}
 fn sky(rd: vec3f) -> vec3f {
+  if (${NIGHT}) { return nightSky(rd); }
   let y = max(rd.y, 0.);
   // the sky: a deep blue overhead, paler down to a hazy, almost white horizon, glowing round the sun
   var c = mix(vec3f(.60, .76, .94), vec3f(.03, .22, .78), 1. - exp(-y * 4.)) * 1.5;
@@ -1725,12 +1972,26 @@ fn seaTop(wp: vec3f, V: vec3f, d: f32, s: vec2f) -> vec4f {
   let sh = max(1. - m.b, .45 * exp((sandH(wp.xz) + 30.) / 45.));
   let body = mix(vec3f(.008, .075, .21), vec3f(.02, .40, .44) * (1. + .9 * m.a), sh) * 1.25;
   var c = sky(normalize(R)) * fr + body * (1. - fr) * (1. - TR) * ${UWL}; // (the water's light, as bright as under it)
-  c += vec3f(1., .95, .85) * pow(max(dot(normalize(R), g.sun.xyz), 0.), 260.) * 5.;
+  c += vec3f(1., .95, .85) * pow(max(dot(normalize(R), g.sun.xyz), 0.), 260.) * ${NIGHT ? 0 : 5}.; // (the sun's broad glint; by night the moon's glitter below instead)
   // (far off the waves are too small to see and the sea, seen so slantwise, is a mirror: the sky and its clouds
   // reflected right down to the horizon, a little hazed with distance)
   let hz = ss(100., 2200., d) * .9;
   let mir = sky(normalize(vec3f(V.x, max(-V.y, .0005), V.z))) * .92;
   c = mix(c, mix(mir, sky(normalize(vec3f(V.x, .0, V.z))), ss(1500., 12000., d) * .35), hz);
+  // (by night, the moon's glitter on the water: every wave facet tilted to throw its light at you, a path of light from
+  // under the moon to your feet, gold-silver, long and narrow with the moon low, as the sun's at sunset (the waves'
+  // tilts as a calm sea has them, after Cox and Munk); close by broken into sparkles)
+  if (${NIGHT && MOON === 1}) {   // (the full moon only: the starry night has no moon)
+    let H = normalize(g.sun.xyz - V);
+    let t2 = (H.x * H.x + H.z * H.z) / max(H.y * H.y, 1e-4); let sg = .007;
+    // (that only where each pixel holds many waves, far out; near you the glitter is the waves themselves: each small
+    // ripple tilted just so flashes the moon at you)
+    let far = ss(60., 300., d);
+    c += vec3f(1., .9, .74) * min(select(.0015, .006, ${MOON === 1}) * exp(-t2 / sg) / (sg * 4. * max(-V.y, .02)), 2.) / ${NIGHTX} * far;
+    let rp = vec2f(textureSampleLevel(tW, sR, wp.xz / 1.1 + vec2f(g.cam.w * .045, 0.), 0.).b, textureSampleLevel(tW, sR, wp.zx / .8 + vec2f(.3, g.cam.w * .037), 0.).b) - .5;
+    let ns = normalize(n + vec3f(rp.x, 0., rp.y) * .35);
+    c += vec3f(1., .9, .74) * pow(max(dot(reflect(V, ns), g.sun.xyz), 0.), 700.) * select(6., 24., ${MOON === 1}) / ${NIGHTX} * (1. - far);
+  }
   return vec4f(c, (1. - fr) * (1. - hz) * TR);
 }
 @fragment fn fs(i: VO) -> @location(0) vec4f {
@@ -2023,7 +2284,7 @@ fn sat3(x: vec3f) -> vec3f { return clamp(x, vec3f(0.), vec3f(1.)); }
   c = mix(c, bl, .06) + bl * .03;
   c *= g.mis.x;
   // breaking the surface: a wash of bright water over the lens
-  c = mix(c, vec3f(.55, .85, .9) + c * .5, ss(.16, .0, abs(g.cam.y + .04)) * .8);
+  c = mix(c, vec3f(.55, .85, .9) * ${NIGHT ? NIGHTX * 1.5 : 1} + c * .5, ss(.16, .0, abs(g.cam.y + .04)) * .8);
   let q = uv - .5;
   c *= 1. - dot(q, q) * .55;
   c = tmap(c);
@@ -2032,6 +2293,9 @@ fn sat3(x: vec3f) -> vec3f { return clamp(x, vec3f(0.), vec3f(1.)); }
   c *= l / max(l0, 1e-4);
   c = mix(c, vec3f(l), ss(.55, 1., l) * .1);
   c = mix(vec3f(l), c, .93) + vec3f(.008, .002, 0.);
+  // (by night: what is dim loses its colour and goes blue-grey, as the eye sees in the dark; what the torch lights
+  // keeps its colours)
+  if (${NIGHT}) { c = mix(vec3f(l) * vec3f(.80, .93, 1.12), c, mix(${MOON ? 0.78 : 0.62}, 1., ss(.16, .5, l))); } // (the night sky keeps its blue)
   c = pow(max(c, vec3f(0.)), vec3f(1. / 2.2));
   let n = ign(fc.xy) + ign(fc.xy + 37.) - 1.;
   return vec4f(c + n / 255., 1.);
