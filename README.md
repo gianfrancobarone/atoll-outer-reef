@@ -335,6 +335,31 @@ Some easy first tweaks:
 
 ## Changelog
 
+### v1.3 (in progress, the `v1.3` branch)
+
+Since v1.2 (commit `705c04f`):
+
+- **The studio** (`studio.html`, with the game in the middle and four tabs round it):
+  - **Fish editor:** every reef fish species and every big creature (blacktip and grey reef shark, dragonfish, blue
+    marlin, humpback, spinner dolphin, manta ray), shaped in side, top and front views with handles wherever a part
+    shows, their colours, look and shader live. Every mouth is editable, read by both the shader and the mesh (the reef
+    fish's lips can be raised in the mesh too). A reference photo can sit behind each view to draw over. Export gives the
+    changes as a file to bring into the source.
+  - **Fish viewer:** any species alone or as a school, tried live.
+  - **Sound editor:** the game's sounds tuned by ear.
+  - **Behaviours:** the paths and settings of every swimmer (reef fish schools, blacktips, mantas, the grey reef shark,
+    and the rules of the whales, marlin, sardines, dolphins and deep fish): waypoints from above, depths from the side,
+    a second path with a chance to switch to it, clones of reef fish schools; downloaded as a file for the source.
+- **Reef fish species on Ultra:** the old reef fish replaced by ten species, each with its own shape, colours and
+  swimming: tang, yellow tang, anthias, fusilier, chromis, goatfish, scad, naso, barracuda and, new, the **bigeye
+  trevally**, milling in the two big schools off the reef edge.
+- **Blacktips** follow fixed paths, read as data: three reef circles that take their figure-eight now and then (a
+  chance of 0.3 a lap), the lagoon ring, and the lagoon ring the other way, rising to the surface.
+- **The night sky** (developer mode, key 8: full moon or starry) and the **pinnacle** (a test, scene 7).
+- **The dive stays on screen** when the mouse is let go (another app, a screenshot): a click takes it back, Esc opens
+  the menu.
+- **The time of day** lasts the visit only: a night tried once no longer stays.
+
 ### v1.2
 
 Since v1.1 (commit `a2d1a15`):
