@@ -152,7 +152,8 @@ sharks and the sardines are put away.
   read it: the reef fish's lips (their `rfLips` line and thickness, kept the same as `geo.mouth`, whose `lip` adds lips
   to the mesh too), the blacktip's U under the head and the jaw's hinge, the dolphin's mouth line and the crease between
   its jaws (`DLK.mouth`), the manta's slit across its head (cut into the mesh by `d`), the dragonfish's and humpback's
-  mouth lines, the marlin's jaws.
+  mouth lines, the marlin's jaws. A reference picture can sit behind each of the three views (loaded, pasted or dropped on
+  it; moved, scaled, turned and flipped; kept for next time), to draw the fish over a photo.
 - **Fish viewer:** pick a creature and get its own actions: the dolphin's leaps, the blacktip's surface swim, a reef
   species alone or as a school on the reef (scared by a passing shark or manta, its school settings tried live), the
   splash sounds, slow motion, and the things that come by out in the world (whales, marlin, sharks, dolphins, sardines).

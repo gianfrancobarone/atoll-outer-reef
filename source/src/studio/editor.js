@@ -21,6 +21,20 @@
 <div class="scroll fe-tab" id="tab-shape">
   <p class="n">The side, front and top views are under the scene. <b>Select:</b> click a point; Shift+click adds / removes; drag on empty space: a box (Shift adds, Alt removes); Ctrl+A all in the view under the mouse; Esc clears. <b>Move:</b> drag a selected point, or the arrow keys (Shift: bigger steps). <b>S</b> scale / <b>R</b> rotate round the selection's centre (click or Enter keeps, Esc cancels). Double-click a line adds a point, right-click removes one, Ctrl+Z undoes. The yellow diamonds are the section stations: drag them along the fish, click one to edit it in the front view.</p>
   <div style="display:flex;gap:8px;align-items:center;margin:6px 0 10px"><label style="display:flex;gap:4px"><input type="checkbox" id="fe-soft">Soft selection (O)</label><span>radius</span><input type="range" id="fe-softr" min=".005" max=".3" step=".005" style="width:110px"><output></output></div>
+  <h4 style="margin:10px 0 4px">Reference picture</h4>
+  <p class="n">A photo behind a view, to draw the fish over. Load one, paste one (Ctrl+V) or drop one on a view. With <b>Move picture</b> on, dragging in that view moves the picture, the wheel scales it, Shift+wheel turns it. It stays with the view's zoom and pan, and is kept for next time (per view).</p>
+  <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:4px 0">
+    <select id="fe-bgv"><option value="side">Side view</option><option value="top">Top view</option><option value="front">Front view</option></select>
+    <button class="b" id="fe-bgload">Load…</button><input type="file" id="fe-bgfile" accept="image/*" hidden>
+    <button class="b" id="fe-bgfit">Fit to the fish</button><button class="b" id="fe-bgclear">Remove</button>
+  </div>
+  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:4px 0 10px">
+    <label style="display:flex;gap:4px"><input type="checkbox" id="fe-bgmove">Move picture</label>
+    <label style="display:flex;gap:4px"><input type="checkbox" id="fe-bgflip">Flip</label>
+    <label style="display:flex;gap:4px"><input type="checkbox" id="fe-bgon" checked>Show</label>
+    <span>opacity</span><input type="range" id="fe-bgop" min=".05" max="1" step=".05" style="width:90px">
+  </div>
+  <div id="fe-bgnums" style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px"></div>
   <div id="fe-nums"></div>
 </div>
 <div class="scroll fe-tab" id="tab-colours" hidden><p class="n">Every colour written in this species' shader, by where it is used. Changes show at once.</p><div id="fe-cols"></div></div>
@@ -363,7 +377,50 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     const hb = P === FV && mode === 'reef' ? 62 : 0; P.s = Math.min((w - 30) / (x1 - x0 || .1), (h - 40 - hb) / (y1 - y0 || .1)); P.cx = w / 2 - (x0 + x1) / 2 * P.s; P.cy = (h + 16 - hb) / 2 + (y0 + y1) / 2 * P.s;
   };
   const toS = (P, x, y) => [P.cx + x * P.s, P.cy - y * P.s], toM = (P, sx, sy) => [(sx - P.cx) / P.s, (P.cy - sy) / P.s];
-  const begin = P => { fit(P); const c = P.c.getContext('2d'); c.setTransform(P.d, 0, 0, P.d, 0, 0); c.fillStyle = '#0b1a24'; c.fillRect(0, 0, P.c.width, P.c.height); grid(c, P); return c; };
+  const begin = P => { fit(P); const c = P.c.getContext('2d'); c.setTransform(P.d, 0, 0, P.d, 0, 0); c.fillStyle = '#0b1a24'; c.fillRect(0, 0, P.c.width, P.c.height); bgDraw(c, P); grid(c, P); return c; };
+  // ---- the reference picture behind a view: B { img, x, y (its centre, in the fish's units), w (its width), rot, op,
+  // flip, on }, one per view; kept in localStorage (scaled down to 1600 px) with its placing, for next time
+  const BG = {}, bgKey = (n) => 'atollStudioBg.' + n;
+  function bgDraw(c, P) {
+    const B = BG[P.name]; if (!B || !B.img || !B.on || !(P.s > 0)) return;
+    const [sx, sy] = toS(P, B.x, B.y), w = B.w * P.s, h = w * B.img.height / B.img.width;
+    c.save(); c.globalAlpha = B.op; c.translate(sx, sy); c.rotate(-B.rot); c.scale(B.flip ? -1 : 1, 1); c.drawImage(B.img, -w / 2, -h / 2, w, h); c.restore();
+  }
+  const bgSave = (n) => { const B = BG[n]; try { if (!B) { localStorage.removeItem(bgKey(n)); return; } localStorage.setItem(bgKey(n), JSON.stringify({ src: B.src, x: B.x, y: B.y, w: B.w, rot: B.rot, op: B.op, flip: B.flip, on: B.on })); } catch { /* (too big for the storage: kept this session only) */ } };
+  function bgSet(n, src, keep) {
+    const img = new Image();
+    img.onload = () => {
+      // (scaled down to 1600 px, as a JPEG, so it fits in the storage)
+      let data = src;
+      if (!keep && (img.width > 1600 || img.height > 1600 || src.length > 1.5e6)) { const k = 1600 / Math.max(img.width, img.height), cv = document.createElement('canvas'); cv.width = Math.round(img.width * Math.min(1, k)); cv.height = Math.round(img.height * Math.min(1, k)); cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); data = cv.toDataURL('image/jpeg', .85); }
+      // (fish photos are taken head-left, the editor's views head-right: side and top pictures start flipped)
+      const B = BG[n] = { ...(keep || { x: 0, y: 0, w: n === 'front' ? .4 : 1.2, rot: 0, op: .5, flip: n !== 'front', on: true }), img, src: data };
+      if (!keep) bgFitTo(n, B);
+      if (data !== src) { const im2 = new Image(); im2.onload = () => { B.img = im2; redraw(); }; im2.src = data; }
+      bgSave(n); bgUI(); redraw();
+    };
+    img.src = src;
+  }
+  // (fit: the picture's width to the fish's length (side, top) or depth (front), centred; then line it up by hand)
+  function bgFitTo(n, B) {
+    const P = VIEWS.find((v) => v.name === n), H = P.hl(); if (!H.length) return;
+    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const h of H) { const [x, y] = h.get(); x0 = min(x0, x); x1 = max(x1, x); y0 = min(y0, y); y1 = max(y1, y); }
+    if (n === 'top') { y1 = max(y1, -y0); y0 = -y1; }
+    const ar = B.img.width / B.img.height, w = max(x1 - x0, (y1 - y0) * ar);
+    B.x = (x0 + x1) / 2; B.y = (y0 + y1) / 2; B.w = +(w * 1.08).toFixed(4); B.rot = 0;
+  }
+  const bgCur = () => $('fe-bgv').value;
+  function bgUI() {
+    const B = BG[bgCur()]; $('fe-bgop').value = B ? B.op : .5; $('fe-bgflip').checked = !!(B && B.flip); $('fe-bgon').checked = !B || B.on;
+    const box = $('fe-bgnums'); box.innerHTML = ''; if (!B) return;
+    for (const [k, lab, st] of [['x', 'x', .005], ['y', 'y', .005], ['w', 'width', .01], ['rot', 'turn (°)', 1]]) {
+      const l = document.createElement('label'), i = document.createElement('input'); l.style.cssText = 'display:flex;gap:3px;align-items:center'; l.append(lab, i);
+      i.type = 'number'; i.step = st; i.style.width = '72px'; i.value = k === 'rot' ? +(B.rot * 180 / PI).toFixed(1) : +B[k].toFixed(4);
+      i.onchange = () => { const v = +i.value; if (!isFinite(v)) return; if (k === 'rot') B.rot = v * PI / 180; else B[k] = k === 'w' ? max(.01, v) : v; bgSave(bgCur()); redraw(); };
+      box.append(l);
+    }
+  }
+  const bgFile = (f, n) => { if (!f || !/^image\//.test(f.type)) return; const r = new FileReader(); r.onload = () => { $('fe-bgv').value = n; bgSet(n, r.result); }; r.readAsDataURL(f); };
   const grid = (c, P) => { c.strokeStyle = 'rgba(255,255,255,.06)'; c.lineWidth = 1; const st = P === FV ? .02 : .1; for (let k = -30; k <= 30; k++) { const [sx] = toS(P, k * st, 0); c.beginPath(); c.moveTo(sx, 0); c.lineTo(sx, 4000); c.stroke(); } const [, sy] = toS(P, 0, 0); c.strokeStyle = 'rgba(255,255,255,.15)'; c.beginPath(); c.moveTo(0, sy); c.lineTo(4000, sy); c.stroke(); if (P === FV) { const [sx] = toS(P, 0, 0); c.beginPath(); c.moveTo(sx, 0); c.lineTo(sx, 4000); c.stroke(); } };
   const poly = (c, P, pts, col, close, dash) => { if (!pts || pts.length < 2) return; c.beginPath(); pts.forEach((p, k) => (k ? c.lineTo(...toS(P, ...p)) : c.moveTo(...toS(P, ...p)))); if (close) c.closePath(); c.setLineDash(dash || []); c.strokeStyle = col; c.lineWidth = 1.2; c.stroke(); c.setLineDash([]); };
   const label = (c, t) => { c.fillStyle = 'rgba(255,255,255,.5)'; c.font = '11px system-ui'; c.fillText(t, 8, 14); };
@@ -941,6 +998,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
       if (!P.s) { redraw(); return; } // (not fitted yet: nothing to pick)
       const [sx, sy] = pos(e), m = toM(P, sx, sy); lastV = P;
       if (op && (op.type === 'scale' || op.type === 'rotate')) { if (e.button === 0) { op = null; afterShape(true); } else cancelOp(); return; }
+      const Bg = BG[P.name]; if (e.button === 0 && $('fe-bgmove').checked && Bg && Bg.img) { $('fe-bgv').value = P.name; bgUI(); op = { type: 'bg', P, sx, sy, x: Bg.x, y: Bg.y }; P.c.setPointerCapture(e.pointerId); return; } // (moving the reference picture)
       const h = panOn() ? null : near(P, sx, sy);
       if (e.button === 2 && h && h.list && h.list.length > (h.grp === 'sect' ? 1 : 2)) { snap(); h.list.splice(h.list.indexOf(h.id), 1); selS.delete(h.id); afterShape(true); return; }
       if (e.button === 1 || e.button === 2 || (e.button === 0 && panOn())) { op = { type: 'pan', P, sx, sy, cx: P.cx, cy: P.cy }; P.c.setPointerCapture(e.pointerId); return; }
@@ -959,6 +1017,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
       if (!op) { const h = near(P, sx, sy); if (h !== hot) { hot = h; redraw(); } return; }
       if (op.P !== P) return;
       if (op.type === 'pan') { P.cx = op.cx + sx - op.sx; P.cy = op.cy + sy - op.sy; redraw(); }
+      else if (op.type === 'bg') { const B = BG[P.name]; B.x = op.x + (sx - op.sx) / P.s; B.y = op.y - (sy - op.sy) / P.s; redraw(); }
       else if (op.type === 'box') { op.x1 = sx; op.y1 = sy; redraw(); }
       else applyOp(m);
     });
@@ -971,14 +1030,24 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
         selV = P; op = null; redraw(); return;
       }
       if (op.type === 'move') { op = null; afterShape(true); return; }
+      if (op.type === 'bg') { op = null; bgSave(P.name); bgUI(); return; }
       if (op.type === 'pan') op = null;
     });
     P.c.addEventListener('wheel', e => {
       e.preventDefault();
       if (e.altKey) { soft.r = Math.max(.005, Math.min(.5, soft.r * Math.exp(-e.deltaY * .002))); softUI(); redraw(); return; }
+      const Bg = BG[P.name];
+      if ($('fe-bgmove').checked && Bg && Bg.img) { // (the reference picture: the wheel scales it round the mouse, Shift+wheel turns it)
+        const dy = e.deltaY || e.deltaX, [sx, sy] = pos(e), [mx, my] = toM(P, sx, sy);
+        if (e.shiftKey) Bg.rot += dy * .0008; else { const k = Math.exp(-dy * .0012); Bg.w *= k; Bg.x = mx + (Bg.x - mx) * k; Bg.y = my + (Bg.y - my) * k; }
+        $('fe-bgv').value = P.name; clearTimeout(bgT); bgT = setTimeout(() => { bgSave(P.name); bgUI(); }, 250); redraw(); return;
+      }
       const [sx, sy] = pos(e), [x, y] = toM(P, sx, sy), k = Math.exp(-e.deltaY * .0015); P.s *= k; P.cx = sx - x * P.s; P.cy = sy + y * P.s; redraw();
     }, { passive: false });
+    P.c.addEventListener('dragover', (e) => e.preventDefault());
+    P.c.addEventListener('drop', (e) => { e.preventDefault(); bgFile(e.dataTransfer.files[0], P.name); }); // (a picture dropped on a view: its reference)
     P.c.addEventListener('dblclick', e => {
+      if ($('fe-bgmove').checked) return;
       // add a point on the nearest segment of a point list (a section: between its points, or after the top / before the bottom)
       const [sx, sy] = pos(e); let best = null, bd = 10;
       const lists = new Set(P.hl().filter(h => h.list).map(h => h.list));
@@ -1022,6 +1091,23 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   function softUI() { $('fe-soft').checked = soft.on; $('fe-softr').value = soft.r; $('fe-softr').nextElementSibling.textContent = soft.r.toFixed(3); }
   $('fe-soft').onchange = () => { soft.on = $('fe-soft').checked; redraw(); };
   $('fe-softr').oninput = () => { soft.r = +$('fe-softr').value; softUI(); redraw(); };
+  // (the reference picture's controls; Ctrl+V pastes a picture into the view under the mouse, or the one chosen)
+  let bgT = 0;
+  $('fe-bgload').onclick = () => $('fe-bgfile').click();
+  $('fe-bgfile').onchange = () => { bgFile($('fe-bgfile').files[0], bgCur()); $('fe-bgfile').value = ''; };
+  $('fe-bgv').onchange = bgUI;
+  $('fe-bgfit').onclick = () => { const n = bgCur(), B = BG[n]; if (!B) return; bgFitTo(n, B); bgSave(n); bgUI(); redraw(); };
+  $('fe-bgclear').onclick = () => { const n = bgCur(); delete BG[n]; bgSave(n); bgUI(); redraw(); };
+  $('fe-bgop').oninput = () => { const n = bgCur(), B = BG[n]; if (!B) return; B.op = +$('fe-bgop').value; clearTimeout(bgT); bgT = setTimeout(() => bgSave(n), 250); redraw(); };
+  $('fe-bgflip').onchange = () => { const n = bgCur(), B = BG[n]; if (!B) return; B.flip = $('fe-bgflip').checked; bgSave(n); redraw(); };
+  $('fe-bgon').onchange = () => { const n = bgCur(), B = BG[n]; if (!B) return; B.on = $('fe-bgon').checked; bgSave(n); redraw(); };
+  document.addEventListener('paste', (e) => {
+    if (SX.cur() !== 'editor' || /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)) return;
+    const it = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith('image/')); if (!it) return;
+    e.preventDefault(); bgFile(it.getAsFile(), mouseV ? mouseV.name : bgCur());
+  });
+  for (const P of VIEWS) { try { const o = JSON.parse(localStorage.getItem(bgKey(P.name)) || 'null'); if (o && o.src) bgSet(P.name, o.src, o); } catch {} }
+  bgUI();
   function stBar() {
     $('stbar').hidden = !!BC;
     const has = stations().length > 0;
