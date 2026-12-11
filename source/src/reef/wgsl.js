@@ -75,6 +75,18 @@ fn rfMouth(q: vec2f, tip: vec2f, corner: vec2f, bend: f32, th: f32) -> vec4f {
   let hi = (ss(.0018 + aa, .0005, abs(d - w * .6)) + ss(.0018 + aa, .0005, abs(d + w * .55)) * .6) * inx * ss(.3, .6, t);
   return vec4f(gap, up, lo, hi);
 }
+// The gill cover's edge, the same for every species that has one (the studio's editor moves it by its three handles):
+// the curve x(y) through its top end, its bow (any point between) and its bottom end. Returns x: the distance across
+// the edge, + towards the head (on the cover), - behind it; y: 1 between the ends, fading over the last 17% at each
+fn rfGill(q: vec2f, top: vec2f, bow: vec2f, bot: vec2f) -> vec2f {
+  let a = (q.y - bow.y) * (q.y - bot.y) / ((top.y - bow.y) * (top.y - bot.y));
+  let b = (q.y - top.y) * (q.y - bot.y) / ((bow.y - top.y) * (bow.y - bot.y));
+  let c = (q.y - top.y) * (q.y - bow.y) / ((bot.y - top.y) * (bot.y - bow.y));
+  let x = top.x * a + bow.x * b + bot.x * c;
+  let dx = top.x * (2. * q.y - bow.y - bot.y) / ((top.y - bow.y) * (top.y - bot.y)) + bow.x * (2. * q.y - top.y - bot.y) / ((bow.y - top.y) * (bow.y - bot.y)) + bot.x * (2. * q.y - top.y - bow.y) / ((bot.y - top.y) * (bot.y - bow.y));
+  let t = (q.y - bot.y) / (top.y - bot.y);
+  return vec2f((q.x - x) / sqrt(1. + dx * dx), ss(0., .17, t) * ss(1., .83, t));
+}
 // draws the mouth on an albedo: lips in their colour, a soft shadow under the lower lip, a light catch, the dark gap
 fn rfLips(alb: vec3f, q: vec2f, tip: vec2f, corner: vec2f, bend: f32, th: f32, lip: vec3f) -> vec3f {
   let m = rfMouth(q, tip, corner, bend, th);

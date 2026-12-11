@@ -56,8 +56,8 @@ fn rf_trevally(part: i32, q: vec2f, sd: f32, fw: f32) -> RfMat {
     let upf = ss(bk - .05, bk, q.y);
     alb *= 1. - arcs * mix(.06, .3, upf);
     // the gill cover's edge (a faint darker curve) and its black spot on the upper edge
-    let gc = length((q - vec2f(.36, -.01)) * vec2f(1., .55)) - .075;
-    alb *= 1. - .22 * ss(.006, .0015, abs(gc)) * ss(-.12, -.06, q.y);
+    let gl = rfGill(q, vec2f(.3316, .125), vec2f(.2851, -.0322), vec2f(.3161, -.12));
+    alb *= 1. - .22 * ss(.006, .0015, abs(gl.x)) * gl.y;
     alb = mix(alb, vec3f(.03), ss(.009, .006, length((q - vec2f(.29, .052)) * vec2f(1.2, 1.))));
     alb = rfLips(alb, q, vec2f(.4815, -.0285), vec2f(.4173, -.0518), -.0002, .0082, vec3f(.239, .22, .275));   // mouth and lips
     let bel = ss(-.04, -.1, q.y);                                                       // white belly

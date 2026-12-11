@@ -79,9 +79,9 @@ fn rf_barracuda(part: i32, q: vec2f, sd: f32, fw: f32) -> RfMat {
     let ll = ss(.0016, .0004, abs(q.y - (.008 + .004 * ss(.3, .1, q.x)))) * ss(.31, .29, q.x) * ss(-.29, -.26, q.x);
     alb = mix(alb, alb * .6, ll * .6);                                                           // lateral line
     // gill cover: black curved edge and the shadow it casts behind it
-    let gx = .318 - (q.y + .004) * (q.y + .004) * 6.;
-    alb = mix(alb, vec3f(.02, .025, .035), ss(.0026, .0008, abs(q.x - gx)) * ss(.046, .03, abs(q.y)) * .95);
-    alb = mix(alb, alb * .7, ss(.0012, .005, gx - q.x) * ss(.013, .0, gx - q.x) * ss(.046, .03, abs(q.y)));
+    let gl = rfGill(q, vec2f(.303, .046), vec2f(.318, -.004), vec2f(.3074, -.046));
+    alb = mix(alb, vec3f(.02, .025, .035), ss(.0026, .0008, abs(gl.x)) * gl.y * .95);
+    alb = mix(alb, alb * .7, ss(.0012, .005, -gl.x) * ss(.013, .0, -gl.x) * gl.y);
     // the head: dark crown and snout ridge, a dark brow over the eye (the "frown"), the preopercle curve, sensory pores
     // along the lower jaw, the pale underside of the jaw
     let topH = ss(.3, .33, q.x);

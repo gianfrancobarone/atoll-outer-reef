@@ -258,7 +258,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   const VIEWS = [SV, TV, FV];
   const isPt = v => Array.isArray(v) && v.length === 2 && v.every(n => typeof n === 'number');
   const isPts = v => Array.isArray(v) && v.length && v.every(isPt);
-  const COL = { top: '#7fd3ff', bot: '#7fd3ff', dorsal: '#ffb86b', dorsal2: '#ffb86b', anal: '#ffd86b', anal2: '#ffd86b', tail: '#ff7b9c', pec: '#9cff7b', pel: '#c69cff', eye: '#ffffff', mouth: '#ff6b6b', teeth: '#f4f0e0', lure: '#ff7fa0', barbels: '#ffe0a0', wid: '#7fd3ff', sect: '#ffe66b', st: '#ffe66b' };
+  const COL = { top: '#7fd3ff', bot: '#7fd3ff', dorsal: '#ffb86b', dorsal2: '#ffb86b', anal: '#ffd86b', anal2: '#ffd86b', tail: '#ff7b9c', pec: '#9cff7b', pel: '#c69cff', eye: '#ffffff', gill: '#9fe0c8', mouth: '#ff6b6b', teeth: '#f4f0e0', lure: '#ff7fa0', barbels: '#ffe0a0', wid: '#7fd3ff', sect: '#ffe66b', st: '#ffe66b' };
   const FS = () => { const g = SP[sel].geo; delete g._f; return REEF_GEO.shape(g); }; // (the outline functions of the edited fish)
   let curSt = null;                      // the station shown in the front view
   const stations = () => SP[sel].geo.sect || [];
@@ -268,7 +268,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     const g = SP[sel].geo, H = [];
     const walk = (o, path) => {
       for (const k of Object.keys(o)) {
-        if (k === '_f' || k === 'wid' || k === 'sect' || k === 'mouth') continue;
+        if (k === '_f' || k === 'wid' || k === 'sect' || k === 'mouth' || k === 'gill') continue;
         const v = o[k], p = path.concat(k), grp = p[0];
         if (isPts(v)) v.forEach(pt => H.push({ id: pt, grp, list: v, get: () => pt, set: (x, y) => { pt[0] = x; pt[1] = y; } }));
         else if (isPt(v) && (k === 'A' || k === 'B' || k === 'a' || k === 'b' || k === 'at')) H.push({ id: v, grp, get: () => v, set: (x, y) => { v[0] = x; v[1] = y; } });
@@ -288,7 +288,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     // the section stations: a marker under the body at each, drag it along the fish (click: show it in the front view)
     const f = FS();
     for (const st of stations()) H.push({ id: st, grp: 'st', rad: 1, st, get: () => [st.x, f.bot(st.x) - .025], set: x => { st.x = Math.max(f.X0 + .002, Math.min(f.X1 - .002, x)); } });
-    return eyeHandles(lipHandles(H));
+    return gillHandles(eyeHandles(lipHandles(H)));
   }
   // ---- the reef fish's mouth: geo.mouth { tip, corner, bend, th, lip } and the shader's rfLips calls kept the same.
   // Read from the first call when a species is picked (the tip and corner may be named vec2f lets, as the barracuda's);
@@ -343,6 +343,38 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   function eyeDrawTop(c, P) {
     const E = SP[sel].geo.eye; if (!E) return; const f = FS();
     for (const sd of [1, -1]) { const L = []; for (let k = -16; k <= 16; k++) { const a = k / 16 * PI / 2; L.push([E.x + E.r * sin(a), sd * eyeRise(f, E, a)]); } poly(c, P, L, COL.eye); }
+  }
+  // ---- the reef fish's gill cover: its edge, the curve through three points (rfGill: top end, bow, bottom end), in
+  // the shader's rfGill call (the naso's, the barracuda's, the trevally's); kept in geo.gill while editing, read when a
+  // species is picked and written into the call when a handle is let go, as the lips
+  const GILLRE = /rfGill\(\s*q\s*,\s*vec2f\(([^)]*)\)\s*,\s*vec2f\(([^)]*)\)\s*,\s*vec2f\(([^)]*)\)\s*\)/g;
+  function gillRead(k) {
+    const s = SP[k], g = s.geo; if (g.gill) return;
+    GILLRE.lastIndex = 0; const m = GILLRE.exec(s.wgsl); if (!m) return;
+    const [top, bow, bot] = [m[1], m[2], m[3]].map((t) => t.split(',').map(Number));
+    if ([top, bow, bot].some((v) => v.length !== 2 || v.some(isNaN))) return;
+    g.gill = { top, bow, bot }; ORIG[k].geo.gill = clone(g.gill);
+  }
+  function gillWrite() {
+    const G = SP[sel].geo.gill; if (!G) return;
+    const v2 = (q) => `vec2f(${fl(q[0])}, ${fl(q[1])})`;
+    const t = baked().replace(GILLRE, () => `rfGill(q, ${v2(G.top)}, ${v2(G.bow)}, ${v2(G.bot)})`);
+    if (t === SP[sel].wgsl) return;
+    SP[sel].wgsl = t; cols = scan(t); buildCols(); codeStale = true;
+  }
+  // (the curve, as the shader draws it; the three points kept in order from top to bottom and apart, so it stays one)
+  const gillX = (G, y) => { const [T, K, B] = [G.top, G.bow, G.bot]; return T[0] * (y - K[1]) * (y - B[1]) / ((T[1] - K[1]) * (T[1] - B[1])) + K[0] * (y - T[1]) * (y - B[1]) / ((K[1] - T[1]) * (K[1] - B[1])) + B[0] * (y - T[1]) * (y - K[1]) / ((B[1] - T[1]) * (B[1] - K[1])); };
+  function gillHandles(H) {
+    const G = SP[sel].geo.gill; if (!G) return H; const gap = .006;
+    H.push({ id: 'gill.top', grp: 'gill', get: () => G.top, set: (x, y) => { G.top[0] = x; G.top[1] = max(y, G.bow[1] + gap); } },
+      { id: 'gill.bow', grp: 'gill', get: () => G.bow, set: (x, y) => { G.bow[0] = x; G.bow[1] = min(max(y, G.bot[1] + gap), G.top[1] - gap); } },
+      { id: 'gill.bot', grp: 'gill', get: () => G.bot, set: (x, y) => { G.bot[0] = x; G.bot[1] = min(y, G.bow[1] - gap); } });
+    return H;
+  }
+  function gillDraw(c, P) {
+    const G = SP[sel].geo.gill; if (!G) return; const L = [];
+    for (let k = 0; k <= 32; k++) { const y = G.bot[1] + (G.top[1] - G.bot[1]) * k / 32; L.push([gillX(G, y), y]); }
+    poly(c, P, L, COL.gill);
   }
   const lipLine = (M, t) => [M.corner[0] + (M.tip[0] - M.corner[0]) * t, M.corner[1] + (M.tip[1] - M.corner[1]) * t + M.bend * t * (1 - t)];
   function lipHandles(H) {
@@ -477,7 +509,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     if (g.pec) poly(c, P, [g.pec.A, ...g.pec.edge, g.pec.B], COL.pec, true);
     if (g.pel) poly(c, P, [g.pel.A, ...g.pel.edge, g.pel.B], COL.pel, true);
     if (g.eye) { const [sx, sy] = toS(P, g.eye.x, g.eye.y); c.beginPath(); c.arc(sx, sy, g.eye.r * P.s, 0, TAUf); c.strokeStyle = '#fff'; c.stroke(); if (g.eye.pupil != null) ring(c, P, g.eye.x, g.eye.y, g.eye.r * g.eye.pupil, COL.eye); }
-    lipDraw(c, P);
+    lipDraw(c, P); gillDraw(c, P);
     for (const st of stations()) poly(c, P, [[st.x, f.top(st.x) + .01], [st.x, f.bot(st.x) - .02]], st === curSt ? 'rgba(255,230,107,.9)' : 'rgba(255,230,107,.35)', false, [4, 3]);
     dots(c, P);
     label(c, 'Side · click/drag points · Shift+click add to selection · drag empty space: box select (Alt: remove) · S scale · R rotate · O soft · double-click line: add point · right-click: remove · wheel zoom · right-drag pan');
@@ -1098,7 +1130,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   function afterShape(final) {
     const g = geoObj();
     if (final && BC) { if (BC.final) BC.final(); }
-    else if (final) { for (const k of ['top', 'bot', 'wid']) if (g[k]) g[k].sort((a, b) => a[0] - b[0]); if (g.sect) g.sect.sort((a, b) => a.x - b.x); lipsWrite(); eyeWrite(); }
+    else if (final) { for (const k of ['top', 'bot', 'wid']) if (g[k]) g[k].sort((a, b) => a[0] - b[0]); if (g.sect) g.sect.sort((a, b) => a.x - b.x); lipsWrite(); eyeWrite(); gillWrite(); }
     remesh(); pushED(); redraw();
     if (final) { buildNums(); compile(); }
   }
@@ -1346,7 +1378,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   const selectShark = () => selectBig(BIGS[0]);
   function select(k) {
     leave(); mode = 'reef'; BC = null;
-    sel = k; spSel.value = k; lipsRead(k); eyeRead(k); cols = scan(SP[k].wgsl); undo = []; SV.s = TV.s = FV.s = 0; selS.clear(); selV = null; curSt = null; op = null;
+    sel = k; spSel.value = k; lipsRead(k); eyeRead(k); gillRead(k); cols = scan(SP[k].wgsl); undo = []; SV.s = TV.s = FV.s = 0; selS.clear(); selV = null; curSt = null; op = null;
     studioReef(k);
     remesh(); buildNums(); buildCols(); buildLook(); pushED(); refreshCode(); redraw(); compile();
     const b = SP[k].beh; say(`${SP[k].name}: ${Math.round(b.size[0] * 100)}-${Math.round(b.size[1] * 100)} cm. Compiling...`);

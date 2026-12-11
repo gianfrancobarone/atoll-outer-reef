@@ -68,11 +68,10 @@ fn rf_sleekUnicorn(part: i32, q: vec2f, sd: f32, fw: f32) -> RfMat {
     alb = mix(alb, dp, disp);
     // the gill cover (in every colour): a raised flap: a light rim on its edge, a thin dark gap, and a soft grey shadow
     // it casts on the body behind it; the cheek line under the eye, fainter
-    let oe = length((q - vec2f(.37, -.015)) / vec2f(.12, .115));
-    let gz = ss(.37, .3, q.x) * ss(-.125, -.085, q.y);
-    alb = mix(alb, min(alb * 1.25 + .05, vec3f(1.)), ss(.93, .99, oe) * ss(1.0, .985, oe) * gz * .7);   // rim catching the light
-    alb = mix(alb, alb * .35, ss(.012, .0, abs(oe - 1.005)) * gz);                                       // the gap
-    alb = mix(alb, alb * vec3f(.62, .64, .68), ss(1.01, 1.02, oe) * ss(1.2, 1.03, oe) * gz * .8);        // grey shadow behind
+    let gl = rfGill(q, vec2f(.3172, .095), vec2f(.2488, -.008), vec2f(.3171, -.125)); let d = gl.x;
+    alb = mix(alb, min(alb * 1.25 + .05, vec3f(1.)), ss(.0084, .0012, d) * ss(0., .0018, d) * gl.y * .7);   // rim catching the light
+    alb = mix(alb, alb * .35, ss(.00144, .0, abs(d + .0006)) * gl.y);                                      // the gap
+    alb = mix(alb, alb * vec3f(.62, .64, .68), ss(.0012, .0024, -d) * ss(.024, .0036, -d) * gl.y * .8);   // grey shadow behind
     let ce = length((q - vec2f(.39, -.03)) / vec2f(.075, .06));
     alb = mix(alb, alb * .72, ss(.06, .0, abs(ce - 1.)) * ss(.39, .34, q.x) * .45);
     m.alb = alb;
