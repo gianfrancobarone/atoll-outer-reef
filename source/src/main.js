@@ -755,7 +755,9 @@ let LOOK2 = 11, SWIM2 = 6.5, ADJ = 0, swx = 0, swy = 0, swz = 0;
 const tuneText = () => `${ADJ === 0 ? '▸' : ' '}light ${(F[LITE] * 100).toFixed(0)}%     `
   + TUNE.map((v, i) => `${ADJ === i + 1 ? '▸' : ' '}${TUNEN[i]} ${v}%${v === 100 ? ' (default)' : ''}${i === 2 ? ` = ${(7 * v / 100).toFixed(1)} m/s` : ''}`).join('     ')
   + `\nK  inertia (turn, swim)     R  speed (swim, turn)     + / -  the one marked ▸ by 10%     0  it back to default`;
-const TANH = 0.6, NEAR = 0.1, EXPO = 0.62, RAYS = 0.54;
+// NEAR: nothing nearer the eye than this is drawn (3 cm: at 10 cm a small fish swum up to vanished and a bigger one was
+// cut open; the depth buffer is 32-bit floats, reversed, so a small near costs no precision)
+const TANH = 0.6, NEAR = 0.03, EXPO = 0.62, RAYS = 0.54;
 const submitList = [null];
 const rowOrd = new Uint8Array(CELLS);
 // Is a sphere (centre x, y, z, radius rad) in view and within the fog's reach (far)? For the swimmers, so the GPU is
@@ -2428,7 +2430,9 @@ function studioUB() {
 canvas.addEventListener('mousedown', (e) => { if (stu && e.button === 0) stDrag = true; });
 addEventListener('mouseup', (e) => { if (e.button === 0) stDrag = false; });
 addEventListener('mousemove', (e) => { if (stu && stDrag) { stYaw += e.movementX * 0.008; stPit += e.movementY * 0.006; } });
-canvas.addEventListener('wheel', (e) => { if (!stu) return; e.preventDefault(); const L = stS()[2]; stD *= exp(e.deltaY * 0.001); stD = stD < L * 0.35 ? L * 0.35 : stD > L * 10 ? L * 10 : stD; }, { passive: false });
+// (the wheel: never nearer than just outside the creature, whichever way it is seen: its nose and tail are half its
+// length from its centre)
+canvas.addEventListener('wheel', (e) => { if (!stu) return; e.preventDefault(); const L = stS()[2]; stD *= exp(e.deltaY * 0.001); const n = L * 0.55 + 0.04; stD = stD < n ? n : stD > L * 10 ? L * 10 : stD; }, { passive: false });
 
 // ---------------------------------------------------------------- developer mode (Ctrl+D)
 let dev = false, TSC = 1;
