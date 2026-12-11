@@ -243,15 +243,16 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   P.querySelectorAll('[data-v]').forEach((b) => (b.onclick = () => { [stYaw, stPit] = VW[b.dataset.v]; }));
   $('fe-swim').onchange = () => { stSwim = $('fe-swim').checked; };
   $('fe-turn').onchange = () => { turn = $('fe-turn').checked; };
-  // (the 3D view: right / middle drag, or left with Pan, moves the fish along itself and up / down in the view)
+  // (the 3D view: right / middle drag, or left with Pan, moves where the camera looks, across the view (the fish stays
+  // where it is: so you can zoom in and slide over to its eye or its gills); double-click: back to the fish)
   let pd = null;
   canvas.addEventListener('pointerdown', (e) => { if (SX.cur() !== 'editor' || !(e.button !== 0 || panOn())) return; pd = { x: e.clientX, y: e.clientY }; stDrag = false; e.preventDefault(); e.stopPropagation(); });
-  addEventListener('pointermove', (e) => { if (!pd) return; const k = stD * 1.1 / max(200, canvas.clientHeight); stOff -= (e.clientX - pd.x) * k * Math.sign(sin(stYaw) || 1); stY += (e.clientY - pd.y) * k; pd = { x: e.clientX, y: e.clientY }; stDrag = false; });
+  addEventListener('pointermove', (e) => { if (!pd) return; const k = stD * 1.1 / max(200, canvas.clientHeight); const dx = (e.clientX - pd.x) * k; stPX += sin(stYaw) * dx; stPZ -= cos(stYaw) * dx; stPY += (e.clientY - pd.y) * k * cos(stPit); pd = { x: e.clientX, y: e.clientY }; stDrag = false; });
   addEventListener('pointerup', () => { pd = null; });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-  canvas.addEventListener('dblclick', () => { if (SX.cur() === 'editor') { stOff = 0; stY = -12; } });
+  canvas.addEventListener('dblclick', () => { if (SX.cur() === 'editor') { stOff = stPX = stPY = stPZ = 0; } });
   let tl = performance.now();
-  const tick = (now) => { requestAnimationFrame(tick); const dt = min(0.1, (now - tl) / 1000); tl = now; if (turn && SX.cur() === 'editor') stYaw += dt * 0.35; };
+  const tick = (now) => { requestAnimationFrame(tick); const dt = min(0.1, (now - tl) / 1000); tl = now; if (turn && SX.cur() === 'editor') stYaw += dt * 0.35; const sw = $('fe-swim'); if (sw.checked !== stSwim) sw.checked = stSwim; };
   requestAnimationFrame(tick);
   // ---------------- shape editor: side, top and front (section) views; select and move points ----------------
   const SV = { c: $('fe-side'), cx: 0, cy: 0, s: 0, name: 'side' }, TV = { c: $('fe-top'), cx: 0, cy: 0, s: 0, name: 'top' }, FV = { c: $('fe-front'), cx: 0, cy: 0, s: 0, name: 'front' };

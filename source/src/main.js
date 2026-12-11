@@ -2358,6 +2358,8 @@ const STU = [ // name, kind, length, beats per body length swum, speed
 const STM = [WHALE, MARLIN, SHARK, DRAGON, SHARK, null, MANTA];
 const STMI = new Float32Array(8), ibStuM = self.STUDIO ? buf(STMI, BU.VERTEX) : null;
 let stu = false, stK = 2, stYaw = 2.3, stPit = -0.12, stD = 4, stX = 0, stY = 0, stZ = 0, stSwim = true, stPh = 0, stDrag = false, stOff = 0;
+// (stPX, stPY, stPZ: where the camera looks, moved off the creature by the fish editor's pan, to look at a detail close up)
+let stPX = 0, stPY = 0, stPZ = 0;
 // U: the surface swim (the blacktip only): round a 20 m circle at its own pace, on a stretch of each lap rising till
 // its fin cuts the surface, cruising so with its wake behind it, and sinking back to 3 m, as the 3rd blacktip does
 // round the lagoon. The camera turns round the shark as it goes. (stA: metres round the circle; stS*: where it is,
@@ -2383,7 +2385,7 @@ function studioOn(on) {
   ADJ = 0; // (+ and - are the light's in the studio: its K and R are its own)
   stu = on; stSurf = stTop = false; if (stDol) { stDol = false; SOLO.on = false; } wkReset();
   if (on) {
-    stX = 700; stY = -12; stZ = 0; stOff = 0;
+    stX = 700; stY = -12; stZ = 0; stOff = stPX = stPY = stPZ = 0;
     studioPick(stK);
     if (!dev) devT();
     if (document.pointerLockElement) document.exitPointerLock();
@@ -2414,6 +2416,7 @@ function studio(dt) {
   // (a reef fish: held at the spot, head along +x, swimming in place or still)
   if (stReef >= 0) { Object.assign(stRI, { species: stReef, x: stX + stOff, y: stY, z: stZ, L, anim: stSwim ? stAnim : 'hover' }); REEF.inspect = [stRI]; tx = stX + stOff; }
   else if (REEF.inspect && REEF.inspect[0] === stRI) REEF.inspect = null;
+  tx += stPX; ty += stPY; tz += stPZ;
   const cp = cos(stPit);
   lookAt(tx + cos(stYaw) * cp * stD, ty + sin(stPit) * stD, tz + sin(stYaw) * cp * stD, tx, ty, tz);
   F[VX] = F[VY] = F[VZ] = 0; swx = swy = swz = 0;
@@ -2594,7 +2597,7 @@ const key = (e, v) => {
       else if ((stu || dev) && e.code === 'KeyY') { TSC = TSC === 1 ? 0.5 : TSC === 0.5 ? 0.25 : TSC === 0.25 ? 0.125 : 1; F[DEVT] = 1; }
       else if (stu && stDol && SOLO.on && e.code === 'Space') { SOLO.hold = !SOLO.hold; F[DEVT] = 1; e.preventDefault(); }
       else if (stu && e.code === 'Space') { stSwim = !stSwim; e.preventDefault(); }
-      else if (stu && e.code === 'KeyR') stOff = 0;
+      else if (stu && e.code === 'KeyR') stOff = stPX = stPY = stPZ = 0;
       // (the splash sounds, to listen to: J a dive in, K a big landing on the flank, L breaking out of the water; as heard
       // above the water, with Shift from under it)
       else if (stu && (e.code === 'KeyJ' || e.code === 'KeyK' || e.code === 'KeyL')) { sound(); if (SPL.snd) SPL.snd(e.code !== 'KeyL', 1, e.code === 'KeyK' ? 0.9 : 0, ks); }
