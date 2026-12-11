@@ -2430,9 +2430,9 @@ function studioUB() {
 canvas.addEventListener('mousedown', (e) => { if (stu && e.button === 0) stDrag = true; });
 addEventListener('mouseup', (e) => { if (e.button === 0) stDrag = false; });
 addEventListener('mousemove', (e) => { if (stu && stDrag) { stYaw += e.movementX * 0.008; stPit += e.movementY * 0.006; } });
-// (the wheel: never nearer than just outside the creature, whichever way it is seen: its nose and tail are half its
-// length from its centre)
-canvas.addEventListener('wheel', (e) => { if (!stu) return; e.preventDefault(); const L = stS()[2]; stD *= exp(e.deltaY * 0.001); const n = L * 0.55 + 0.04; stD = stD < n ? n : stD > L * 10 ? L * 10 : stD; }, { passive: false });
+// (the wheel: in to an eighth of the creature's length from its centre, close enough to look at an eye or a scale;
+// seen nose or tail on, that far in the camera is inside it)
+canvas.addEventListener('wheel', (e) => { if (!stu) return; e.preventDefault(); const L = stS()[2]; stD *= exp(e.deltaY * 0.001); const n = L * 0.12; stD = stD < n ? n : stD > L * 10 ? L * 10 : stD; }, { passive: false });
 
 // ---------------------------------------------------------------- developer mode (Ctrl+D)
 let dev = false, TSC = 1;
