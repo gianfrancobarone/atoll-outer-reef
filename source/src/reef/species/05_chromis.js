@@ -40,7 +40,8 @@ fn rfChromisBody(q: vec2f, sd: f32, n: f32) -> vec3f {
 fn rf_chromis(part: i32, q: vec2f, sd: f32, fw: f32) -> RfMat {
   var m: RfMat; m.al = 1.; m.spec = 1.5; m.lift = 2.;
   if (part == 0) {
-    m.alb = rfLips(rfChromisBody(q, sd, 0.), q, vec2f(.5, -.002), vec2f(.468, -.016), .002, .011, vec3f(.4, .58, .62)); m.sv = .4;
+    let gl = rfGill(q, vec2f(.3318, .1413), vec2f(.2955, -.0253), vec2f(.3246, -.1103));   // the gill cover's edge: a faint darker line (a starting point: set it in the studio)
+    m.alb = rfLips(rfChromisBody(q, sd, 0.) * (1. - .22 * ss(.006, .0015, abs(gl.x)) * gl.y), q, vec2f(.5, -.002), vec2f(.468, -.016), .002, .011, vec3f(.4, .58, .62)); m.sv = .4;
   } else if (part == 6) {
     m.alb = rfEye(q, vec3f(.4, .55, .55), vec3f(.75, .85, .85)); m.spec = 2.;
   } else {

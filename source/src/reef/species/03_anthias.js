@@ -55,6 +55,8 @@ fn rf_anthias(part: i32, q: vec2f, sd: f32, fw: f32) -> RfMat {
     let arc = ss(-.15, .45, ev.y / max(length(ev), 1e-3));
     alb = mix(alb, vec3f(.65, .25, .95), ss(.014, .006, abs(rfEr - 1.25) * .0286 / mix(.4, 1., arc)) * arc);
     alb *= .93 + .14 * sd;
+    let gl = rfGill(q, vec2f(.3764, .1135), vec2f(.3478, -.0132), vec2f(.3707, -.0705));   // the gill cover's edge: a faint darker line (a starting point: set it in the studio)
+    alb *= 1. - .22 * ss(.006, .0015, abs(gl.x)) * gl.y;
     alb = rfLips(alb, q, vec2f(0.5, -0.017), vec2f(0.468, -0.028), 0.003, 0.011, vec3f(1.0, 0.45, 0.25));   // mouth and lips
     m.alb = alb; m.sv = .14;
   } else if (part == 6) {
@@ -92,6 +94,8 @@ fn rf_anthiasM(part: i32, q: vec2f, sd: f32, fw: f32) -> RfMat {
     let a = vec2f(.4096, -.0132); let b = vec2f(.2666, -.0578); let t = sat(dot(q - a, b - a) / dot(b - a, b - a));
     alb = mix(alb, vec3f(1., .3, .08), ss(.009, .004, length(q - a - (b - a) * t)) * ss(1.05, .9, t));
     alb *= .93 + .14 * sd;
+    let gl = rfGill(q, vec2f(.3764, .1135), vec2f(.3478, -.0132), vec2f(.3707, -.0705));   // the gill cover's edge: a faint darker line (a starting point: set it in the studio)
+    alb *= 1. - .22 * ss(.006, .0015, abs(gl.x)) * gl.y;
     alb = rfLips(alb, q, vec2f(0.5, -0.017), vec2f(0.468, -0.028), 0.003, 0.011, vec3f(0.72, 0.32, 0.88));   // mouth and lips
     m.alb = alb; m.sv = .22;
   } else if (part == 6) {

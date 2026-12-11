@@ -61,6 +61,8 @@ fn rf_goatfish(part: i32, q: vec2f, sd: f32, fw: f32) -> RfMat {
     alb = alb * mix(1., .8, lowr * (1. - arc)) ;                                         // scale centres a little darker below
     alb = mix(alb, vec3f(1.), edge * (1. - upper) * .8);                                 // bright rims
     let shine = edge * (1. - upper);                                                     // light rims also catch the light
+    let gl = rfGill(q, vec2f(.3296, .0875), vec2f(.2956, -.001), vec2f(.3228, -.0506));   // the gill cover's edge: a faint darker line (a starting point: set it in the studio)
+    alb *= 1. - .22 * ss(.006, .0015, abs(gl.x)) * gl.y;
     alb = rfLips(alb, q, vec2f(0.5, -0.018), vec2f(0.452, -0.036), -0.004, 0.009, vec3f(1.0, 0.86, 0.82));   // mouth and lips
     alb *= .95 + .1 * sd;
     // a silvery belly and lower flank (a partial mirror: they flash when the fish rolls into the light)

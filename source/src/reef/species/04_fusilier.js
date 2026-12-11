@@ -43,6 +43,8 @@ fn rf_fusilier(part: i32, q: vec2f, sd: f32, fw: f32) -> RfMat {
     let ll = mix(.11, .035, sat((.3 - q.x) / .55));
     alb *= 1. - .3 * ss(.004, .0015, abs(q.y - ll)) * ss(.3, .5, fract(q.x * 60.)) * ss(.32, .2, q.x) * ss(-.25, -.15, q.x);
     alb = mix(alb, vec3f(.03), ss(.012, .007, length((q - vec2f(.262, -.045)) * vec2f(1.6, 1.))));
+    let gl = rfGill(q, vec2f(.3814, .0866), vec2f(.3526, -.0332), vec2f(.3757, -.0877));   // the gill cover's edge: a faint darker line (a starting point: set it in the studio)
+    alb *= 1. - .22 * ss(.006, .0015, abs(gl.x)) * gl.y;
     alb = rfLips(alb, q, vec2f(0.5, -0.033), vec2f(0.465, -0.043), 0.0, 0.011, vec3f(0.62, 0.42, 0.58));   // mouth and lips
     alb *= .94 + .12 * sd;
     m.alb = alb;

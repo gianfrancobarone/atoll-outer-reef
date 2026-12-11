@@ -57,6 +57,8 @@ fn rf_scad(part: i32, q: vec2f, sd: f32, fw: f32) -> RfMat {
     // black spot on the upper edge of the gill cover, darker lips, golden cheek
     alb = mix(alb, vec3f(.02), ss(.011, .007, length((q - vec2f(.245, .036)) * vec2f(1.3, 1.))));
     alb = mix(alb, vec3f(.9, .82, .55), ss(.5, .2, abs(q.x - .31) * 4. + abs(q.y + .035) * 5.) * .45 * (1. - back));   // golden cheek
+    let gl = rfGill(q, vec2f(.255, .075), vec2f(.238, -.005), vec2f(.265, -.08));   // the gill cover's edge, through the black spot: a faint darker line (set it in the studio)
+    alb *= 1. - .22 * ss(.006, .0015, abs(gl.x)) * gl.y;
     alb = rfLips(alb, q, vec2f(0.5, 0.0), vec2f(0.42, -0.035), 0.004, 0.01, vec3f(0.55, 0.56, 0.6));   // mouth and lips
     let bel = ss(-.03, -.09, q.y);                                                     // white belly
     alb = mix(alb, vec3f(.93, .94, .95), bel);

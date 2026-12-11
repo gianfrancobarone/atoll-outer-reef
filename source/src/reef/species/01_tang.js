@@ -53,6 +53,8 @@ fn rf_convictTang(part: i32, q: vec2f, sd: f32, fw: f32) -> RfMat {
     bar *= .92;
     alb = mix(alb, vec3f(.022, .026, .034), bar);
     alb = mix(alb, vec3f(.25, .24, .2), ss(.47, .49, q.x) * ss(.012, .004, abs(q.y + .094)));
+    let gl = rfGill(q, vec2f(.2839, .1617), vec2f(.2525, .0542), vec2f(.2776, -.1498));   // the gill cover's edge: a faint darker line (a starting point: set it in the studio)
+    alb *= 1. - .22 * ss(.006, .0015, abs(gl.x)) * gl.y;
     alb = rfLips(alb, q, vec2f(0.5, -0.094), vec2f(0.474, -0.101), 0.0, 0.011, vec3f(0.33, 0.33, 0.31));   // mouth and lips
     m.alb = alb;
     m.sv = (.38 + .25 * ss(.1, -.18, q.y)) * (1. - bar * .8) * ss(-.36, -.3, q.x);

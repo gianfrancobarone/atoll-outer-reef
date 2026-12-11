@@ -37,6 +37,8 @@ fn rf_yellowTang(part: i32, q: vec2f, sd: f32, fw: f32) -> RfMat {
     let sp = length((q - vec2f(-.2887, .009)) * vec2f(1., 2.6));
     alb = mix(alb, vec3f(.96, .96, .92), ss(.016, .011, sp));
     alb = mix(alb, vec3f(.55, .45, .1), ss(.0035, .0, abs(sp - .017)) * .5);
+    let gl = rfGill(q, vec2f(.2912, .1767), vec2f(.2525, .0064), vec2f(.2834, -.1373));   // the gill cover's edge: a faint darker line (a starting point: set it in the studio)
+    alb *= 1. - .22 * ss(.006, .0015, abs(gl.x)) * gl.y;
     alb = rfLips(alb, q, vec2f(0.5, -0.089), vec2f(0.475, -0.094), 0.0, 0.011, vec3f(0.78, 0.62, 0.07));   // mouth and lips
     m.alb = alb;
     m.sv = .42 * ss(-.36, -.3, q.x);
