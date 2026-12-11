@@ -743,6 +743,18 @@ if (hasTS) {
 // ---------------------------------------------------------------- frame
 let hud = /[?&]stats=1/.test(location.search || ''), statsShow = () => {};
 let kf = 0, kb = 0, kl = 0, kr = 0, ku = 0, kd = 0, ks = 0, kw = 0, kbk = 0, mdx = 0, mdy = 0, lkx = 0, lky = 0, l2x = 0, l2y = 0, hN = 0, hMax = 0, hMin = 1e9, hPer = 1e9, hLate = 0, hTot = 0, tId = -1, tN = 0, tx0 = 0, ty0 = 0, tx = 0, ty = 0;
+// LOOK2: how quickly a turn of the mouse settles (per second: lower glides on longer); SWIM2: the same for the speed
+// when swimming without Shift (two stages of it, so about 0.5 s to get going or to stop). swx, swy, swz: that speed's
+// first stage
+// TUNE: developer mode's dials for the feel of moving, in % of the default (100): the inertia of a turn and of the swim
+// (higher: a turn glides on longer, the swim starts and stops more softly; the rates above divided by it) and the speed
+// of the swim without Shift (7 m/s at 100%) and of a turn of the mouse. K picks an inertia, R a speed, + and - change it
+// by 10%, 0 puts it back to 100%; ADJ: the one picked (0 the light, as before)
+const TUNE = [100, 100, 100, 100], TUNEN = ['turn inertia', 'swim inertia', 'swim speed', 'turn speed'];
+let LOOK2 = 11, SWIM2 = 6.5, ADJ = 0, swx = 0, swy = 0, swz = 0;
+const tuneText = () => `${ADJ === 0 ? '▸' : ' '}light ${(F[LITE] * 100).toFixed(0)}%     `
+  + TUNE.map((v, i) => `${ADJ === i + 1 ? '▸' : ' '}${TUNEN[i]} ${v}%${v === 100 ? ' (default)' : ''}${i === 2 ? ` = ${(7 * v / 100).toFixed(1)} m/s` : ''}`).join('     ')
+  + `\nK  inertia (turn, swim)     R  speed (swim, turn)     + / -  the one marked ▸ by 10%     0  it back to default`;
 const TANH = 0.6, NEAR = 0.1, EXPO = 0.62, RAYS = 0.54;
 const submitList = [null];
 const rowOrd = new Uint8Array(CELLS);
@@ -2366,6 +2378,7 @@ const studioPick = (k) => {
   if (k !== 2) stSurf = stTop = false; stK = k; const L = STU[k][2]; stD = L * 1.5 + 0.8; F[DEVT] = 1;
 };
 function studioOn(on) {
+  ADJ = 0; // (+ and - are the light's in the studio: its K and R are its own)
   stu = on; stSurf = stTop = false; if (stDol) { stDol = false; SOLO.on = false; } wkReset();
   if (on) {
     stX = 700; stY = -12; stZ = 0; stOff = 0;
@@ -2401,7 +2414,7 @@ function studio(dt) {
   else if (REEF.inspect && REEF.inspect[0] === stRI) REEF.inspect = null;
   const cp = cos(stPit);
   lookAt(tx + cos(stYaw) * cp * stD, ty + sin(stPit) * stD, tz + sin(stYaw) * cp * stD, tx, ty, tz);
-  F[VX] = F[VY] = F[VZ] = 0;
+  F[VX] = F[VY] = F[VZ] = 0; swx = swy = swz = 0;
 }
 // the creature in the first swimmer's place (head along +x), every other swimmer put away
 function studioUB() {
@@ -2464,7 +2477,7 @@ const devPanel = () => {
     const dx = UB[o] - F[CX], dy = UB[o + 1] - F[CY], dz = UB[o + 2] - F[CZ], past = st !== 3 && F[TIME] - SW[L * SWN + 1] > 2 * SW[L * SWN + 9] / BIGS[L][3];
     s += `${sqrt(dx * dx + dy * dy + dz * dz).toFixed(0).padStart(4)} m away, ${(-UB[o + 1]).toFixed(1)} m down, ${UB[o + 3].toFixed(1)} m long, floor ${(-sandH(UB[o], UB[o + 2])).toFixed(0)} m  ·  ${st === 3 ? 'hunting round the sardines' : st === 2 ? 'called up' : 'its own pass'}${past ? ', diving away' : ''}\n`;
   }
-  dv.textContent = s + `\nZ  call the whales     X  call the marlin     G  call the grey reef shark     V  call the sardines     L  lanternfish     A  dragonfish     J  jellies (one, a few, a swarm)\nF  ${['a blacktip circling you at the surface, fin out', 'the blacktip rising and diving instead', 'the surface blacktip away'][SFC.on]}\nB  dolphins passing by     N  dolphins hunting sardines     O  a lone dolphin circling you, leaping each kind in turn (O again: gone)     C  send them all away     Y  slow motion (${TSC === 1 ? 'off' : `1/${1 / TSC}`})     + / -  light     0  light back to normal     T  torch     1-6  viewpoints     7  the pinnacle, out at sea     8  time: ${['day', 'full moon', 'starry night'][['day', 'full', 'stars'].indexOf(TOD)]} (8: ${['full moon', 'starry night', 'day'][['day', 'full', 'stars'].indexOf(TOD)]})     I  studio`;
+  dv.textContent = s + `\nZ  call the whales     X  call the marlin     G  call the grey reef shark     V  call the sardines     L  lanternfish     A  dragonfish     J  jellies (one, a few, a swarm)\nF  ${['a blacktip circling you at the surface, fin out', 'the blacktip rising and diving instead', 'the surface blacktip away'][SFC.on]}\nB  dolphins passing by     N  dolphins hunting sardines     O  a lone dolphin circling you, leaping each kind in turn (O again: gone)     C  send them all away     Y  slow motion (${TSC === 1 ? 'off' : `1/${1 / TSC}`})\nT  torch     1-6  viewpoints     7  the pinnacle, out at sea     8  time: ${['day', 'full moon', 'starry night'][['day', 'full', 'stars'].indexOf(TOD)]} (8: ${['full moon', 'starry night', 'day'][['day', 'full', 'stars'].indexOf(TOD)]})     I  studio\n${tuneText()}`;
 };
 const devT = () => { dev = !dev; dv.style.display = dev ? 'block' : 'none'; F[DEVT] = 1; };
 
@@ -2498,12 +2511,17 @@ function frame(now) {
       jx = jx > 1 ? 1 : jx < -1 ? -1 : jx; jy = jy > 1 ? 1 : jy < -1 ? -1 : jy;
       lkx += jx * 1.5 * dt; lky += jy * dt;
     }
-    // mouse look through two cascaded low-pass stages
-    const kq = 1 - exp(-dt * 30); lkx += mdx * 0.0022; lky += mdy * 0.0022; mdx = 0; mdy = 0;
+    // mouse look through two cascaded low-pass stages: a quick one that takes out the jitter of the mouse's counts, then
+    // a slower one (LOOK2) that lets each turn glide to a stop, slowing down at the end instead of halting dead (the
+    // camera's 'slerp'). A finger on a phone keeps both quick: the view should stay under it.
+    const kq = 1 - exp(-dt * 30), kq2 = tId >= 0 ? kq : 1 - exp(-dt * LOOK2 * 100 / TUNE[0]), ts = 0.0022 * TUNE[3] / 100; lkx += mdx * ts; lky += mdy * ts; mdx = 0; mdy = 0;
     const ax = lkx * kq, ay = lky * kq; lkx -= ax; lky -= ay; l2x += ax; l2y += ay;
-    const dyw = l2x * kq, dpt = l2y * kq; l2x -= dyw; l2y -= dpt;
-    const yaw = F[YAW] + dyw; let pitch = F[PIT] - dpt; pitch = pitch < -1.55 ? -1.55 : pitch > 1.55 ? 1.55 : pitch;
-    const sp = !snork && (ks || tN > 1) ? 26 : 7, k = 1 - exp(-dt * 4.5), mf = tId >= 0 ? 0.7 : kf - kb, mr = kr - kl, mu = ku - kd, cp = cos(pitch), sy = sin(yaw), cw = cos(yaw);
+    const dyw = l2x * kq2, dpt = l2y * kq2; l2x -= dyw; l2y -= dpt;
+    const yaw = F[YAW] + dyw; let pitch = F[PIT] - dpt;
+    // at the top or bottom of the pitch, what is still to come that way is dropped: kept, it would have to be undone
+    // before a turn back took effect
+    if (pitch < -1.55 || pitch > 1.55) { pitch = pitch < 0 ? -1.55 : 1.55; if ((l2y < 0) === (pitch > 0)) l2y = 0; if ((lky < 0) === (pitch > 0)) lky = 0; }
+    const fast = !snork && (ks || tN > 1), sp = fast ? 26 : 7 * TUNE[2] / 100, k = 1 - exp(-dt * 4.5), mf = tId >= 0 ? 0.7 : kf - kb, mr = kr - kl, mu = ku - kd, cp = cos(pitch), sy = sin(yaw), cw = cos(yaw);
     let vx, vy, vz;
     if (snork) {
       // scuba: the fins' push towards where you steer (pulsing with each kick), the water's drag against your speed
@@ -2512,7 +2530,17 @@ function frame(now) {
       const fast = ks || tN > 1; if (wl > 0.01) kickPh = (kickPh + dt / (fast ? 0.75 : 1.1)) % 1;
       const A = wl > 0.01 ? (fast ? SCA2 : SCA) * (1 + 0.4 * sin(kickPh * TAU)) : 0, s = sqrt(F[VX] * F[VX] + F[VY] * F[VY] + F[VZ] * F[VZ]), dr = SCD0 + SCD1 * s;
       vx = F[VX] + (A * wx - F[VX] * dr) * dt; vy = F[VY] + (A * wy - F[VY] * dr) * dt; vz = F[VZ] + (A * wz - F[VZ] * dr) * dt;
-    } else { vx = F[VX] + ((sy * cp * mf + cw * mr) * sp - F[VX]) * k; vy = F[VY] + ((sin(pitch) * mf + mu) * sp - F[VY]) * k; vz = F[VZ] + ((-cw * cp * mf + sy * mr) * sp - F[VZ]) * k; }
+      swx = vx; swy = vy; swz = vz; // (likewise when the fins come off)
+    } else if (fast) {
+      vx = F[VX] + ((sy * cp * mf + cw * mr) * sp - F[VX]) * k; vy = F[VY] + ((sin(pitch) * mf + mu) * sp - F[VY]) * k; vz = F[VZ] + ((-cw * cp * mf + sy * mr) * sp - F[VZ]) * k;
+      swx = vx; swy = vy; swz = vz; // (so letting go of Shift carries on smoothly from here)
+    } else {
+      // the cruise (no Shift): the speed eases in and out through two stages, so a start or a stop has no jolt, the push
+      // building up and dying away like a swimmer's, not switching on and off
+      const k2 = 1 - exp(-dt * SWIM2 * 100 / TUNE[1]);
+      swx += ((sy * cp * mf + cw * mr) * sp - swx) * k2; swy += ((sin(pitch) * mf + mu) * sp - swy) * k2; swz += ((-cw * cp * mf + sy * mr) * sp - swz) * k2;
+      vx = F[VX] + (swx - F[VX]) * k2; vy = F[VY] + (swy - F[VY]) * k2; vz = F[VZ] + (swz - F[VZ]) * k2;
+    }
     let x = F[CX] + vx * dt, z = F[CZ] + vz * dt, y = F[CY] + vy * dt;
     if (PIN.on) [x, y, z] = pinPush(x, y, z); // (not through the pinnacle)
     // no walls around the sea: the sand below; above, snorkelling, your head out of the water, swimming free, up to 30 m
@@ -2576,7 +2604,7 @@ const key = (e, v) => {
       // (7: out at sea, at the surface 450 m from the pinnacle on the way from the atoll, looking at it)
       else if (e.code === 'Digit7' && PIN.on) {
         const a = atan2(PIN.z, PIN.x); F[CX] = PIN.x - cos(a) * 450; F[CZ] = PIN.z - sin(a) * 450; F[CY] = 0.3;
-        F[YAW] = atan2(cos(a), -sin(a)); F[PIT] = 0.12; F[VX] = F[VY] = F[VZ] = 0; F[MX] = F[MY] = F[MZ] = 0; }
+        F[YAW] = atan2(cos(a), -sin(a)); F[PIT] = 0.12; F[VX] = F[VY] = F[VZ] = 0; swx = swy = swz = 0; F[MX] = F[MY] = F[MZ] = 0; }
       // developer mode only (+ and - by the character, wherever the keyboard puts them)
       else if (!dev) break;
       else if (e.code === 'KeyI') studioOn(!stu);
@@ -2593,9 +2621,14 @@ const key = (e, v) => {
       else if (e.code === 'KeyN') callDolphinHunt();
       else if (e.code === 'KeyO') dolphinLeap();
       else if (e.code === 'KeyJ') callJellies();
-      else if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') F[LITE] = min(F[LITE] * 1.25, 20);
-      else if (e.key === '-' || e.code === 'NumpadSubtract') F[LITE] = max(F[LITE] / 1.25, 0.05);
-      else if (e.code === 'Digit0' || e.code === 'Numpad0') F[LITE] = 1;
+      else if (e.code === 'KeyK') ADJ = ADJ === 1 ? 2 : ADJ === 2 ? 0 : 1; // (turn inertia, swim inertia, the light)
+      else if (e.code === 'KeyR') ADJ = ADJ === 3 ? 4 : ADJ === 4 ? 0 : 3; // (swim speed, turn speed, the light)
+      else if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd' || e.key === '-' || e.code === 'NumpadSubtract') {
+        const up = !(e.key === '-' || e.code === 'NumpadSubtract');
+        if (ADJ === 0) F[LITE] = min(max(F[LITE] * (up ? 1.25 : 0.8), 0.05), 20);
+        else TUNE[ADJ - 1] = min(max(TUNE[ADJ - 1] + (up ? 10 : -10), 10), 400);
+      }
+      else if (e.code === 'Digit0' || e.code === 'Numpad0') { if (ADJ === 0) F[LITE] = 1; else TUNE[ADJ - 1] = 100; }
       if (dev) F[DEVT] = 1; // show the change at once
     }
   }

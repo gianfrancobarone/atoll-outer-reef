@@ -288,7 +288,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     // the section stations: a marker under the body at each, drag it along the fish (click: show it in the front view)
     const f = FS();
     for (const st of stations()) H.push({ id: st, grp: 'st', rad: 1, st, get: () => [st.x, f.bot(st.x) - .025], set: x => { st.x = Math.max(f.X0 + .002, Math.min(f.X1 - .002, x)); } });
-    return lipHandles(H);
+    return eyeHandles(lipHandles(H));
   }
   // ---- the reef fish's mouth: geo.mouth { tip, corner, bend, th, lip } and the shader's rfLips calls kept the same.
   // Read from the first call when a species is picked (the tip and corner may be named vec2f lets, as the barracuda's);
@@ -314,6 +314,36 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     if (t === SP[sel].wgsl) return;
     SP[sel].wgsl = t; cols = scan(t); buildCols(); codeStale = true;
   }
+  // ---- the reef fish's eye: its pupil (a share of the eye's radius) lives in the shader's rfEye / rfEyeP calls, kept in
+  // geo.eye.pupil while editing (read when a species is picked, written into every call when a handle is let go); its
+  // dome (how far it bulges out of the head, a share of its radius; the mesh's, geo.js) is set in the top view
+  const EYERE = /rfEyeP?\(\s*q\s*,\s*(vec3f\([^)]*\))\s*,\s*(vec3f\([^)]*\))\s*(?:,\s*([-\d.e]+)\s*)?\)/g, PUPIL = .44, DOME = .42;
+  function eyeRead(k) {
+    const s = SP[k], E = s.geo.eye; if (!E || E.pupil != null) return;
+    EYERE.lastIndex = 0; const m = EYERE.exec(s.wgsl); if (!m) return;
+    E.pupil = m[3] != null ? +m[3] : PUPIL; if (ORIG[k].geo.eye) ORIG[k].geo.eye.pupil = E.pupil;
+  }
+  function eyeWrite() {
+    const E = SP[sel].geo.eye; if (!E || E.pupil == null) return;
+    const t = baked().replace(EYERE, (all, a, b) => (abs(E.pupil - PUPIL) < 1e-4 ? `rfEye(q, ${a}, ${b})` : `rfEyeP(q, ${a}, ${b}, ${fl(E.pupil)})`));
+    if (t === SP[sel].wgsl) return;
+    SP[sel].wgsl = t; cols = scan(t); buildCols(); codeStale = true;
+  }
+  function eyeHandles(H) {
+    const E = SP[sel].geo.eye; if (!E || E.pupil == null) return H;
+    H.push({ id: 'eye.pupil', grp: 'eye', rad: 1, get: () => [E.x, E.y + E.r * E.pupil], set: (x, y) => { E.pupil = +min(.78, max(.1, (y - E.y) / E.r)).toFixed(3); } });
+    return H;
+  }
+  const eyeRise = (f, E, a) => { const px = E.x + E.r * sin(a); return f.skinZ(px, E.y) + .0012 + E.r * (E.dome ?? DOME) * cos(a); };
+  function eyeTop(H) {
+    const E = SP[sel].geo.eye; if (!E) return H;
+    H.push({ id: 'eye.dome', grp: 'eye', rad: 1, get: () => [E.x, eyeRise(FS(), E, 0)], set: (x, z) => { E.dome = +max(0, (abs(z) - FS().skinZ(E.x, E.y) - .0012) / E.r).toFixed(3); } });
+    return H;
+  }
+  function eyeDrawTop(c, P) {
+    const E = SP[sel].geo.eye; if (!E) return; const f = FS();
+    for (const sd of [1, -1]) { const L = []; for (let k = -16; k <= 16; k++) { const a = k / 16 * PI / 2; L.push([E.x + E.r * sin(a), sd * eyeRise(f, E, a)]); } poly(c, P, L, COL.eye); }
+  }
   const lipLine = (M, t) => [M.corner[0] + (M.tip[0] - M.corner[0]) * t, M.corner[1] + (M.tip[1] - M.corner[1]) * t + M.bend * t * (1 - t)];
   function lipHandles(H) {
     const M = SP[sel].geo.mouth; if (!M || !M.tip) return H;
@@ -335,7 +365,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     const L = [], U = [], D = []; for (let k = 0; k <= 24; k++) { const t = k / 24, q = lipLine(M, t), w = M.th * (0.6 + 0.4 * t); L.push(q); U.push([q[0], q[1] + w]); D.push([q[0], q[1] - w]); }
     poly(c, P, L, COL.mouth); poly(c, P, U, COL.mouth, false, [2, 3]); poly(c, P, D, COL.mouth, false, [2, 3]);
   }
-  const topHandles = () => { if (BC) return BC.top(); const W2 = SP[sel].geo.wid || []; return W2.map(pt => ({ id: pt, grp: 'wid', list: W2, get: () => pt, set: (x, y) => { pt[0] = x; pt[1] = Math.max(.0005, Math.abs(y)); } })); };
+  const topHandles = () => { if (BC) return BC.top(); const W2 = SP[sel].geo.wid || []; return eyeTop(W2.map(pt => ({ id: pt, grp: 'wid', list: W2, get: () => pt, set: (x, y) => { pt[0] = x; pt[1] = Math.max(.0005, Math.abs(y)); } }))); };
   // front view: the current station's half section (real size: z x width, y over the height), plus the fins' spread
   const secBox = x => { const f = FS(), yt = f.top(x), yb = f.bot(x); return { w: Math.max(f.wid(x), 1e-4), yc: (yt + yb) / 2, hy: Math.max((yt - yb) / 2, 1e-4) }; };
   function frontHandles() {
@@ -446,7 +476,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     if (g.tail) { const t = g.tail; poly(c, P, [[t.root[0], t.root[1]], ...t.edge, [t.root[0], t.root[2]]], COL.tail, true); }
     if (g.pec) poly(c, P, [g.pec.A, ...g.pec.edge, g.pec.B], COL.pec, true);
     if (g.pel) poly(c, P, [g.pel.A, ...g.pel.edge, g.pel.B], COL.pel, true);
-    if (g.eye) { const [sx, sy] = toS(P, g.eye.x, g.eye.y); c.beginPath(); c.arc(sx, sy, g.eye.r * P.s, 0, TAUf); c.strokeStyle = '#fff'; c.stroke(); }
+    if (g.eye) { const [sx, sy] = toS(P, g.eye.x, g.eye.y); c.beginPath(); c.arc(sx, sy, g.eye.r * P.s, 0, TAUf); c.strokeStyle = '#fff'; c.stroke(); if (g.eye.pupil != null) ring(c, P, g.eye.x, g.eye.y, g.eye.r * g.eye.pupil, COL.eye); }
     lipDraw(c, P);
     for (const st of stations()) poly(c, P, [[st.x, f.top(st.x) + .01], [st.x, f.bot(st.x) - .02]], st === curSt ? 'rgba(255,230,107,.9)' : 'rgba(255,230,107,.35)', false, [4, 3]);
     dots(c, P);
@@ -459,8 +489,9 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     for (let k = 200; k >= 0; k--) { const x = f.X0 + (f.X1 - f.X0) * k / 200, s = toS(P, x, -f.wid(x)); c.lineTo(...s); }
     c.closePath(); c.fillStyle = 'rgba(127,211,255,.12)'; c.fill(); c.strokeStyle = '#7fd3ff'; c.stroke();
     for (const st of stations()) poly(c, P, [[st.x, f.wid(st.x) + .01], [st.x, -f.wid(st.x) - .01]], st === curSt ? 'rgba(255,230,107,.9)' : 'rgba(255,230,107,.35)', false, [4, 3]);
+    eyeDrawTop(c, P);
     dots(c, P);
-    label(c, 'Top · half thickness (wid); the width is also limited by the height (wmax)');
+    label(c, 'Top · half thickness (wid); the width is also limited by the height (wmax) · the eye\'s handle: how far it bulges out of the head');
   }
   function drawFront() {
     if (BC) { (BC.drawFront || genFront)(FV, begin(FV)); return; }
@@ -1067,7 +1098,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   function afterShape(final) {
     const g = geoObj();
     if (final && BC) { if (BC.final) BC.final(); }
-    else if (final) { for (const k of ['top', 'bot', 'wid']) if (g[k]) g[k].sort((a, b) => a[0] - b[0]); if (g.sect) g.sect.sort((a, b) => a.x - b.x); lipsWrite(); }
+    else if (final) { for (const k of ['top', 'bot', 'wid']) if (g[k]) g[k].sort((a, b) => a[0] - b[0]); if (g.sect) g.sect.sort((a, b) => a.x - b.x); lipsWrite(); eyeWrite(); }
     remesh(); pushED(); redraw();
     if (final) { buildNums(); compile(); }
   }
@@ -1315,7 +1346,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   const selectShark = () => selectBig(BIGS[0]);
   function select(k) {
     leave(); mode = 'reef'; BC = null;
-    sel = k; spSel.value = k; lipsRead(k); cols = scan(SP[k].wgsl); undo = []; SV.s = TV.s = FV.s = 0; selS.clear(); selV = null; curSt = null; op = null;
+    sel = k; spSel.value = k; lipsRead(k); eyeRead(k); cols = scan(SP[k].wgsl); undo = []; SV.s = TV.s = FV.s = 0; selS.clear(); selV = null; curSt = null; op = null;
     studioReef(k);
     remesh(); buildNums(); buildCols(); buildLook(); pushED(); refreshCode(); redraw(); compile();
     const b = SP[k].beh; say(`${SP[k].name}: ${Math.round(b.size[0] * 100)}-${Math.round(b.size[1] * 100)} cm. Compiling...`);

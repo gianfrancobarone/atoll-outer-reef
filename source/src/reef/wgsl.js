@@ -31,13 +31,15 @@ var<private> rfEr: f32;        // distance from the eye centre / eye radius (for
 var<private> rfTailC: vec2f;
 var<private> rfPecC: vec2f;
 fn rfRot(v: vec3f, k: vec3f, a: f32) -> vec3f { let c = cos(a); let s = sin(a); return v * c + cross(k, v) * s + k * dot(k, v) * (1. - c); }
-// a round fish eye: black pupil, iris from dark to light, dark rim
-fn rfEye(q: vec2f, dk: vec3f, lt: vec3f) -> vec3f {
+// a round fish eye: black pupil, iris from dark to light, dark rim. rfEyeP: the same with the pupil's radius as a share
+// of the eye's (pu; rfEye: .44), the iris running from light at the pupil's edge to dark at the rim
+fn rfEyeP(q: vec2f, dk: vec3f, lt: vec3f, pu: f32) -> vec3f {
   let r = rfEr;
-  var c = mix(dk, lt, ss(.85, .5, r));
+  var c = mix(dk, lt, ss(.85, min(pu + .06, .8), r));
   c = mix(c, vec3f(.12, .1, .06), ss(.82, 1., r));
-  return mix(c, vec3f(.008), ss(.48, .4, r));
+  return mix(c, vec3f(.008), ss(pu + .04, pu - .04, r));
 }
+fn rfEye(q: vec2f, dk: vec3f, lt: vec3f) -> vec3f { return rfEyeP(q, dk, lt, .44); }
 // size of a pixel in model units (set in fsReef before the species colours), to fade details smaller than a pixel
 const RF_PI = 3.14159265;
 var<private> rfDq: f32;
