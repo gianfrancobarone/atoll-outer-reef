@@ -12,22 +12,29 @@ REEF_SPECIES.push({
   // now and then a roll that shows the pale flank to the light (as sardines do, a little gentler)
   flash: { every: 18, ang: .45 },
   geo: {
-    top: [[.5, .0049], [.484, .0272], [.4506, .058], [.4074, .0864], [.358, .1111], [.3025, .1292], [.2346, .1321], [.1481, .1395], [.0494, .137],
-      [-.0494, .1259], [-.1481, .1049], [-.2222, .0778], [-.284, .0479], [-.3148, .0395], [-.3358, .0272]],
-    bot: [[.5, -.0173], [.4815, -.0444], [.4444, -.0765], [.3827, -.1074], [.3086, -.1309], [.2099, -.1481], [.1111, -.1451], [.0123, -.137],
-      [-.0864, -.121], [-.1852, -.0864], [-.2593, -.0444], [-.3086, -.016], [-.3358, .0049]],
+    top: [[-.3381, .0506], [-.3193, .0433], [-.284, .0479], [-.2222, .0778], [-.1481, .1049], [-.0683, .135], [.0184, .1604], [.1251, .172], [.2244, .1662], [.2903, .1552],
+      [.3571, .1278], [.4093, .0957], [.4494, .0654], [.4877, .037], [.5252, -.0012]],
+    bot: [[-.3366, .0041], [-.3321, .0029], [-.3003, .0021], [-.2601, -.0194], [-.1928, -.0592], [-.0924, -.1021], [.0123, -.137], [.096, -.1564], [.1898, -.164], [.2965, -.1513],
+      [.3815, -.1258], [.4565, -.0901], [.5012, -.0504], [.5265, -.0165]],
     wid: [[-.3358, .01], [-.29, .014], [-.2, .026], [-.08, .04], [.05, .048], [.18, .05], [.28, .047], [.37, .04], [.44, .028], [.48, .018], [.5, .008]],
     lens: 1.1,
-    dorsal: { edge: [[.3025, 0.1361], [.2346, 0.1587], [.1481, 0.1661], [.0494, 0.1636], [-.0494, 0.1525], [-.1481, 0.1315], [-.2222, 0.1044], [-.284, 0.0723], [-.3148, 0.0447]], spines: [.3, 6, .2] },
-    anal: { edge: [[.1111, -0.1595], [.0123, -0.1624], [-.0864, -0.1463], [-.1852, -0.1118], [-.2593, -0.0698], [-.3086, -0.0212]], spines: [.12, 2, .2] },
-    tail: { root: [-.33, .03, .0], edge: [[-.4975, .1778], [-.479, .0988], [-.4667, .0148], [-.4765, -.0679], [-.4877, -.158]] },
-    pec: { A: [.2988, -.0148], B: [.2914, -.0395], edge: [[.1852, -.0247], [.2222, -.0321], [.2593, -.037]], tilt: .18 },
-    pel: { A: [.2815, -.1074], B: [.2593, -.1136], edge: [[.2321, -.1259], [.2469, -.121], [.2568, -.116]], spread: .03 },
-    eye: { x: .3556, y: .0593, r: .026 },
+    dorsal: { edge: [[.2854, .1601], [.2342, .1928], [.1431, .2121], [.0299, .2064], [-.0652, .1758], [-.1481, .1315], [-.2222, .1044], [-.284, .0723], [-.3148, .0447]], spines: [.3, 6, .2] },
+    anal: { edge: [[.1558, -.1632], [.1213, -.1796], [.0683, -.1803], [-.0011, -.1677], [-.0934, -.1348], [-.1829, -.102], [-.2585, -.0524], [-.3169, -.0068]], spines: [.12, 2, .2] },
+    tail: { root: [-.3367, .0465, .0023], edge: [[-.3827, .0886], [-.4214, .1335], [-.4839, .1972], [-.5312, .2194], [-.5024, .0963], [-.4876, .0123], [-.474, -.1109], [-.4813, -.1677], [-.4608, -.1529], [-.4083, -.0849], [-.3733, -.0205]] },
+    pec: { A: [.2769, -.0292], B: [.3027, -.0682], edge: [[.1958, .0184], [.2131, -.0548], [.2517, -.0952]], tilt: .18 },
+    pel: { A: [.2243, -.1965], B: [.2863, -.1511], edge: [[.1663, -.204], [.1976, -.1702], [.2157, -.129], [.2439, -.1394]], spread: .03 },
+    eye: { x: .376, y: .048, r: .026, pupil: .44 },   // pupil: as in its eye call; dome: how far it bulges
+    mouth: { tip: [.5208, -.0133], corner: [.4866, -.0272], bend: .004, th: .01, lip: 0 },   // as in its rfLips call
+    gill: { top: [.3013, .0353], bow: [.3002, -.0277], bot: [.3715, -.0781] },   // as in its rfGill call
+    strokes: [   // as in its rfStroke calls
+      { pts: [[.416, .0483], [.4295, .0283], [.454, .0203]], w: .007, taper: .89, soft: 1, op: .26, col: [.369, .361, .392] },
+    ],
   },
   // body-and-tail swimming like the sardines (a travelling wave growing toward the tail), the pectorals helping
   swim: { wave: 1., tail: .13, start: .2, pec: .6, ripple: .008, fold: .04, style: 1 },
   beh: { type: 'roamer', size: [.4, .6], group: [20, 80], radius: 7, cruise: .6, graze: .5, flee: 2.5, spacing: 1.6, depth: [6, 30], peck: false },
+  // the look sliders (RF_LOOK; what is left out is at its default; the strokes' are the body's unless given)
+  look: {  },
   wgsl: /*wgsl*/`
 // sleek unicornfish: countershaded plain grey (each fish between blue-grey and olive-brown), darker back, pale belly; a
 // dark curved edge to the gill cover, a darker line where the cheek meets the gill cover; dorsal and anal fins grey-blue
@@ -57,7 +64,8 @@ fn rf_sleekUnicorn(part: i32, q: vec2f, sd: f32, fw: f32) -> RfMat {
     // scalpels: two dark oval plates on each side of the tail base
     let sc = max(ss(1., .7, length((q - vec2f(-.297, .014)) / vec2f(.016, .006))), ss(1., .7, length((q - vec2f(-.325, .016)) / vec2f(.012, .005))));
     alb = mix(alb, vec3f(.15, .17, .2), sc * .85);
-    alb = rfLips(alb, q, vec2f(.5, -.006), vec2f(.478, -.016), 0., .01, base * .75);   // mouth and lips
+    alb = rfStroke(alb, q, array(vec2f(.416, .0483), vec2f(.4295, .0283), vec2f(.454, .0203), vec2f(0., 0.), vec2f(0., 0.), vec2f(0., 0.), vec2f(0., 0.), vec2f(0., 0.), vec2f(0., 0.), vec2f(0., 0.)), 3, .007, .89, 1., .26, vec3f(.369, .361, .392));   // stroke 1
+    alb = rfLips(alb, q, vec2f(.5208, -.0133), vec2f(.4866, -.0272), .004, .01, base * .75);   // mouth and lips
     // colour change: pale blue all over / the display pattern
     alb = mix(alb, mix(vec3f(.62, .8, .98), vec3f(.85, .93, 1.), ss(0., -.1, q.y)), blue * .85);
     var dp = mix(vec3f(.86, .87, .72), vec3f(.12, .14, .17), max(ss(.0, .06, q.y), ss(.25, .32, q.x)));   // dark head and back
@@ -68,7 +76,7 @@ fn rf_sleekUnicorn(part: i32, q: vec2f, sd: f32, fw: f32) -> RfMat {
     alb = mix(alb, dp, disp);
     // the gill cover (in every colour): a raised flap: a light rim on its edge, a thin dark gap, and a soft grey shadow
     // it casts on the body behind it; the cheek line under the eye, fainter
-    let gl = rfGill(q, vec2f(.3172, .095), vec2f(.2488, -.008), vec2f(.3171, -.125)); let d = gl.x;
+    let gl = rfGill(q, vec2f(.3013, .0353), vec2f(.3002, -.0277), vec2f(.3715, -.0781)); let d = gl.x;
     alb = mix(alb, min(alb * 1.25 + .05, vec3f(1.)), ss(.0084, .0012, d) * ss(0., .0018, d) * gl.y * .7);   // rim catching the light
     alb = mix(alb, alb * .35, ss(.00144, .0, abs(d + .0006)) * gl.y);                                      // the gap
     alb = mix(alb, alb * vec3f(.62, .64, .68), ss(.0012, .0024, -d) * ss(.024, .0036, -d) * gl.y * .8);   // grey shadow behind

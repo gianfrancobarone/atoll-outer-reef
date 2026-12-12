@@ -11,22 +11,26 @@ REEF_SPECIES.push({
   flash: { every: 22, ang: .7 },
   old: [{ at: [33, 19] }, { at: [0, 0] }], oldScale: 1., oldSpeed: 1.,
   geo: {
-    top: [[.5, .0105], [.483, .026], [.4474, .0474], [.4035, .0684], [.3596, .0877], [.2719, .1088], [.1842, .1211], [.0965, .1246], [.0088, .1211],
-      [-.0789, .1088], [-.1667, .0807], [-.2368, .0526], [-.2807, .0368], [-.3018, .0316]],
-    bot: [[.5, -.007], [.488, -.0195], [.4561, -.0404], [.4123, -.0596], [.3596, -.0807], [.2719, -.1053], [.1842, -.1211], [.0965, -.1263], [.0088, -.1193],
-      [-.0789, -.0982], [-.1667, -.0667], [-.2368, -.0351], [-.2807, -.0175], [-.3018, -.0105]],
+    top: [[-.2983, .0259], [-.2576, .0341], [-.2286, .0489], [-.1667, .0807], [-.0688, .1053], [.0516, .1246], [.0957, .1243], [.0971, .1244], [.1862, .124], [.2756, .1107],
+      [.3646, .0917], [.4111, .0734], [.46, .0539], [.4946, .0341], [.5098, .0089]],
+    bot: [[-.2979, -.0095], [-.2918, -.0134], [-.264, -.0117], [-.176, -.0444], [-.1105, -.0666], [-.0125, -.0911], [.0637, -.1042], [.1598, -.1066], [.2521, -.0984], [.3596, -.0807],
+      [.4123, -.0596], [.4561, -.0404], [.488, -.0195], [.5111, -.0045]],
     wid: [[-.302, .012], [-.22, .024], [-.1, .045], [.05, .057], [.2, .06], [.32, .054], [.42, .042], [.48, .025], [.5, .01]],
     lens: 1.05,
-    dorsal: { edge: [[.2018, .1193], [.1754, .1614], [.1456, .2105], [.1228, .1702], [.0965, .1246]], spines: [1., 8, .1] },
-    dorsal2: { edge: [[.0526, .1228], [.0439, .2281], [.0175, .193], [-.0263, .1509], [-.0789, .1263], [-.1667, .0982], [-.2456, .0596], [-.286, .0386]] },
-    anal: { edge: [[.0175, -.1193], [-.0123, -.1807], [-.0579, -.1754], [-.0825, -.1035], [-.1667, -.0702], [-.2456, -.0333], [-.2842, -.0158]], spines: [.1, 2, .2] },
-    tail: { root: [-.296, .034, -.011], edge: [[-.4947, .1018], [-.4298, .0526], [-.386, .0035], [-.4298, -.0456], [-.5053, -.086]] },
+    dorsal: { edge: [[.2018, .1193], [.1754, .1614], [.0949, .2159], [.1024, .1714], [.0691, .1298]], spines: [1, 8, .1] },
+    dorsal2: { edge: [[.0526, .1228], [-.011, .216], [-.0218, .2061], [-.0374, .1479], [-.0789, .1263], [-.1667, .0982], [-.2456, .0596], [-.2833, .0401], [-.266, .0289]] },
+    anal: { edge: [[.0107, -.0958], [-.06, -.1404], [-.0892, -.1566], [-.0699, -.1247], [-.0728, -.1097], [-.085, -.106], [-.1022, -.0977], [-.1727, -.0752], [-.2426, -.0419], [-.2801, -.03], [-.2464, -.0118]], spines: [.1, 2, .2] },
+    tail: { root: [-.2974, .0278, -.0096], edge: [[-.4705, .1024], [-.5015, .1035], [-.441, .0433], [-.386, .0035], [-.4298, -.0456], [-.4724, -.0911], [-.4799, -.1263]] },
     pec: { A: [.2158, -.0211], B: [.2088, -.0456], edge: [[.0754, -.0509], [.1281, -.0596], [.1754, -.0579]], tilt: .1 },
-    pel: { A: [.1702, -.1193], B: [.1316, -.1246], edge: [[.1386, -.2246], [.1211, -.186], [.1105, -.1404]], spread: .03 },
-    eye: { x: .3684, y: .0211, r: .039 },
+    pel: { A: [.2266, -.1032], B: [.1477, -.1023], edge: [[.1561, -.1834], [.1379, -.1669], [.139, -.1237]], spread: .03 },
+    eye: { x: .3931, y: .0337, r: .0325, pupil: .544, dome: .247 },   // pupil: as in its eye call; dome: how far it bulges
+    mouth: { tip: [.4953, .0203], corner: [.4347, -.0277], bend: .008, th: .0113, lip: 0 },   // as in its rfLips call
+    gill: { top: [.2827, .0402], bow: [.2707, -.0176], bot: [.337, -.0724] },   // as in its rfGill call
   },
   swim: { wave: .8, tail: .12, start: .25, pec: .4, ripple: .004, fold: .04, style: 1 },
   beh: { type: 'roamer', size: [.2, .28], group: [60, 200], radius: 7, cruise: .7, graze: .5, flee: 3.4, spacing: 1.1, depth: [3, 25], peck: false },
+  // the look sliders (RF_LOOK; what is left out is at its default; the strokes' are the body's unless given)
+  look: { body: { sheen: 3.35, sat: 2.98 }, fins: { sheen: 2.15 }, eye: { bright: 1.59 }, strokes: {  } },
   wgsl: /*wgsl*/`
 // bigeye scad: mirror-silver flanks and belly, a dark blue-green back with an olive-gold sheen, a yellow stripe from the
 // top of the gill cover to the tail base (faint in some fish, bright in others), a small black spot on the upper edge of
@@ -38,7 +42,7 @@ fn rf_scad(part: i32, q: vec2f, sd: f32, fw: f32) -> RfMat {
     // the line between the dark back and the silver side runs from above the eye along the upper third to the tail base
     let bk = mix(.012, .075, sat((q.x + .3) / .5)) - .03 * ss(.25, .45, q.x) + .004 * sin(q.x * 30. + sd * 6.);
     let back = ss(bk - .02, bk + .025, q.y);
-    var alb = mix(vec3f(.78, .8, .82), vec3f(.07, .18, .17), back);                     // silver / dark blue-green back
+    var alb = mix(vec3f(.78, .8, .82), vec3f(1), back);                     // silver / dark blue-green back
     alb = mix(alb, vec3f(.32, .34, .16), back * ss(bk + .08, bk + .02, q.y) * .7);     // olive-gold sheen at the edge of the back
     // the yellow stripe just under the back line, from the gill cover to the tail base
     let ys = bk - .022;
@@ -57,9 +61,9 @@ fn rf_scad(part: i32, q: vec2f, sd: f32, fw: f32) -> RfMat {
     // black spot on the upper edge of the gill cover, darker lips, golden cheek
     alb = mix(alb, vec3f(.02), ss(.011, .007, length((q - vec2f(.245, .036)) * vec2f(1.3, 1.))));
     alb = mix(alb, vec3f(.9, .82, .55), ss(.5, .2, abs(q.x - .31) * 4. + abs(q.y + .035) * 5.) * .45 * (1. - back));   // golden cheek
-    let gl = rfGill(q, vec2f(.255, .075), vec2f(.238, -.005), vec2f(.265, -.08));   // the gill cover's edge, through the black spot: a faint darker line (set it in the studio)
+    let gl = rfGill(q, vec2f(.2827, .0402), vec2f(.2707, -.0176), vec2f(.337, -.0724));   // the gill cover's edge, through the black spot: a faint darker line (set it in the studio)
     alb *= 1. - .22 * ss(.006, .0015, abs(gl.x)) * gl.y;
-    alb = rfLips(alb, q, vec2f(0.5, 0.0), vec2f(0.42, -0.035), 0.004, 0.01, vec3f(0.55, 0.56, 0.6));   // mouth and lips
+    alb = rfLips(alb, q, vec2f(.4953, .0203), vec2f(.4347, -.0277), .008, .0113, vec3f(.55, .56, .6));   // mouth and lips
     let bel = ss(-.03, -.09, q.y);                                                     // white belly
     alb = mix(alb, vec3f(.93, .94, .95), bel);
     alb *= .95 + .1 * sd;
@@ -70,7 +74,7 @@ fn rf_scad(part: i32, q: vec2f, sd: f32, fw: f32) -> RfMat {
     m.lift = .9 * ystr + .2 + .6 * bel;
     m.sv = .15 * back;                                                                 // a little blue iridescence on the back
   } else if (part == 6) {
-    m.alb = rfEye(q, vec3f(.7, .66, .5), vec3f(.97, .95, .88));
+    m.alb = rfEyeP(q, vec3f(.7, .66, .5), vec3f(.97, .95, .88), .544);
     m.spec = 2.;
   } else {
     let ray = rfRay(part, q);

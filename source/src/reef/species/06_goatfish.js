@@ -10,23 +10,30 @@ REEF_SPECIES.push({
   flash: { every: 30, ang: .6 },
   old: [{ kind: 1, big: true }, { at: [84, 9] }], oldScale: 1.15, oldSpeed: .6,
   geo: {
-    top: [[.5, -.0098], [.4853, .0204], [.4445, .0571], [.3793, .0856], [.2814, .1126], [.1998, .1281], [.1183, .1207], [.0367, .1142], [-.0449, .1044],
-      [-.1264, .0881], [-.208, .0734], [-.2732, .0636], [-.314, .0612]],
-    bot: [[.5, -.0245], [.4853, -.0408], [.4445, -.0506], [.363, -.0612], [.2814, -.0734], [.1998, -.075], [.1183, -.0734], [.0367, -.0669], [-.0449, -.0571],
-      [-.1264, -.0367], [-.208, -.0204], [-.2732, -.0122], [-.314, -.0179]],
+    top: [[-.314, .0612], [-.2748, .0652], [-.2141, .0644], [-.137, .0702], [-.0449, .0884], [.0027, .0971], [.1171, .1146], [.1991, .1238], [.2819, .1176], [.3753, .1001],
+      [.4457, .0652], [.4882, .0281], [.5, -.0098]],
+    bot: [[-.314, -.0179], [-.2752, -.0142], [-.2207, -.0218], [-.1668, -.0426], [-.0869, -.072], [.0028, -.0934], [.0628, -.0925], [.1949, -.0842], [.2777, -.082], [.363, -.0612],
+      [.439, -.0389], [.4898, -.0274], [.4988, -.0188]],
     wid: [[-.314, .014], [-.2, .028], [-.05, .048], [.1, .062], [.25, .066], [.35, .06], [.43, .047], [.48, .03], [.5, .012]],
     lens: .95,
-    dorsal: { edge: [[.2039, .1281], [.1672, .2039], [.1223, .2626], [.0775, .2202], [.0489, .1631], [.0367, .1158]], spines: [.9, 7, .12] },
-    dorsal2: { edge: [[-.0204, .106], [-.0612, .155], [-.0979, .1998], [-.1142, .1794], [-.1223, .1387], [-.1574, .102], [-.1305, .0881]] },
+    dorsal: { edge: [[.2006, .1225], [.1467, .1944], [.0642, .2387], [.074, .2247], [.0763, .2037], [.0583, .1987], [.0701, .1714], [.0492, .157], [.0432, .1033]], spines: [.9, 7, .12] },
+    dorsal2: { edge: [[-.026, .0957], [-.0923, .1401], [-.1235, .1496], [-.1363, .1312], [-.1294, .1113], [-.1464, .0732]] },
     anal: { edge: [[-.0122, -.0653], [-.0612, -.1142], [-.0897, -.1468], [-.1085, -.0897], [-.1493, -.0408], [-.1264, -.0367]] },
-    tail: { root: [-.308, .062, -.018], edge: [[-.4976, .1648], [-.4364, .0897], [-.3711, .0245], [-.4364, -.0408], [-.5, -.1207]] },
-    pec: { A: [.2406, .0147], B: [.2284, -.0245], edge: [[.0897, .0261], [.1346, -.0122], [.2039, -.0367]], tilt: .18 },
-    pel: { A: [.2284, -.075], B: [.1835, -.0775], edge: [[.16, -.16], [.145, -.13], [.135, -.095]], spread: .03 },
-    eye: { x: .384, y: .033, r: .034 },
-    barbels: [{ a: [.455, -.052], b: [.36, -.078], r: .006 }],          // tucked under the chin by day
+    tail: { root: [-.2969, .0686, -.0147], edge: [[-.4514, .136], [-.5341, .1509], [-.4743, .0791], [-.3999, .0253], [-.4591, -.0264], [-.5268, -.0985], [-.4804, -.0938]] },
+    pec: { A: [.2558, .0177], B: [.2405, -.0169], edge: [[.0867, .0375], [.1346, -.0122], [.1978, -.0329]], tilt: .18 },
+    pel: { A: [.2635, -.0768], B: [.1835, -.0775], edge: [[.2475, -.1723], [.2313, -.2017], [.1986, -.235], [.1906, -.2005], [.1616, -.1629], [.1432, -.1306], [.135, -.0938]], spread: .03 },
+    eye: { x: .382, y: .0424, r: .0241, pupil: .393, dome: .176 },   // pupil: as in its eye call; dome: how far it bulges
+    barbels: [{ a: [.4347, -.0378], b: [.3699, -.0737], r: .006 }],
+    mouth: { tip: [.4988, -.0009], corner: [.4487, -.027], bend: -.0024, th: .0126, lip: 0 },   // as in its rfLips call
+    gill: { top: [.3015, .0624], bow: [.2901, -.0115], bot: [.3098, -.0576] },   // as in its rfGill call
+    strokes: [   // as in its rfStroke calls
+      { pts: [[.3696, .0005], [.3892, -.0016], [.426, .012]], w: .008, taper: .6, soft: 0, op: 1, col: [.976, .941, .42] },
+    ],
   },
   swim: { wave: .9, tail: .1, start: .2, pec: .6, ripple: .006, fold: .05, style: 1 },
   beh: { type: 'roamer', size: [.24, .32], group: [30, 120], radius: 5, cruise: .3, graze: .25, flee: 2.6, spacing: 1.3, depth: [2, 30], peck: false },
+  // the look sliders (RF_LOOK; what is left out is at its default; the strokes' are the body's unless given)
+  look: { body: { sheen: .37, bright: 1.03, sat: 3 }, eye: { through: 1.69, bright: 1.11 }, strokes: { sheen: .97, through: .46, bright: 1.29, sat: 2.23 } },
   wgsl: /*wgsl*/`
 // yellowfin goatfish: silvery white with a pale pink flush, a yellow-olive back, a brilliant yellow stripe from the eye
 // along the middle of the body to the tail; all fins yellow; red-orange eye; white barbels; silvery sheen
@@ -61,15 +68,16 @@ fn rf_goatfish(part: i32, q: vec2f, sd: f32, fw: f32) -> RfMat {
     alb = alb * mix(1., .8, lowr * (1. - arc)) ;                                         // scale centres a little darker below
     alb = mix(alb, vec3f(1.), edge * (1. - upper) * .8);                                 // bright rims
     let shine = edge * (1. - upper);                                                     // light rims also catch the light
-    let gl = rfGill(q, vec2f(.3296, .0875), vec2f(.2956, -.001), vec2f(.3228, -.0506));   // the gill cover's edge: a faint darker line (a starting point: set it in the studio)
+    let gl = rfGill(q, vec2f(.3015, .0624), vec2f(.2901, -.0115), vec2f(.3098, -.0576));   // the gill cover's edge (a faint darker line)
     alb *= 1. - .22 * ss(.006, .0015, abs(gl.x)) * gl.y;
-    alb = rfLips(alb, q, vec2f(0.5, -0.018), vec2f(0.452, -0.036), -0.004, 0.009, vec3f(1.0, 0.86, 0.82));   // mouth and lips
+    alb = rfStroke(alb, q, array(vec2f(.3696, .0005), vec2f(.3892, -.0016), vec2f(.426, .012), vec2f(0., 0.), vec2f(0., 0.), vec2f(0., 0.), vec2f(0., 0.), vec2f(0., 0.), vec2f(0., 0.), vec2f(0., 0.)), 3, .008, .6, 0., 1., vec3f(.976, .941, .42));   // stroke 1
+    alb = rfLips(alb, q, vec2f(.4988, -.0009), vec2f(.4487, -.027), -.0024, .0126, vec3f(1, .86, .82));   // mouth and lips
     alb *= .95 + .1 * sd;
     // a silvery belly and lower flank (a partial mirror: they flash when the fish rolls into the light)
     m.mir = .45 * (1. - upper) * (1. - st) * ss(.4, .3, q.x) * ss(-.3, -.25, q.x);
     m.alb = alb; m.sv = (.42 + .3 * shine) * (1. - st * .6); m.lift = .9 * st + .3 + .8 * ss(.028, .085, q.y) + .6 * (1. - upper) * (1. - st);
   } else if (part == 6) {
-    m.alb = rfEye(q, vec3f(.55, .08, .03), vec3f(.95, .35, .15));
+    m.alb = rfEyeP(q, vec3f(1), vec3f(.878, .106, .141), .393);
   } else if (part == 5 && q.x > .3) {
     m.alb = vec3f(.95, .93, .85); m.sv = .1;                                             // barbels
   } else {

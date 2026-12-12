@@ -100,7 +100,12 @@ function buildTerrain(D) {
 //   cloud's loop round its grazing point too); speed: m/s along it; spread: how loose the school is (1 as it was);
 //   bob: [height (m), bobs per lap]; graze: [x, y, z, radius], a cloud's grazing point (the studio makes its path)
 // The same at every detail level: the old reef fish (Low, High) and the species that take their place (Ultra).
-const SCHB = {};
+const SCHB = {
+  // barracuda (silver school, home [20, -22, -130]): its two loops, taking the other half the times they meet
+  10: { count: 420, speed: 0.55, spread: 0.5, bob: [1.9, 3], swap: 0.5,
+    path: [[44, -3.9, -130], [42.17, -3.9, -135.51], [36.97, -3.9, -140.18], [29.19, -3.9, -148.82], [18.85, -3.9, -148.82], [10.75, -3.9, -143.31], [4.03, -3.9, -137.28], [-7.52, -3.91, -131.59], [-15.62, -3.9, -121.59], [-7.86, -3.9, -114.35], [23.33, -3.9, -118.14], [36.43, -3.9, -119.35], [42.17, -3.9, -124.49]],
+    path2: [[44, -2, -130], [45.52, -2, -142.29], [56.49, -2, -147.93], [61.98, -2, -142.89], [71.17, -2, -134.76], [74.45, -2, -123.45], [73.76, -2, -102.86], [54.46, -2, -95.67], [45.26, -2, -99.26], [39.2, -2, -107.34], [41, -2, -120.81]] },
+};
 // SCHX: extra schools, copies made in the studio (Behaviours: Clone): each { of: the school it copies (its number in
 // SCH), at: [x, y, z] its home }; everything else as that school's (on Ultra its species too, wherever it is). They
 // come after all the others in SCH, in this order, so SCHB goes on numbering them from there.
