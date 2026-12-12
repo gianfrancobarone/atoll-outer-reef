@@ -21,6 +21,14 @@
 <div class="scroll fe-tab" id="tab-shape">
   <p class="n">The side, front and top views are under the scene. <b>Select:</b> click a point; Shift+click adds / removes; drag on empty space: a box (Shift adds, Alt removes); Ctrl+A all in the view under the mouse; Esc clears. <b>Move:</b> drag a selected point, or the arrow keys (Shift: bigger steps). <b>S</b> scale / <b>R</b> rotate round the selection's centre (click or Enter keeps, Esc cancels). Double-click a line adds a point, right-click removes one, Ctrl+Z undoes. The yellow diamonds are the section stations: drag them along the fish, click one to edit it in the front view.</p>
   <div style="display:flex;gap:8px;align-items:center;margin:6px 0 10px"><label style="display:flex;gap:4px"><input type="checkbox" id="fe-soft">Soft selection (O)</label><span>radius</span><input type="range" id="fe-softr" min=".005" max=".3" step=".005" style="width:110px"><output></output></div>
+  <div id="fe-stkbox"><h4 style="margin:10px 0 4px">Strokes</h4>
+  <p class="n">Painted lines on the body, drawn in the side view. Drag a point to bend the line; double-click on the line adds a point (up to 10), right-click on a point removes it. The colour of each is in <b>Colours</b> ("stroke N"), their finish in <b>Look</b> (Strokes).</p>
+  <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:4px 0"><select id="fe-stk"></select><button class="b" id="fe-stkadd">Add stroke</button><button class="b" id="fe-stkdel">Delete</button><span class="n" id="fe-stknote"></span></div>
+  <label style="display:flex;gap:6px;align-items:center">Width<input type="range" id="fe-stkw" min=".002" max=".08" step=".001"><output></output></label>
+  <label style="display:flex;gap:6px;align-items:center">Taper<input type="range" id="fe-stkt" min="0" max="1" step=".01"><output></output></label>
+  <label style="display:flex;gap:6px;align-items:center">Softness<input type="range" id="fe-stks" min="0" max="1" step=".01"><output></output></label>
+  <label style="display:flex;gap:6px;align-items:center">Opacity<input type="range" id="fe-stko" min="0" max="1" step=".01"><output></output></label>
+  <p class="n">Width is the whole width, always. Softness: 0 solid to a crisp edge, 1 the colour fading from the centre line to nothing at the edge. Opacity: how strong the colour is.</p></div>
   <h4 style="margin:10px 0 4px">Reference picture</h4>
   <p class="n">A photo behind a view, to draw the fish over. Load one, paste one (Ctrl+V) or drop one on a view. With <b>Move picture</b> on, dragging in that view moves the picture, the wheel scales it, Shift+wheel turns it. It stays with the view's zoom and pan, and is kept for next time (per view).</p>
   <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:4px 0">
@@ -91,10 +99,10 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   const setW = (t) => { if (BC) BC.W = t; else SP[sel].wgsl = t; };
   const geoObj = () => (BC ? BC.spec : SP[sel].geo);
   const setGeoObj = (o) => { if (BC) { for (const k in o) BC.spec[k] = o[k]; } else SP[sel].geo = o; };
-  const LOOKG = ['body', 'fins', 'eye'];
+  const LOOKG = ['body', 'fins', 'eye', 'strokes'];
   const LOOKK = [['mir', 'Mirror x', 0, 3, 1], ['mirAdd', 'Mirror +', -1, 1, 0], ['metal', 'Metal gain +', 0, 3, 0], ['spec', 'Highlight x', 0, 4, 1],
     ['sheen', 'Sheen x', 0, 4, 1], ['through', 'Light through x', 0, 3, 1], ['bright', 'Brightness x', 0, 3, 1], ['sat', 'Saturation x', 0, 3, 1]];
-  const lookOf = (s) => { const L = s.look || (s.look = {}); LOOKG.forEach((g) => { L[g] = L[g] || {}; LOOKK.forEach(([k, , , , d]) => (L[g][k] ??= d)); }); return L; };
+  const lookOf = (s) => { const L = s.look || (s.look = {}); LOOKG.forEach((g) => { L[g] = L[g] || (g === 'strokes' ? { ...L.body } : {}); LOOKK.forEach(([k, , , , d]) => (L[g][k] ??= d)); }); return L; };
   // the colours of a species shader: every vec3f(...) made of plain numbers (not in module-level consts)
   const NUM = '(-?\\d*\\.?\\d+(?:e-?\\d+)?)';
   const PART = ['body', 'dorsal fin', 'anal fin', 'tail', 'pectoral', 'pelvic', 'eye'];
@@ -122,7 +130,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   function pushED() {
     if (BC) { const L = BC.look; ED.set([L.gloss, L.sheen, L.metal, 0, L.bright, L.sat, 0, 0], 0); cols.forEach((c, k) => k < 144 && ED.set([...c.v, 0], (16 + k) * 4)); if (BC.eye) ED.set([...BC.eye.val(BC.spec), 0], 6 * 4); Q.writeBuffer(EDB, 0, ED); return; }
     const L = lookOf(SP[sel]);
-    LOOKG.forEach((g, gi) => { const o = L[g]; ED.set([o.mir, o.mirAdd, o.metal, o.spec, o.sheen, o.through, o.bright, o.sat], gi * 8); });
+    LOOKG.forEach((g, gi) => { const o = L[g]; ED.set([o.mir, o.mirAdd, o.metal, o.spec, o.sheen, o.through, o.bright, o.sat], (gi < 3 ? gi : gi + 1) * 8); }); // (the strokes': rfEd[8], [9])
     cols.forEach((c, k) => k < 144 && ED.set([...c.v, 0], (16 + k) * 4));
     const g = SP[sel].geo; delete g._f;
     if (g.eye) ED.set([g.eye.x, g.eye.y, g.eye.r, 0], 6 * 4);
@@ -259,7 +267,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   const VIEWS = [SV, TV, FV];
   const isPt = v => Array.isArray(v) && v.length === 2 && v.every(n => typeof n === 'number');
   const isPts = v => Array.isArray(v) && v.length && v.every(isPt);
-  const COL = { top: '#7fd3ff', bot: '#7fd3ff', dorsal: '#ffb86b', dorsal2: '#ffb86b', anal: '#ffd86b', anal2: '#ffd86b', tail: '#ff7b9c', pec: '#9cff7b', pel: '#c69cff', eye: '#ffffff', gill: '#9fe0c8', mouth: '#ff6b6b', teeth: '#f4f0e0', lure: '#ff7fa0', barbels: '#ffe0a0', wid: '#7fd3ff', sect: '#ffe66b', st: '#ffe66b' };
+  const COL = { top: '#7fd3ff', bot: '#7fd3ff', dorsal: '#ffb86b', dorsal2: '#ffb86b', anal: '#ffd86b', anal2: '#ffd86b', tail: '#ff7b9c', pec: '#9cff7b', pel: '#c69cff', eye: '#ffffff', gill: '#9fe0c8', stroke: '#ff9fe2', mouth: '#ff6b6b', teeth: '#f4f0e0', lure: '#ff7fa0', barbels: '#ffe0a0', wid: '#7fd3ff', sect: '#ffe66b', st: '#ffe66b' };
   const FS = () => { const g = SP[sel].geo; delete g._f; return REEF_GEO.shape(g); }; // (the outline functions of the edited fish)
   let curSt = null;                      // the station shown in the front view
   const stations = () => SP[sel].geo.sect || [];
@@ -289,7 +297,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     // the section stations: a marker under the body at each, drag it along the fish (click: show it in the front view)
     const f = FS();
     for (const st of stations()) H.push({ id: st, grp: 'st', rad: 1, st, get: () => [st.x, f.bot(st.x) - .025], set: x => { st.x = Math.max(f.X0 + .002, Math.min(f.X1 - .002, x)); } });
-    return gillHandles(eyeHandles(lipHandles(H)));
+    return stkHandles(gillHandles(eyeHandles(lipHandles(H))));
   }
   // ---- the reef fish's mouth: geo.mouth { tip, corner, bend, th, lip } and the shader's rfLips calls kept the same.
   // Read from the first call when a species is picked (the tip and corner may be named vec2f lets, as the barracuda's);
@@ -376,6 +384,95 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     const G = SP[sel].geo.gill; if (!G) return; const L = [];
     for (let k = 0; k <= 32; k++) { const y = G.bot[1] + (G.top[1] - G.bot[1]) * k / 32; L.push([gillX(G, y), y]); }
     poly(c, P, L, COL.gill);
+  }
+  // ---- painted strokes on a reef fish's body: lines bending through up to 10 points (rfStroke, reef/wgsl.js), kept in
+  // geo.strokes while editing ({ pts, w, taper, soft, col }); their calls are written into the species' body code,
+  // together, when a handle or a slider is let go, at its lips (before "alb = rfLips(alb, ...", or after
+  // "m.alb = rfLips(..."): each with its colour, which the Colours tab lists as "stroke N", and their look is the Look
+  // tab's Strokes. Double-click on a stroke's line adds a point, right-click on one removes it
+  const STKMAX = 10, STKCOL = [.08, .08, .1];
+  function calls(src, name) { // (every name(...) in src: where it starts and ends, its arguments as text)
+    const out = [], re = new RegExp(`\\b${name}\\(`, 'g'); let m;
+    while ((m = re.exec(src))) {
+      let d = 0, i = m.index + name.length, a0 = i + 1; const args = [];
+      for (; i < src.length; i++) { const ch = src[i]; if (ch === '(') d++; else if (ch === ')') { d--; if (!d) break; } else if (ch === ',' && d === 1) { args.push(src.slice(a0, i).trim()); a0 = i + 1; } }
+      args.push(src.slice(a0, i).trim()); out.push({ s: m.index, e: i + 1, args }); re.lastIndex = i + 1;
+    }
+    return out;
+  }
+  const v3of = (t) => { const v = (t.replace(/^\s*vec3f/, '').match(/-?\d*\.?\d+(?:e-?\d+)?/g) || []).map(Number); return v.length === 1 ? [v[0], v[0], v[0]] : v.length === 3 ? v : null; };
+  function stkRead(k) {
+    const s = SP[k], g = s.geo; if (g.strokes) return;
+    const C = calls(s.wgsl, 'rfStroke'); if (!C.length) return;
+    g.strokes = C.map(c => { const n = +c.args[3], P = [...c.args[2].matchAll(/vec2f\(\s*(-?[\d.e-]+)\s*,\s*(-?[\d.e-]+)\s*\)/g)].map(m => [+m[1], +m[2]]);
+      const o = c.args.length > 8; // (op since the 9-argument form; the 8-argument one had none: full)
+      return { pts: P.slice(0, Math.max(2, Math.min(STKMAX, n))), w: +c.args[4], taper: +c.args[5], soft: +c.args[6], op: o ? +c.args[7] : 1, col: v3of(c.args[o ? 8 : 7]) || STKCOL }; });
+    ORIG[k].geo.strokes = clone(g.strokes);
+  }
+  const stkCall = (S, a0, j) => `rfStroke(${a0}, q, array(${Array.from({ length: STKMAX }, (_, i) => { const p = S.pts[i] || [0, 0]; return `vec2f(${fl(p[0])}, ${fl(p[1])})`; }).join(', ')}), ${S.pts.length}, ${fl(S.w)}, ${fl(S.taper)}, ${fl(S.soft)}, ${fl(S.op ?? 1)}, ${lit(S.col)})`;
+  // (the line the strokes go next to, and how: false where this fish's body code has neither)
+  function stkAnchor(t) {
+    let i = t.search(/\balb = rfLips\(alb,/); if (i >= 0) { const ls = t.lastIndexOf('\n', i) + 1; return { at: ls, ind: t.slice(ls, i), a0: 'alb', lhs: 'alb' }; }
+    i = t.search(/\bm\.alb = rfLips\(/); if (i >= 0) { const ls = t.lastIndexOf('\n', i) + 1, le = t.indexOf('\n', i) + 1; return { at: le, ind: t.slice(ls, i), a0: 'm.alb', lhs: 'm.alb' }; }
+    return false;
+  }
+  function stkWrite() {
+    const g = SP[sel].geo; if (BC || !g.strokes) return;
+    let t = baked(); const C = calls(t, 'rfStroke');
+    C.forEach((c, j) => { if (g.strokes[j]) g.strokes[j].col = v3of(c.args[c.args.length - 1]) || g.strokes[j].col; }); // (the colours as set in the Colours tab)
+    for (let j = C.length - 1; j >= 0; j--) { const ls = t.lastIndexOf('\n', C[j].s) + 1, le0 = t.indexOf('\n', C[j].e), le = le0 < 0 ? t.length : le0 + 1; t = t.slice(0, ls) + t.slice(le); }
+    const A = stkAnchor(t);
+    if (A && g.strokes.length) t = t.slice(0, A.at) + g.strokes.map((S, j) => `${A.ind}${A.lhs} = ${stkCall(S, A.a0, j)};   // stroke ${j + 1}\n`).join('') + t.slice(A.at);
+    if (t === SP[sel].wgsl) return;
+    SP[sel].wgsl = t; cols = scan(t); buildCols(); codeStale = true;
+  }
+  let curStk = -1;
+  function stkHandles(H) {
+    const L = SP[sel].geo.strokes; if (BC || !L) return H;
+    L.forEach((S) => { S.pts.max = STKMAX; S.pts.forEach(pt => H.push({ id: pt, grp: 'stroke', list: S.pts, get: () => pt, set: (x, y) => { pt[0] = x; pt[1] = y; } })); });
+    return H;
+  }
+  const crPts = (P, steps = 10) => { // (the curve through the points, as the shader draws it)
+    const N = P.length, out = [P[0]];
+    for (let i = 0; i < N - 1; i++) { const p0 = P[Math.max(i - 1, 0)], p1 = P[i], p2 = P[i + 1], p3 = P[Math.min(i + 2, N - 1)];
+      for (let k = 1; k <= steps; k++) { const t = k / steps, t2 = t * t, t3 = t2 * t; out.push([0, 1].map(d => .5 * (2 * p1[d] + (p2[d] - p0[d]) * t + (2 * p0[d] - 5 * p1[d] + 4 * p2[d] - p3[d]) * t2 + (3 * (p1[d] - p2[d]) + p3[d] - p0[d]) * t3))); } }
+    return out;
+  };
+  function stkDraw(c, P) {
+    const L = SP[sel].geo.strokes; if (BC || !L) return;
+    const j0 = L.findIndex(S => S.pts.some(p => selS.has(p))); if (j0 >= 0 && j0 !== curStk) { curStk = j0; stkUI(); }
+    L.forEach((S, j) => {
+      const C = crPts(S.pts), on = j === curStk;
+      c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
+      // (its softness shown as the shader does it: layers from the full width in, each adding colour as the bell curve
+      // grows towards the centre)
+      const rgb = S.col.map(v => Math.round(Math.min(1, v) * 255)).join(','), A = (on ? .8 : .45) * (S.op ?? 1), sf = Math.min(1, Math.max(0, S.soft)), prof = (t) => (Math.exp(-3.5 * t * t) - .0302) / .9698;
+      c.beginPath(); C.forEach((q, k) => (k ? c.lineTo(...toS(P, ...q)) : c.moveTo(...toS(P, ...q))));
+      let prev = 0; for (let k = 0; k <= 6; k++) { const t = 1 - k / 6, a = prof(t) * A, step = (a - prev) / Math.max(1e-3, 1 - prev); prev = a; if (step <= 0) continue;
+        c.strokeStyle = `rgba(${rgb},${step})`; c.lineWidth = Math.max(1, S.w * P.s * (1 - sf * (1 - t))); c.stroke(); }
+      c.restore();
+      poly(c, P, C, on ? COL.stroke : 'rgba(255,159,226,.5)');
+    });
+  }
+  function stkUI() {
+    const box = $('fe-stkbox'); if (!box) return; box.hidden = !!BC; if (BC) return;
+    const L = SP[sel].geo.strokes || [], A = stkAnchor(SP[sel].wgsl), sl = $('fe-stk');
+    if (curStk >= L.length) curStk = L.length - 1;
+    sl.textContent = ''; L.forEach((S, j) => { const o = document.createElement('option'); o.value = j; o.textContent = `Stroke ${j + 1} (${S.pts.length} points)`; sl.append(o); });
+    sl.value = curStk; sl.disabled = !L.length; $('fe-stkdel').disabled = curStk < 0;
+    $('fe-stkadd').disabled = !A; $('fe-stknote').textContent = A ? '' : SP[sel].wgsl.includes('rf_chromis(') ? 'This fish takes its body from the blue-green chromis: add strokes there.' : 'No place for strokes in this fish\'s body code (it has no rfLips line).';
+    const S = L[curStk];
+    for (const [k, id] of [['w', 'fe-stkw'], ['taper', 'fe-stkt'], ['soft', 'fe-stks'], ['op', 'fe-stko']]) { const i = $(id); i.disabled = !S; if (S) { const v = S[k] ?? 1; i.value = v; i.nextElementSibling.textContent = (+v).toFixed(3); } }
+  }
+  function stkAdd() {
+    const g = SP[sel].geo, f = FS(), E = g.eye || { x: .3, r: .03 }; snap();
+    const xs = [-.12, -.02, .08, .18].map(x => Math.min(x, E.x - 2 * E.r));
+    const S = { pts: xs.map(x => [+x.toFixed(4), +((f.top(x) + f.bot(x)) / 2).toFixed(4)]), w: .012, taper: .6, soft: .3, op: 1, col: STKCOL.slice() };
+    (g.strokes || (g.strokes = [])).push(S); curStk = g.strokes.length - 1; selS = new Set(S.pts); selV = SV; afterShape(true); stkUI();
+  }
+  function stkDel() {
+    const L = SP[sel].geo.strokes; if (!L || curStk < 0) return; snap();
+    L.splice(curStk, 1); curStk = Math.min(curStk, L.length - 1); selS.clear(); afterShape(true); stkUI();
   }
   const lipLine = (M, t) => [M.corner[0] + (M.tip[0] - M.corner[0]) * t, M.corner[1] + (M.tip[1] - M.corner[1]) * t + M.bend * t * (1 - t)];
   function lipHandles(H) {
@@ -510,7 +607,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     if (g.pec) poly(c, P, [g.pec.A, ...g.pec.edge, g.pec.B], COL.pec, true);
     if (g.pel) poly(c, P, [g.pel.A, ...g.pel.edge, g.pel.B], COL.pel, true);
     if (g.eye) { const [sx, sy] = toS(P, g.eye.x, g.eye.y); c.beginPath(); c.arc(sx, sy, g.eye.r * P.s, 0, TAUf); c.strokeStyle = '#fff'; c.stroke(); if (g.eye.pupil != null) ring(c, P, g.eye.x, g.eye.y, g.eye.r * g.eye.pupil, COL.eye); }
-    lipDraw(c, P); gillDraw(c, P);
+    lipDraw(c, P); gillDraw(c, P); stkDraw(c, P);
     for (const st of stations()) poly(c, P, [[st.x, f.top(st.x) + .01], [st.x, f.bot(st.x) - .02]], st === curSt ? 'rgba(255,230,107,.9)' : 'rgba(255,230,107,.35)', false, [4, 3]);
     dots(c, P);
     label(c, 'Side · click/drag points · Shift+click add to selection · drag empty space: box select (Alt: remove) · S scale · R rotate · O soft · double-click line: add point · right-click: remove · wheel zoom · right-drag pan');
@@ -1114,7 +1211,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
       if ($('fe-bgmove').checked) return;
       // add a point on the nearest segment of a point list (a section: between its points, or after the top / before the bottom)
       const [sx, sy] = pos(e); let best = null, bd = 10;
-      const lists = new Set(P.hl().filter(h => h.list).map(h => h.list));
+      const lists = new Set(P.hl().filter(h => h.list && !(h.list.max && h.list.length >= h.list.max)).map(h => h.list));
       for (const L of lists) {
         const H = P.hl().filter(h => h.list === L), Q = H.map(h => h.get());
         for (let i = 0; i < Q.length - 1; i++) {
@@ -1131,7 +1228,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   function afterShape(final) {
     const g = geoObj();
     if (final && BC) { if (BC.final) BC.final(); }
-    else if (final) { for (const k of ['top', 'bot', 'wid']) if (g[k]) g[k].sort((a, b) => a[0] - b[0]); if (g.sect) g.sect.sort((a, b) => a.x - b.x); lipsWrite(); eyeWrite(); gillWrite(); }
+    else if (final) { for (const k of ['top', 'bot', 'wid']) if (g[k]) g[k].sort((a, b) => a[0] - b[0]); if (g.sect) g.sect.sort((a, b) => a.x - b.x); lipsWrite(); eyeWrite(); gillWrite(); stkWrite(); }
     remesh(); pushED(); redraw();
     if (final) { buildNums(); compile(); }
   }
@@ -1196,6 +1293,15 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   $('fe-st-del').onclick = () => { const S2 = stations(); if (S2.length <= 1) return; snap(); S2.splice(stIdx(), 1); curSt = S2[0]; afterShape(true); };
   $('fe-st-copy').onclick = () => { const S2 = stations(), i = stIdx(); if (i < S2.length - 1) { snap(); S2[i + 1].p = clone(curSt.p); curSt = S2[i + 1]; afterShape(true); } };
   $('fe-st-all').onclick = () => { snap(); for (const st of stations()) if (st !== curSt) st.p = clone(curSt.p); afterShape(true); };
+  // (the Strokes box: pick, add, delete; width, taper and softness of the one picked, written when the slider is let go)
+  $('fe-stkadd').onclick = stkAdd; $('fe-stkdel').onclick = stkDel;
+  $('fe-stk').onchange = () => { curStk = +$('fe-stk').value; const S = (SP[sel].geo.strokes || [])[curStk]; if (S) { selS = new Set(S.pts); selV = SV; } stkUI(); redraw(); };
+  for (const [k, id, d] of [['w', 'fe-stkw', .012], ['taper', 'fe-stkt', .6], ['soft', 'fe-stks', .3], ['op', 'fe-stko', 1]]) {
+    const i = $(id); let snapped = false;
+    i.oninput = () => { const S = (SP[sel].geo.strokes || [])[curStk]; if (!S) return; if (!snapped) { snap(); snapped = true; } S[k] = +i.value; i.nextElementSibling.textContent = (+i.value).toFixed(3); redraw(); };
+    i.onchange = () => { snapped = false; afterShape(true); };
+    i.ondblclick = () => { i.value = d; i.oninput(); i.onchange(); };
+  }
   $('fe-st-off').onclick = () => { if (!confirm('Remove all stations and go back to one section shape (lens)?')) return; snap(); delete SP[sel].geo.sect; curSt = null; afterShape(true); };
   // ---------------- panels: numbers, colours, look, shader, export ----------------
   function numInputs(box, obj, path, onChange) {
@@ -1261,7 +1367,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     }
     const L = lookOf(SP[sel]);
     LOOKG.forEach(g => {
-      const h = document.createElement('h4'); h.textContent = { body: 'Body', fins: 'Fins', eye: 'Eye' }[g]; b.append(h);
+      const h = document.createElement('h4'); h.textContent = { body: 'Body', fins: 'Fins', eye: 'Eye', strokes: 'Strokes (painted lines on the body)' }[g]; b.append(h);
       LOOKK.forEach(([k, name, a, z]) => {
         const r = document.createElement('label'), i = document.createElement('input'), o = document.createElement('output');
         i.type = 'range'; i.min = a; i.max = z; i.step = .01; i.value = L[g][k]; o.textContent = (+L[g][k]).toFixed(2);
@@ -1301,7 +1407,8 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     out.push(ch.length ? `// geometry changed: ${ch.join(', ')}\ngeo: {\n${Object.keys(g).map(k => `  ${k}: ${js(g[k])},`).join('\n')}\n},` : '// geometry: unchanged');
     if (JSON.stringify(s.swim) !== JSON.stringify(o.swim)) out.push(`swim: ${js(s.swim)},`);
     const L = lookOf(s), lk = {};
-    LOOKG.forEach(gn => LOOKK.forEach(([k, , , , d]) => { if (Math.abs(L[gn][k] - d) > 1e-4) (lk[gn] = lk[gn] || {})[k] = L[gn][k]; }));
+    LOOKG.forEach(gn => { if (gn !== 'strokes') LOOKK.forEach(([k, , , , d]) => { if (Math.abs(L[gn][k] - d) > 1e-4) (lk[gn] = lk[gn] || {})[k] = L[gn][k]; }); });
+    if (LOOKK.some(([k]) => Math.abs(L.strokes[k] - L.body[k]) > 1e-4)) lk.strokes = { ...L.strokes }; // (the strokes' look, whole, when it is not the body's)
     out.push(Object.keys(lk).length ? `// look (needs RF_LOOK, in the integration since the editor)\nlook: ${js(lk)},` : '// look: unchanged');
     const w = baked();
     out.push(w !== o.wgsl ? `// ---- shader (the entry's wgsl, whole) ----\n${w}` : '// shader: unchanged');
@@ -1379,7 +1486,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   const selectShark = () => selectBig(BIGS[0]);
   function select(k) {
     leave(); mode = 'reef'; BC = null;
-    sel = k; spSel.value = k; lipsRead(k); eyeRead(k); gillRead(k); cols = scan(SP[k].wgsl); undo = []; SV.s = TV.s = FV.s = 0; selS.clear(); selV = null; curSt = null; op = null;
+    sel = k; spSel.value = k; lipsRead(k); eyeRead(k); gillRead(k); stkRead(k); curStk = SP[k].geo.strokes ? 0 : -1; stkUI(); cols = scan(SP[k].wgsl); undo = []; SV.s = TV.s = FV.s = 0; selS.clear(); selV = null; curSt = null; op = null;
     studioReef(k);
     remesh(); buildNums(); buildCols(); buildLook(); pushED(); refreshCode(); redraw(); compile();
     const b = SP[k].beh; say(`${SP[k].name}: ${Math.round(b.size[0] * 100)}-${Math.round(b.size[1] * 100)} cm. Compiling...`);

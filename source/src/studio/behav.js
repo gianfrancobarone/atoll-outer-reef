@@ -27,7 +27,7 @@
   document.head.append(css);
   P.innerHTML = `
 <div class="bar"><select id="bh-fish" style="flex:1"></select><select id="bh-copy" style="flex:1"></select></div>
-<div class="bar"><button class="b" id="bh-go">Go there</button><label style="display:flex;gap:4px;align-items:center"><input type="checkbox" id="bh-follow">Follow it</label>
+<div class="bar"><button class="b" id="bh-go">Go there</button><label style="display:flex;gap:4px;align-items:center"><input type="checkbox" id="bh-follow">Follow it</label><label style="display:flex;gap:4px;align-items:center" title="Swim yourself, as in the game: click the view, then the mouse to look, W A S D to swim, Shift faster; Esc lets go of the mouse. Go there puts you beside the school, facing it"><input type="checkbox" id="bh-swim">Swim</label>
 <button class="b" id="bh-clone" title="A copy of this school beside it, to move and edit">Clone</button><button class="b" id="bh-del" title="Remove this copy">Delete</button><button class="b" id="bh-hide" title="Take this school out (0 fish), or bring it back">Hide</button>
 <button class="b" id="bh-reset">Reset this one</button><button class="b" id="bh-resetall">Reset all</button><button class="b" id="bh-dl">Download behaviours</button></div>
 <div class="scroll" id="bh-body"></div>
@@ -379,10 +379,22 @@
     lookAt(cx, Math.min(cy, -0.6), cz, tx, ty, tz);
   }
   function go() {
-    if (!sel) return; if (stu) studioOn(false); if (document.pointerLockElement) document.exitPointerLock();
-    const [x, y, z, d] = where(); OB.t = [x, y, z]; OB.d = Math.max(4, d * 0.9); OB.on = true; aimCam();
+    if (!sel) return; if (stu) studioOn(false);
+    const [x, y, z, d] = where();
+    // swimming: you, beside it (above and to the side, clear of the rock) and facing it, still yours to swim
+    if ($('bh-swim').checked) { const c = camFor(x, y, z, Math.max(4, d * 0.9)); lookAt(c[0], c[1], c[2], x, y, z); stop(); return; }
+    if (document.pointerLockElement) document.exitPointerLock();
+    OB.t = [x, y, z]; OB.d = Math.max(4, d * 0.9); OB.on = true; aimCam();
   }
   $('bh-go').onclick = go;
+  // Swim: the orbiting camera off, the game's own swimming on, from where the camera is (the mouse to look once the view
+  // is clicked, W A S D, Shift); off: the camera orbits the school again. Follow it and Swim exclude each other
+  const stop = () => { F[VX] = F[VY] = F[VZ] = 0; swx = swy = swz = 0; };
+  $('bh-swim').onchange = () => {
+    if ($('bh-swim').checked) { $('bh-follow').checked = false; OB.on = false; if (stu) studioOn(false); stop(); }
+    else { if (document.pointerLockElement) document.exitPointerLock(); go(); }
+  };
+  $('bh-follow').addEventListener('change', () => { if ($('bh-follow').checked && $('bh-swim').checked) { $('bh-swim').checked = false; if (document.pointerLockElement) document.exitPointerLock(); go(); } });
   {
     let od = null;
     const mine = (e) => SX.cur() === 'behav' && OB.on;
@@ -672,7 +684,7 @@
   requestAnimationFrame(tick);
   addEventListener('resize', () => { fitTop(); fitDep(); drawAll(); });
   const resized0 = SX.resized; SX.resized = () => { resized0(); if (SX.cur() === 'behav') { fitTop(); fitDep(); drawAll(); } };
-  SX.onShow('behav', () => { if (!started) { started = true; fishSel.value = fishOrder[2]; fillCopies(); go(); } else { if (OB.on && stu) studioOn(false); fitTop(); fitDep(); drawAll(); } });
+  SX.onShow('behav', () => { if (!started) { started = true; fishSel.value = fishOrder[2]; fillCopies(); go(); } else { if ((OB.on || $('bh-swim').checked) && stu) studioOn(false); fitTop(); fitDep(); drawAll(); } });
   // (another tab: its own camera again)
   for (const t of ['editor', 'viewer', 'sound']) SX.onShow(t, () => { OB.on = false; });
   self.BHDEV = { pick, sel: () => sel, topHandles, depHandles, tS, dS, TV, DV, go, E }; // (for tests)

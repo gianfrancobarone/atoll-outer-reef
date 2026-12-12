@@ -744,14 +744,15 @@ if (hasTS) {
 let hud = /[?&]stats=1/.test(location.search || ''), statsShow = () => {};
 let kf = 0, kb = 0, kl = 0, kr = 0, ku = 0, kd = 0, ks = 0, kw = 0, kbk = 0, mdx = 0, mdy = 0, lkx = 0, lky = 0, l2x = 0, l2y = 0, hN = 0, hMax = 0, hMin = 1e9, hPer = 1e9, hLate = 0, hTot = 0, tId = -1, tN = 0, tx0 = 0, ty0 = 0, tx = 0, ty = 0;
 // LOOK2: how quickly a turn of the mouse settles (per second: lower glides on longer); SWIM2: the same for the speed
-// when swimming without Shift (two stages of it, so about 0.5 s to get going or to stop). swx, swy, swz: that speed's
+// when swimming without Shift (two stages of it, so about 2 s to get going or to glide to a stop). swx, swy, swz: that speed's
 // first stage
 // TUNE: developer mode's dials for the feel of moving, in % of the default (100): the inertia of a turn and of the swim
 // (higher: a turn glides on longer, the swim starts and stops more softly; the rates above divided by it) and the speed
 // of the swim without Shift (7 m/s at 100%) and of a turn of the mouse. K picks an inertia, R a speed, + and - change it
 // by 10%, 0 puts it back to 100%; ADJ: the one picked (0 the light, as before)
 const TUNE = [100, 100, 100, 100], TUNEN = ['turn inertia', 'swim inertia', 'swim speed', 'turn speed'];
-let LOOK2 = 11, SWIM2 = 6.5, ADJ = 0, swx = 0, swy = 0, swz = 0;
+let LOOK2 = 11, SWIM2 = 2.2, ADJ = 0,   // (SWIM2: from full speed, half after ~0.8 s, near still after ~2 s: a diver's glide; was 6.5, ~0.6 s)
+    swx = 0, swy = 0, swz = 0;
 const tuneText = () => `${ADJ === 0 ? '▸' : ' '}light ${(F[LITE] * 100).toFixed(0)}%     `
   + TUNE.map((v, i) => `${ADJ === i + 1 ? '▸' : ' '}${TUNEN[i]} ${v}%${v === 100 ? ' (default)' : ''}${i === 2 ? ` = ${(7 * v / 100).toFixed(1)} m/s` : ''}`).join('     ')
   + `\nK  inertia (turn, swim)     R  speed (swim, turn)     + / -  the one marked ▸ by 10%     0  it back to default`;

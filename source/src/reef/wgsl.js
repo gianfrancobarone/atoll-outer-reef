@@ -75,6 +75,41 @@ fn rfMouth(q: vec2f, tip: vec2f, corner: vec2f, bend: f32, th: f32) -> vec4f {
   let hi = (ss(.0018 + aa, .0005, abs(d - w * .6)) + ss(.0018 + aa, .0005, abs(d + w * .55)) * .6) * inx * ss(.3, .6, t);
   return vec4f(gap, up, lo, hi);
 }
+// A painted stroke on the body (the fish editor's strokes): a line bending smoothly through its points (the first n of
+// pts, 2 to 10: a Catmull-Rom curve), w wide (a share of the length), its ends narrowed by taper (0 not at all, 1 to a
+// point). Across its width, like a spray can: soft 0 (held close to the wall), all the colour out to a crisp edge; the
+// higher soft (held farther), the wider the outer part of the width where it thins away, densest towards the centre and
+// fading on a bell curve to nothing at the edge; at 1 from the centre line itself. Never wider than w. op: how strong
+// the colour is at most (0-1). col is laid on by how
+// much it covers, which also takes the strokes' own look in (rfSk: the most any stroke covers this pixel)
+var<private> rfSk: f32;
+fn rfStroke(alb: vec3f, q: vec2f, pts: array<vec2f, 10>, n: i32, w: f32, taper: f32, soft: f32, op: f32, col: vec3f) -> vec3f {
+  var P = pts; let N = clamp(n, 2, 10);
+  var lo = P[0]; var hi = P[0];
+  for (var i = 1; i < N; i++) { lo = min(lo, P[i]); hi = max(hi, P[i]); }
+  let pad = w + .2 * max(hi.x - lo.x, hi.y - lo.y);                     // (the curve can swing a little outside its points)
+  if (any(q < lo - pad) || any(q > hi + pad)) { return alb; }
+  var best = 1e9; var bu = 0.; var prev = P[0];
+  for (var i = 0; i < N - 1; i++) {
+    let p0 = P[max(i - 1, 0)]; let p1 = P[i]; let p2 = P[i + 1]; let p3 = P[min(i + 2, N - 1)];
+    for (var k = 1; k <= 8; k++) {
+      let t = f32(k) / 8.; let t2 = t * t;
+      let c = .5 * (2. * p1 + (p2 - p0) * t + (2. * p0 - 5. * p1 + 4. * p2 - p3) * t2 + (3. * (p1 - p2) + p3 - p0) * t2 * t);
+      let ab = c - prev; let h = clamp(dot(q - prev, ab) / max(dot(ab, ab), 1e-10), 0., 1.);
+      let d = length(q - prev - ab * h);
+      if (d < best) { best = d; bu = (f32(i) + (f32(k - 1) + h) / 8.) / f32(N - 1); }
+      prev = c;
+    }
+  }
+  let hw = .5 * w * mix(1., sqrt(4. * bu * (1. - bu)), sat(taper));
+  // the fade: over the outer fw of the half-width (at least a pixel, for a clean edge), a bell curve from 1 to 0
+  // (exp(-3.5 t^2), shifted and scaled to end at 0); a line thinner than a pixel is drawn fainter in step, so it never
+  // comes out as a hard pixel-wide line
+  let fw = max(hw * sat(soft), rfDq); let t = sat((best - (hw - fw)) / fw);
+  let cov = (exp(-3.5 * t * t) - .0302) / .9698 * step(best, hw + .5 * rfDq) * min(1., 2. * hw / max(rfDq, 1e-6)) * sat(op);
+  rfSk = max(rfSk, cov);
+  return mix(alb, col, cov);
+}
 // The gill cover's edge, the same for every species that has one (the studio's editor moves it by its three handles):
 // the curve x(y) through its top end, its bow (any point between) and its bottom end. Returns x: the distance across
 // the edge, + towards the head (on the cover), - behind it; y: 1 between the ends, fading over the last 17% at each
@@ -230,7 +265,9 @@ fn rfScar(k: i32, part: i32, q: vec2f, sd: f32, m0: RfMat) -> RfMat {
   var o: RfO;
   // per-fish data from REEF.oldSort (vertex buffer 3): x = body pitch, y = heading (yaw), z = 1: the fish follows a
   // school path (its full position is a.xyz, its heading y / pitch x, its speed w m/s: no loop, no school offsets)
-  let pt = pt4.x; let onPath = pt4.z > .5;
+  // on a path (a school edited in the studio, or a species' patrol): pt4 = pitch, heading, flag (> .5), speed; for an
+  // edited school the flag is 4 + how fast it turns (rad/s, + as the loop angle grows), else 1 (no turn given)
+  let pt = pt4.x; let onPath = pt4.z > .5; let pTurn = select(0., pt4.z - 4., pt4.z > 2.5);
   // REEF.oldSort adds 10 x (species + 1) + 1000 x (studio motion switches) to b.w, and lifts a.y over the rock: undo
   let dis = i32(floor(b0.w / 1000.));                          // bits: 1 rise and fall, 2 height drift, 4 rolling, 8 body tilt, 16 sway, 32 darts, 64 speed limit, 128 predators
   let w0 = b0.w - f32(dis) * 1000.;
@@ -262,10 +299,11 @@ fn rfScar(k: i32, part: i32, q: vec2f, sd: f32, m0: RfMat) -> RfMat {
   if (onPath) { P = a.xyz; }
   // sideways sway, scaled by how fast the species swims (slow hoverers barely drift) and slower for them; the fish turns
   // its head toward the drift (it swims there) instead of sliding sideways as if carried by a current
-  let vsw = abs(b.y) * R * osp;
+  let vsw = select(abs(b.y) * R * osp, pt4.w, onPath);   // (on a path: its real speed)
   let ks = clamp(vsw / .5, .1, 1.);
   let fs = .6 * mix(.4, 1., ks);
-  let T0 = normalize(vec3f(-R * sin(ta), 0., R * .6 * cos(ta))) * sign(b.y);
+  // the way it heads, level: along the loop, or on a path its own heading (darts and plankton lunges go from this)
+  let T0 = select(normalize(vec3f(-R * sin(ta), 0., R * .6 * cos(ta))) * sign(b.y), vec3f(cos(pt4.y), 0., sin(pt4.y)), onPath);
   let S0 = normalize(cross(vec3f(0., 1., 0.), T0));
   let swA = .5 * ks * kS * mix(.45, 1., sm);
   let sway = sin(t * fs + s * 40.) * swA;
@@ -277,7 +315,7 @@ fn rfScar(k: i32, part: i32, q: vec2f, sd: f32, m0: RfMat) -> RfMat {
   if (onPath) { T = normalize(vec3f(cos(pt4.y) * cos(pt * kT), sin(pt * kT), sin(pt4.y) * cos(pt * kT))); }
   // the game's own motion, exactly as vsFish (RF_SW7.x = 1: origMotion): its loop speed, its three up-and-down waves
   // per lap, its school offsets on the rolled frame; the species only changes the fish's shape, colours and swimming
-  let orig = RF_SW7[sp].x > .5;
+  let orig = RF_SW7[sp].x > .5 && !onPath;   // (not on a path: an edited school swims its path, not the game's loop)
   var offO = vec3f(0.);
   if (orig) {
     // (RF_SW7.y = speed x, .z = up-and-down range x, .w = up-and-down rate x: 1 = exactly the game's)
@@ -425,7 +463,7 @@ fn rfScar(k: i32, part: i32, q: vec2f, sd: f32, m0: RfMat) -> RfMat {
   let fq = select(clamp(2. + v / max(L, .1) * .9, 2., 9.) * (.35 + .65 * amp), fqB, bt);
   let ph = t * TAU * fq + s * 50. + dph;
   let pph = t * TAU * (1.4 + v * 4.5) + s * 30.;
-  let bend = clamp(-b.y * osp * .22 + dbend, -.7, .7);
+  let bend = clamp(-select(b.y * osp, pTurn, onPath) * .22 + dbend, -.7, .7);   // (into its turn: the loop's, or the path's)
   let sd = f32(sp) + fract(s * 7.13) * .999;
   let w = rfAnim(p, nn, sp, ph, amp2, bend, pph, pamp, 0., 1., sd);
   // never closer to the surface than the species' minimum depth (RF_SW4.x, default 0.4 m), whatever the loop, the
@@ -474,12 +512,15 @@ fn rfMirror(p: vec3f, n: vec3f, V: vec3f, q: vec2f, z: f32, sky: f32, E: vec3f, 
   return mix(env, vec3f(gy), .25) * ir * .9 * (1. - .05 * rim);      // a little less blue than the water it shows
 }
 // Look adjustments per species (REEF_SPECIES[k].look, made in the fish editor; neutral when absent): for the body, the
-// fins and the eye, mirror x / + , extra metal gain +, highlight x, sheen x, light through x, brightness x, saturation x
-fn rfLookK(sp: i32, k: i32) -> vec4f { if (sp == RF_EDSP) { return rfEdV(k); } var t = RF_LOOK; return t[sp * 6 + k]; }
+// fins, the eye and the painted strokes, mirror x / + , extra metal gain +, highlight x, sheen x, light through x,
+// brightness x, saturation x. The strokes' are mixed into the body's by how much a stroke covers (rfSk). (The editor's
+// live values: the strokes' after the eye and fin roots, rfEd[8], [9])
+fn rfLookK(sp: i32, k: i32) -> vec4f { if (sp == RF_EDSP) { return rfEdV(select(k, k + 2, k >= 6)); } var t = RF_LOOK; return t[sp * 8 + k]; }
 fn rfLook(sp: i32, part: i32, m0: RfMat) -> RfMat {
   var m = m0;
   let gi = select(select(1, 2, part == 6), 0, part == 0);
-  let a = rfLookK(sp, gi * 2); let b = rfLookK(sp, gi * 2 + 1);
+  var a = rfLookK(sp, gi * 2); var b = rfLookK(sp, gi * 2 + 1);
+  if (part == 0 && rfSk > 0.) { a = mix(a, rfLookK(sp, 6), rfSk); b = mix(b, rfLookK(sp, 7), rfSk); }
   m.mir = sat(m.mir * a.x + a.y); m.mg = m.mg + a.z; m.spec = m.spec * a.w;
   m.sv = m.sv * b.x; m.tr = m.tr * b.y;
   let lu = dot(m.alb, vec3f(.3, .59, .11));
@@ -503,6 +544,7 @@ fn rfLook(sp: i32, part: i32, m0: RfMat) -> RfMat {
   var e = tE[sp]; var tc = tT[sp]; var pc = tPA[sp].xy;
   if (sp == RF_EDSP) { e = rfEdV(6).xyz; tc = rfEdV(7).xy; pc = rfEdV(7).zw; } // (the studio's editor: the edited fish's eye and fin roots, live)
   rfEr = length(q - e.xy) / e.z; rfTailC = tc; rfPecC = pc;
+  rfSk = 0.;
   var m = rfMat(sp, part, q, sd, i.fw);
   if (i.sc > .5) { m = rfScar(i32(i.sc + .5), part, q, sd, m); }
   m = rfLook(sp, part, m);
@@ -550,10 +592,10 @@ function reefWGSL(ed = -1) {
   w += `const RF_SW7 = ${arr('vec4f', S.map(s => v4([s.origMotion ? 1 : 0, s.origMotion ? s.origMotion.speed ?? 1 : 1, s.origMotion ? s.origMotion.bob ?? 1 : 1, s.origMotion ? s.origMotion.bobSpeed ?? 1 : 1])))};\n`;
   w += `const RF_SW8 = ${arr('vec4f', S.map(s => v4([s.origMotion ? s.origMotion.fishBob ?? 1 : 1, 0, 0, 0])))};\n`;
   w += `const RF_SW2 = ${arr('vec4f', S.map(s => v4([s.swim.ripple, s.swim.fold, s.swim.style, s.oldScale ?? 1])))};\n`;
-  // look adjustments (fish editor): body / fins / eye, 2 vec4 each: (mirror x, mirror +, metal +, highlight x),
-  // (sheen x, light through x, brightness x, saturation x)
+  // look adjustments (fish editor): body / fins / eye / strokes, 2 vec4 each: (mirror x, mirror +, metal +, highlight x),
+  // (sheen x, light through x, brightness x, saturation x); the strokes' are the body's until set
   const LK = g => { const o = { mir: 1, mirAdd: 0, metal: 0, spec: 1, sheen: 1, through: 1, bright: 1, sat: 1, ...(g || {}) }; return [v4([o.mir, o.mirAdd, o.metal, o.spec]), v4([o.sheen, o.through, o.bright, o.sat])]; };
-  w += `const RF_LOOK = array<vec4f, ${N * 6}>(${S.map(s => ['body', 'fins', 'eye'].map(k => LK((s.look || {})[k])).flat()).flat().join(', ')});\n`;
+  w += `const RF_LOOK = array<vec4f, ${N * 8}>(${S.map(s => { const L = s.look || {}; return [L.body, L.fins, L.eye, L.strokes || L.body].map(LK).flat(); }).flat().join(', ')});\n`;
   w += `const RF_EDSP: i32 = ${ed};\nfn rfEdV(k: i32) -> vec4f { ${ed >= 0 ? 'return rfEd[k];' : 'return vec4f(0.);'} }\n`;
   w += REEF_CORE_WGSL + '\n';
   for (const s of S) w += s.wgsl + '\n';

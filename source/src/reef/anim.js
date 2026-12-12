@@ -626,7 +626,11 @@ const REEF = (() => {
       if (ES) {
         const q = REEF.edFish(ES, arr[o + 4], time);
         arr[o] = q[0]; arr[o + 1] = q[1]; arr[o + 2] = q[2];
-        if (sp >= 0) { pitchTmp[i * 4] = q[3]; pitchTmp[i * 4 + 1] = q[4]; pitchTmp[i * 4 + 2] = 1; pitchTmp[i * 4 + 3] = q[5]; arr[o + 7] += 1000 * (REEF.motionOff | 0); }
+        if (sp >= 0) {
+          // how fast it turns (its heading 0.2 s on, rad/s): the body bends into the path's turns (4 + it, in the flag)
+          const h1 = REEF.edFish(ES, arr[o + 4], time + .2)[4]; let dh = h1 - q[4]; dh -= Math.round(dh / (2 * Math.PI)) * 2 * Math.PI;
+          pitchTmp[i * 4] = q[3]; pitchTmp[i * 4 + 1] = q[4]; pitchTmp[i * 4 + 2] = 4 + clamp(dh / .2, -1.4, 1.4); pitchTmp[i * 4 + 3] = q[5]; arr[o + 7] += 1000 * (REEF.motionOff | 0);
+        }
         else { arr[o + 3] = -2 + q[3]; arr[o + 5] = q[4]; }
         const dd = hypot(q[0] - CAM[0], q[1] - CAM[1], q[2] - CAM[2]) - 1, k = sp < 0 ? -1 : sp * 3 + (dd < 8 ? 0 : dd < 30 ? 1 : 2);
         let L = B.get(k); if (!L) B.set(k, (L = [])); L.push(i);
