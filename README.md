@@ -249,6 +249,11 @@ on Ultra detail only; in the studio they are always on.
 
 ### Later
 
+- **Fish sizes as in real schools**: today every size is drawn evenly over its range (reef fish within ±20% of the
+  species' middle size, each group ±12%; the game's schools ±20%; blacktips 3.4-4.2 m), so a fish at either end is as
+  common as an average one. Instead: within a group, a normal spread round the group's size, narrow (about 7%) and cut
+  off at two spreads, since fish school with others their size; each group's size from the species' whole range
+  (young and adults in groups of their own); the same for the schools and the sharks
 - **A landmark out at sea**: a rock pinnacle rising sheer out of the open sea a few kilometres off the atoll, found
   by swimming out into the haze
 - **Night mode, with the torch**: a moonlit tropical night, chosen in the menu apart from Detail. In three steps:
