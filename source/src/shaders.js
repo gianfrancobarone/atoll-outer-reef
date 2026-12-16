@@ -226,15 +226,15 @@ const MANTA_C = [[100, -9.5, 12, 6, 0.029, -0.08, 3.0, 0.4], [-18, -9, 30, 8, 1,
 // swap: the chance that each time it comes to where the two meet it takes the other one. In the studio all five of each are there, to edit any; the game still picks some at random.
 // (BTB: the blacktips' paths, fixed, the same every visit, laid out once with the game's own path finder clear of the
 // rock: the 1st, 4th and 5th a circle over the reef with its figure-eight (path2: taken 3 times in 10 where they
-// meet), the 2nd round the lagoon, the 3rd the same ring the other way 3 m down, rising to the surface now and then
+// meet; each a circle round the middle of the one drawn, just touching the first, so it turns off along its way), the 2nd round the lagoon, the 3rd the same ring the other way 3 m down, rising to the surface now and then
 // (rise). A blacktip with no entry here gets a path worked out when the game starts, as before.)
 const MTB = {};
 const BTB = {
-  0: { path: [[20.19, -10.71, 25.96], [17.32, -10.71, 25.26], [13.92, -10.71, 25.81], [11.41, -10.71, 27.37], [9.41, -10.71, 30.17], [8.76, -10.71, 33.05], [9.35, -10.71, 36.44], [10.95, -10.71, 38.93], [13.78, -10.71, 40.89], [16.68, -10.71, 41.5], [19.6, -10.71, 41.03], [22.52, -10.71, 39.22], [24.24, -10.71, 36.81], [25, -10.71, 33.45], [24.49, -10.71, 30.54], [22.63, -10.71, 27.64]], path2: [[20.19, -10.71, 25.96], [16.54, -10.71, 24.33], [12.44, -10.71, 22.49], [8.79, -10.71, 20.85], [5.44, -10.71, 18.76], [3.29, -10.71, 14.9], [3.34, -10.71, 10.96], [5.24, -10.71, 7.51], [9.01, -10.71, 5.21], [12.95, -10.71, 5.1], [16.47, -10.71, 6.85], [18.76, -10.71, 10.06], [19.19, -10.71, 14.46], [17.59, -10.71, 18.07], [15.32, -10.71, 21.35], [12.76, -10.71, 25.05]], swap: 0.3 },
+  0: { path: [[20.19, -10.71, 25.96], [17.32, -10.71, 25.26], [13.92, -10.71, 25.81], [11.41, -10.71, 27.37], [9.41, -10.71, 30.17], [8.76, -10.71, 33.05], [9.35, -10.71, 36.44], [10.95, -10.71, 38.93], [13.78, -10.71, 40.89], [16.68, -10.71, 41.5], [19.6, -10.71, 41.03], [22.52, -10.71, 39.22], [24.24, -10.71, 36.81], [25, -10.71, 33.45], [24.49, -10.71, 30.54], [22.63, -10.71, 27.64]], path2: [[14.76, -10.71, 25.56], [10.81, -10.71, 25.74], [7.1, -10.71, 24.4], [4.19, -10.71, 21.74], [2.51, -10.71, 18.17], [2.33, -10.71, 14.23], [3.68, -10.71, 10.52], [6.34, -10.71, 7.6], [9.91, -10.71, 5.93], [13.85, -10.71, 5.75], [17.56, -10.71, 7.09], [20.48, -10.71, 9.75], [22.15, -10.71, 13.32], [22.33, -10.71, 17.26], [20.99, -10.71, 20.97], [18.33, -10.71, 23.89]], swap: 0.3 },
   1: { path: [[52.57, -9.5, 0], [52.98, -9.5, 8.53], [51.77, -9.5, 16.58], [49.21, -9.5, 24.97], [45.52, -9.5, 33.14], [40.46, -9.5, 40.75], [34.14, -9.5, 46.66], [25.83, -9.5, 50.6], [16.59, -9.5, 51.4], [7.58, -9.5, 49.29], [0.11, -9.5, 45.72], [-6.63, -9.5, 41.78], [-12.73, -9.5, 38.8], [-18.67, -9.5, 37], [-25.61, -9.5, 35.36], [-32.92, -9.5, 32.84], [-39.81, -9.5, 28.7], [-45.27, -9.5, 23.24], [-49.73, -9.5, 16.18], [-52.95, -9.5, 8.27], [-55.05, -9.5, -0.26], [-55.77, -9.5, -8.71], [-54.58, -9.5, -17.76], [-50.89, -9.5, -26.13], [-45.21, -9.5, -32.59], [-37.59, -9.5, -37.5], [-29.48, -9.5, -40.69], [-21.71, -9.5, -43.03], [-14.82, -9.5, -45.17], [-7.54, -9.5, -47.55], [0.12, -9.5, -49.35], [7.62, -9.5, -49.56], [15.35, -9.5, -47.54], [22.12, -9.5, -43.33], [27.68, -9.5, -37.83], [32.15, -9.5, -32.38], [36.75, -9.5, -26.75], [41.59, -9.5, -21.11], [46.4, -9.5, -14.86], [50.17, -9.5, -8.08]] },
   2: { path: [[50.17, -3, -8.08], [46.4, -3, -14.86], [41.59, -3, -21.11], [36.75, -3, -26.75], [32.15, -3, -32.38], [27.68, -3, -37.83], [22.12, -3, -43.33], [15.35, -3, -47.54], [7.62, -3, -49.56], [0.12, -3, -49.35], [-7.54, -3, -47.55], [-14.82, -3, -45.17], [-21.71, -3, -43.03], [-29.48, -3, -40.69], [-37.59, -3, -37.5], [-45.21, -3, -32.59], [-50.89, -3, -26.13], [-54.58, -3, -17.76], [-55.77, -3, -8.71], [-55.05, -3, -0.26], [-52.95, -3, 8.27], [-49.73, -3, 16.18], [-45.27, -3, 23.24], [-39.81, -3, 28.7], [-32.92, -3, 32.84], [-25.61, -3, 35.36], [-18.67, -3, 37], [-12.73, -3, 38.8], [-6.63, -3, 41.78], [0.11, -3, 45.72], [7.58, -3, 49.29], [16.59, -3, 51.4], [25.83, -3, 50.6], [34.14, -3, 46.66], [40.46, -3, 40.75], [45.52, -3, 33.14], [49.21, -3, 24.97], [51.77, -3, 16.58], [52.98, -3, 8.53], [52.57, -3, 0]], rise: true },
-  3: { path: [[-39.99, -9.99, -10.48], [-42.54, -9.99, -12.85], [-45.32, -9.99, -13.9], [-48.79, -9.99, -13.83], [-51.94, -9.99, -12.36], [-53.96, -9.99, -10.18], [-55.2, -9.99, -6.93], [-55.13, -9.99, -3.95], [-53.76, -9.99, -0.77], [-51.21, -9.99, 1.6], [-48.43, -9.99, 2.65], [-44.96, -9.99, 2.58], [-41.81, -9.99, 1.11], [-39.79, -9.99, -1.07], [-38.55, -9.99, -4.32], [-38.62, -9.99, -7.3]], path2: [[-39.99, -9.99, -10.48], [-42.59, -9.99, -14.16], [-44.89, -9.99, -17.43], [-47.49, -9.99, -21.1], [-49.44, -9.99, -25.09], [-49.3, -9.99, -29.02], [-47.04, -9.99, -32.83], [-43.65, -9.99, -34.83], [-39.23, -9.99, -34.97], [-35.35, -9.99, -32.86], [-33.22, -9.99, -29.54], [-32.92, -9.99, -25.13], [-34.89, -9.99, -21.17], [-38.12, -9.99, -18.91], [-42.21, -9.99, -17.03], [-45.85, -9.99, -15.37]], swap: 0.3 },
-  4: { path: [[-1.57, -11.56, -29.77], [-3.98, -11.56, -27.26], [-7.63, -11.56, -25.71], [-11.11, -11.56, -25.72], [-14.34, -11.56, -27], [-17.16, -11.56, -29.79], [-18.48, -11.56, -33.01], [-18.52, -11.56, -36.49], [-17.01, -11.56, -40.15], [-14.53, -11.56, -42.59], [-11.33, -11.56, -43.95], [-7.85, -11.56, -44.04], [-4.16, -11.56, -42.57], [-1.69, -11.56, -40.13], [-0.29, -11.56, -36.95], [-0.25, -11.56, -32.98]], path2: [[-1.57, -11.56, -29.77], [-4.3, -11.56, -25.59], [-6.75, -11.56, -21.84], [-9.48, -11.56, -17.66], [-11.34, -11.56, -13.64], [-11.05, -11.56, -8.76], [-8.68, -11.56, -5.03], [-4.39, -11.56, -2.69], [0.5, -11.56, -2.85], [4.29, -11.56, -5.11], [6.75, -11.56, -9.34], [6.85, -11.56, -13.75], [4.57, -11.56, -18.09], [0.88, -11.56, -20.52], [-3.73, -11.56, -22.44], [-7.87, -11.56, -24.16]], swap: 0.3 },
+  3: { path: [[-39.99, -9.99, -10.48], [-42.54, -9.99, -12.85], [-45.32, -9.99, -13.9], [-48.79, -9.99, -13.83], [-51.94, -9.99, -12.36], [-53.96, -9.99, -10.18], [-55.2, -9.99, -6.93], [-55.13, -9.99, -3.95], [-53.76, -9.99, -0.77], [-51.21, -9.99, 1.6], [-48.43, -9.99, 2.65], [-44.96, -9.99, 2.58], [-41.81, -9.99, 1.11], [-39.79, -9.99, -1.07], [-38.55, -9.99, -4.32], [-38.62, -9.99, -7.3]], path2: [[-44.42, -9.99, -13.71], [-48.05, -9.99, -15.53], [-50.7, -9.99, -18.61], [-51.98, -9.99, -22.47], [-51.68, -9.99, -26.53], [-49.85, -9.99, -30.16], [-46.77, -9.99, -32.81], [-42.91, -9.99, -34.08], [-38.86, -9.99, -33.78], [-35.23, -9.99, -31.96], [-32.57, -9.99, -28.88], [-31.3, -9.99, -25.02], [-31.6, -9.99, -20.96], [-33.43, -9.99, -17.33], [-36.5, -9.99, -14.68], [-40.36, -9.99, -13.41]], swap: 0.3 },
+  4: { path: [[-1.57, -11.56, -29.77], [-3.98, -11.56, -27.26], [-7.63, -11.56, -25.71], [-11.11, -11.56, -25.72], [-14.34, -11.56, -27], [-17.16, -11.56, -29.79], [-18.48, -11.56, -33.01], [-18.52, -11.56, -36.49], [-17.01, -11.56, -40.15], [-14.53, -11.56, -42.59], [-11.33, -11.56, -43.95], [-7.85, -11.56, -44.04], [-4.16, -11.56, -42.57], [-1.69, -11.56, -40.13], [-0.29, -11.56, -36.95], [-0.25, -11.56, -32.98]], path2: [[-6.55, -11.56, -26.02], [-10.07, -11.56, -24.08], [-12.71, -11.56, -21.07], [-14.16, -11.56, -17.33], [-14.25, -11.56, -13.31], [-12.96, -11.56, -9.52], [-10.45, -11.56, -6.39], [-7.01, -11.56, -4.31], [-3.08, -11.56, -3.53], [0.89, -11.56, -4.14], [4.4, -11.56, -6.07], [7.05, -11.56, -9.09], [8.5, -11.56, -12.83], [8.58, -11.56, -16.84], [7.29, -11.56, -20.64], [4.78, -11.56, -23.77], [1.35, -11.56, -25.85], [-2.59, -11.56, -26.63]], swap: 0.3 },
 };
 // RULES: the open-water swimmers that come by wherever you are, as edited in the studio (their rules, not a path):
 //   sardines: { count (fish), radius (m), depth (m), bob: [height (m), seconds per rise and fall], arrive (s: how slowly
@@ -286,9 +286,13 @@ const S_G = /*wgsl*/`
 // called up in developer mode (w > 0: there); mt: where the hunting marlin is and was 0.6, 1.2 ... 3 s ago (w: how
 // hard the sardines still shy from that spot)
 struct G { vp: mat4x4f, sm: mat4x4f, cam: vec4f, right: vec4f, up: vec4f, fwd: vec4f, sun: vec4f, res: vec4f, mis: vec4f, tp: vec4f, td: vec4f, bg: array<vec4f, ${BIGS.length * 3}>, sc0: vec4f, sc1: vec4f, dv0: vec4f, dv1: vec4f, mt: array<vec4f, 6>, wk: array<vec4f, 49>, sp: array<vec4f, 192>, bt: array<vec4f, 12>, rl: array<vec4f, 3> }; // (sp: the live splashes, splash.js)
-const SIG = vec3f(.058, .0235, .0195);
+// the lagoon's water (z = 0; the open ocean's at z = 1 in sg(), PCOL, KDZ). SIG: how fast the view is hazed, per
+// colour; WCOL: the haze's colour. Clearer and bluer than it was (.058, .0235, .0195 and .16, .58, .90: a milky teal-
+// green veil even at 10-15 m): half of a thing's blue is now replaced by haze at ~50 m (was ~35), its green at ~37 m
+// (~30), and the haze leans to cyan-blue rather than teal
+const SIG = vec3f(.052, .0185, .0140);
 const KD = vec3f(.056, .0245, .0170);
-const WCOL = vec3f(.16, .58, .90);
+const WCOL = vec3f(.10, .50, .93);
 const KDZ = vec3f(.072, .030, .0125);
 const PCOL = vec3f(.055, .37, .95);
 const SUNC = vec3f(1.7, 1.6, 1.45);
@@ -502,7 +506,16 @@ ${splWGSL()}`;
 const W_SOLID = S_B + /*wgsl*/`
 struct VI { @location(0) p: vec3f, @location(1) n: vec4f, @location(2) a: vec4f, @location(3) b: vec4f, @location(4) c: vec4f };
 struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) op: vec3f, @location(3) on: vec3f,
-  @location(4) @interpolate(flat) m: vec4f, @location(5) @interpolate(flat) q: vec4f, @location(6) ao: f32 };
+  @location(4) @interpolate(flat) m: vec4f, @location(5) @interpolate(flat) q: vec4f, @location(6) ao: f32,
+  @location(7) @interpolate(flat) lf: f32 };
+// Level of detail without popping (High, Ultra): a piece drawn in two versions blends from one to the other over a band
+// of distances [LODA, LODB] (m, scaled by the detail factor g.mis.z, as main.js's drawCells scales its ranges), each piece
+// by its own distance (lf: 0 before the band, 1 past it). The blend is within the pixel (fsL): of its 4 antialiasing
+// samples the detailed version takes some and the simpler one exactly the others. LODM: 0 no blend (every other
+// pipeline, and fs), 1 the detailed version (fading out across the band), 2 the simpler one (fading in)
+override LODM: f32 = 0.;
+override LODA: f32 = 10.;
+override LODB: f32 = 14.;
 @vertex fn vs(i: VI) -> VO {
   var o: VO;
   var sc = i.a.w;
@@ -511,6 +524,7 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
   w.y += sin(g.cam.w * .3 + i.c.y * 40.) * i.c.w;
   o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = qrot(i.b, i.n.xyz); o.op = i.p * i.a.w + i.c.y * 37.; o.on = i.n.xyz;
   o.m = i.c; o.q = i.b; o.ao = i.n.w;
+  o.lf = select(0., ss(LODA * g.mis.z, LODB * g.mis.z, distance(i.a.xyz, g.cam.xyz)), LODM > .5);
   return o;
 }
 struct TP { h: f32, c: f32, n: vec3f };
@@ -524,7 +538,19 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
   o.n = vec3f(0., a.y, a.x) * w.x + vec3f(b.x, 0., b.y) * w.y + vec3f(c.x, c.y, 0.) * w.z;
   return o;
 }
-@fragment fn fs(i: VO, @builtin(front_facing) ff0: bool) -> @location(0) vec4f {
+@fragment fn fs(i: VO, @builtin(front_facing) ff0: bool) -> @location(0) vec4f { return fsS(i, ff0); }
+// the blend (LODM 1, 2): k of the pixel's 4 samples go to the detailed version, the other 4 - k to the simpler one, k
+// from lf (a per-pixel noise spreading the steps between whole samples), the samples in an order turned per pixel so
+// the pattern does not line up; a pixel with none of a version's samples is not shaded for it
+struct FL { @location(0) c: vec4f, @builtin(sample_mask) m: u32 };
+@fragment fn fsL(i: VO, @builtin(front_facing) ff0: bool) -> FL {
+  let n = ign(i.cp.xy + fract(i.m.y * 7.31) * 17.); let k = u32(clamp(floor(4. * (1. - i.lf) + n), 0., 4.));
+  let r = u32(ign(i.cp.yx * 1.7 + 3.1) * 4.) & 3u; let km = (1u << k) - 1u; let near = ((km << r) | (km >> (4u - r))) & 15u;
+  var o: FL; o.m = select(near, ~near & 15u, LODM > 1.5);
+  if (o.m == 0u) { discard; }
+  o.c = fsS(i, ff0); return o;
+}
+fn fsS(i: VO, ff0: bool) -> vec4f {
   let ff = ff0 != (g.mis.w == 1.); if (g.mis.w == 1. && i.wp.y > 0.) { discard; } // (the mirror: faces turned, nothing above the water)
   // (the pinnacle's part under the water, seen from above past the surface's own quad: the open sea's surface is drawn
   // there instead, over the background, so it is not drawn)
@@ -1039,13 +1065,16 @@ struct BO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
 // ahead of it and the tail fin lags the tail stock, swinging after it like the second arm of a double pendulum; it had
 // been sin(ph - k x), a wave running forward, the fin turning ahead of the body), a quarter faster than the animal
 // swims forward (one beat covers stride x 1.25 body lengths of wave), so the tail pushes against the water as it would
+// (amp: for a whale how big its strokes are; for the rest how hard it is working its tail (main.js, effort: wider
+// strokes as it speeds up, narrower as it slows), the whale's own also scaled by it)
+fn unpackPh(v: f32) -> vec2f { let q = floor(v / 512.); return vec2f(v - q * 512., .6 + q / 63.); } // (phase, effort)
 fn bwave(x: f32, ph: f32, kind: i32, amp: f32) -> f32 {
   if (kind == 0) { return (.003 + .05 * amp * pow(ss(.1, -.56, x), 1.6)) * sin(ph + x * mix(5.5, 7.2, amp)); }
   // the marlin (like a tuna) keeps its body stiff and swings its tail from the narrow stock: a wave about one body long
   // that is next to nothing ahead of the middle (the bill hardly moves)
-  if (kind == 1) { return (.002 + .06 * pow(ss(.0, -.45, x), 2.2)) * sin(ph + x * 6.1); }
+  if (kind == 1) { return amp * (.002 + .06 * pow(ss(.0, -.45, x), 2.2)) * sin(ph + x * 6.1); }
   // a shark: a long, shallow wave (longer than the body) that sweeps mostly the rear half and the tail, not an eel's
-  if (kind == 2 || kind == 4) { return (.003 + .042 * pow(ss(.05, -.5, x), 2.1)) * sin(ph + x * 3.8); }
+  if (kind == 2 || kind == 4) { return amp * (.003 + .042 * pow(ss(.05, -.5, x), 2.1)) * sin(ph + x * 3.8); }
   // the dragonfish: a slow eel-like ripple all down its length
   return (.004 + .035 * pow(ss(.45, -.5, x), 1.3)) * sin(ph + x * 9.);
 }
@@ -1112,7 +1141,7 @@ fn place(o: ptr<function, BO>, P: vec3f, T: vec3f, l: vec3f, ln: vec3f, p: vec3f
   // the tail's phase comes from main.js, which counts the beats from the distance each has swum (so they stay in step
   // however fast it goes); C.w: for a whale how big its strokes are (a calf's are smaller), for the marlin and the grey
   // reef shark its girth (the grey reef shark is the blacktip's body made stockier: 20%, 10% either way)
-  let ph = C.y;
+  let pe = unpackPh(C.y); let ph = pe.x; // (and pe.y: how hard it is working its tail)
   var l = p; var ln = n.xyz;
   // the grey reef shark's eye bulges from the skin, a low dome over it (0.0024 high at its middle), not painted on flat
   if (kind == 4 && part == 4 && abs(p.z) > .01) { let ed = length(vec2f(p.x - SHE.x, p.y - SHE.y)) / (.0072 * SHE.z); let eu = sat(1. - ed * ed); l += n.xyz * .0024 * SHE.z * eu * eu; }
@@ -1126,7 +1155,7 @@ fn place(o: ptr<function, BO>, P: vec3f, T: vec3f, l: vec3f, ln: vec3f, p: vec3f
   }
   if ((kind == 2 || kind == 4) && part == 4) { _ = jaw(&l, &ln, p, n.xyz, mouthOpen(g.cam.w, C.z)); }
   if ((kind == 2 || kind == 4) && part == 0) { throatJaw(&l, &ln, p, mouthOpen(g.cam.w, C.z)); }
-  bend(&l, &ln, ph, kind, select(1., C.w, kind == 0));
+  bend(&l, &ln, ph, kind, select(1., C.w, kind == 0) * pe.y);
   curve(&l, &ln, g.bg[ii * 3u + 1u].w);
   place(&o, P, g.bg[ii * 3u + 1u].xyz, l, ln, p, sz);
   o.kn = vec2f(C.x * 10. + f32(part), C.z); o.lt = shadow1(o.wp);
@@ -1148,7 +1177,7 @@ fn place(o: ptr<function, BO>, P: vec3f, T: vec3f, l: vec3f, ln: vec3f, p: vec3f
   var l = i.p; var ln = i.n.xyz;
   if (part == 4) { _ = jaw(&l, &ln, i.p, i.n.xyz, mouthOpen(t, sd)); }
   if (part == 0) { throatJaw(&l, &ln, i.p, mouthOpen(t, sd)); }
-  bend(&l, &ln, i.b.z, 2, 1.);
+  let pe = unpackPh(i.b.z); bend(&l, &ln, pe.x, 2, pe.y); // (its tail's phase, and how hard it is working it)
   curve(&l, &ln, i.b.w);
   place(&o, P, T, l, ln, i.p, L);
   o.kn = vec2f(20. + f32(part), sd); o.lt = shadow1(o.wp);
@@ -2223,7 +2252,7 @@ const W_RAYS = S_G + W_FS + /*wgsl*/`
   } }
   let mu = max(dot(rd, sx), 0.);
   let ph = .2 + 2.0 * mu * mu * mu;
-  let wc = mix(WCOL + vec3f(.04, .07, .05), PCOL + vec3f(.05, .10, .04), g.sun.w);
+  let wc = mix(WCOL + vec3f(.04, .06, .06), PCOL + vec3f(.05, .10, .04), g.sun.w);   // (the light shafts: a touch less green in the lagoon)
   var c = acc * dt * sgz * wc * SUNC * ph * g.mis.y;
   // the torch's beam: its light scattered back by the water along the first 40 m of the ray
   if (g.tp.w > 0.) {

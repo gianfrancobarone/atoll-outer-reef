@@ -129,7 +129,7 @@
   const ownPath = (k = sel) => { const b = ent(k); if (!b.path) { b.path = pathOf(k).map((p) => p.map(r2)); const e8 = eightOf(k); if (e8 && !b.path2) { b.path2 = e8; b.swap ??= 0.3; } } return b.path; };
   // ---- a second path (green): the 1st blacktip's figure-eight as it is this visit, or one it is given; where the two
   // meet it may switch, by the chance swap. two: the second is the one being edited
-  let two = false;
+  let two = false, selW = -1; // (selW: the waypoint clicked, on the path being edited)
   const has2 = (k = sel) => !!k && ('bmg'.includes(kOf(k)) || (kOf(k) === 's' && !isGraze(k)));
   const eightOf = (k) => { if (kOf(k) !== 'b') return null; const b = btOf(iOf(k)); if (!b || b.ed || !b.X) return null; const P = []; for (let q = 0; q < 12; q++) { const i = Math.round(q * (b.nX - 1) / 12); P.push([r2(b.X[i * 2]), r2(b.y), r2(b.X[i * 2 + 1])]); } return P; };
   const p2Of = (k = sel) => { const b = got(k); return b.path2 && b.path2.length >= 3 ? b.path2 : eightOf(k); };
@@ -212,19 +212,37 @@
     const depthRow = () => b.append(row(two ? 'Depth of the second path (m, average)' : 'Depth (m, average)', avg, (v) => { const P = ownAct(k), d = -v - (-avg()); for (const q of P) q[1] = r2(Math.min(-0.5, q[1] + d)); changed(); }, 0.5, 60, 0.1));
     const pathNote = () => {
       p('Drag the waypoints in the view from above; double-click the line to add one, right-click one to remove it. Their depths: the view on the right.');
+      wayRows();
       if (!has2(k)) return;
       h('A second path (green)');
       const P2 = p2Of(k), bar = document.createElement('div'); bar.className = 'bar'; bar.style.padding = '4px 0'; bar.style.border = '0'; bar.style.flexWrap = 'wrap';
       const btn = (t, f, on) => { const e = document.createElement('button'); e.className = 'b'; e.textContent = t; if (on) e.style.outline = '2px solid ' + (t.includes('green') ? '#6bff8f' : '#ffe66b'); e.onclick = f; bar.append(e); };
       if (P2) {
-        btn('Edit the first (yellow)', () => { two = false; build(); fitTop(); fitDep(); drawAll(); }, !two);
-        btn('Edit the second (green)', () => { ownPath2(k); two = true; changed(); build(); fitTop(); fitDep(); drawAll(); }, two);
+        btn('Edit the first (yellow)', () => { two = false; selW = -1; build(); fitTop(); fitDep(); drawAll(); }, !two);
+        btn('Edit the second (green)', () => { ownPath2(k); two = true; selW = -1; changed(); build(); fitTop(); fitDep(); drawAll(); }, two);
         btn('Remove the second', () => { const b = ent(k); if (!b.path) ownPath(k); delete b.path2; delete b.swap; two = false; changed(); build(); fitTop(); fitDep(); }, false);
         b.append(bar);
         b.append(row('Chance it switches where they meet', () => swapOf(k), (v) => { ownPath(k); ent(k).swap = r2(v); changed(); }, 0, 1, 0.01));
         p(`Each time it comes to where the two paths meet (the ring in the view from above), it takes the other one by this chance, else goes round the same again.${eightOf(k) && !got(k).path2 ? ' (Its figure-eight this visit: it takes it 3 times in 10 and comes back to its circle after one round; edited, it may go round it again by the same chance.)' : ''}`);
         const kv = document.createElement('div'); kv.className = 'kv'; kv.id = 'bh-gap'; b.append(kv); gapInfo();
       } else { btn('Add a second path', () => { ownPath2(k); two = true; changed(); build(); fitTop(); fitDep(); drawAll(); }, false); b.append(bar); p('It may switch to it, now and then, where the two meet.'); }
+    };
+    // (the waypoint clicked: a speed of its own, the swimmer going over to it from the one before and on to the next
+    // (none: the path's pace, as every new one); a blacktip also a chance it sprints as it passes, else it sprints now
+    // and then anywhere, as before)
+    const wayRows = () => {
+      if (!'bms'.includes(kOf(k))) return;
+      const P = act(k); if (selW >= P.length) selW = -1;
+      const pace = () => got(k).speed ?? df.speed, shark = kOf(k) === 'b';
+      if (selW < 0) { p(`Click a waypoint to give it a speed of its own${shark ? ' or a chance of a sprint there' : ''}.`); return; }
+      const q = () => ownAct(k)[selW], tidy = (w) => { while (w.length > 3 && (w[w.length - 1] == null || (w.length === 5 && !w[4]))) w.pop(); };
+      h(`Waypoint ${selW + 1}`);
+      b.append(row('Speed here (m/s)', () => act(k)[selW][3] ?? pace(), (v) => { q()[3] = r2(v); changed(); drawTop(); }, 0.1, 4, 0.05));
+      if (shark) b.append(row('Chance of a sprint as it passes', () => act(k)[selW][4] ?? 0, (v) => { const w = q(); if (w[3] === undefined) w[3] = null; w[4] = r2(v); tidy(w); changed(); drawTop(); }, 0, 1, 0.01));
+      const bar = document.createElement('div'); bar.className = 'bar'; bar.style.padding = '4px 0'; bar.style.border = '0';
+      const bt = document.createElement('button'); bt.className = 'b'; bt.textContent = 'Back to the path\'s pace';
+      bt.onclick = () => { const w = q(); w[3] = null; tidy(w); changed(); build(); drawTop(); }; bar.append(bt); b.append(bar);
+      p(`${act(k)[selW][3] != null ? 'Its own speed' : 'The path\'s pace'}: from the waypoint before it changes evenly to this one and on to the next.${shark ? ' With any sprint chance set, this blacktip sprints only at such waypoints.' : ''}`);
     };
     const bobRows = (name, per) => {
       h(name);
@@ -343,7 +361,7 @@
     say(dirty ? 'Changed: download the behaviours to keep it (else gone when the page is closed).' : 'As the default (the last download, or the game).');
   }
   function pick(k) {
-    sel = k; two = false; setTimeout(butts); if (fishSel.value !== nameOf(k)) { fishSel.value = nameOf(k); fillCopies(true); } copySel.value = k; build(); fitTop(); fitDep(); drawAll();
+    sel = k; two = false; selW = -1; setTimeout(butts); if (fishSel.value !== nameOf(k)) { fishSel.value = nameOf(k); fillCopies(true); } copySel.value = k; build(); fitTop(); fitDep(); drawAll();
     if ($('bh-follow').checked) go();
   }
   // ---- the camera: to it, or following it
@@ -496,6 +514,19 @@
     }
     return out;
   };
+  // ---- how tight the path turns, as the game will swim it (main.js: TURN, turnSafe): the least radius this swimmer can
+  // turn at its speed, the line eased where it is tighter (the game's: kept while the path is unchanged), and how far
+  // apart the two paths' ways are where they meet (degrees; the game eases the change over if they do not run together)
+  const TKIND = { s: 'school', b: 'shark', m: 'manta', g: 'grey' };
+  const turnOf = (k = sel) => (TKIND[kOf(k)] && !isGraze(k) ? turnR(TKIND[kOf(k)], got(k).speed ?? dflt(k).speed) : 0);
+  let easeKey = '', easeP = null;
+  const eased = (P, r) => { const key = r + JSON.stringify(P); if (key !== easeKey) { easeKey = key; easeP = turnSafe(P, r); } return easeP; };
+  const meetAng = () => {
+    const A = curve(pathOf(), 10), B = curve(p2Of(), 10); let bd = 1e18, i = 0, j = 0;
+    A.forEach((p, a) => B.forEach((q, b) => { const d = (p[0] - q[0]) ** 2 + (p[2] - q[2]) ** 2; if (d < bd) { bd = d; i = a; j = b; } }));
+    const tA = (C, k) => { const a = C[(k + C.length - 1) % C.length], c = C[(k + 1) % C.length]; return Math.atan2(c[2] - a[2], c[0] - a[0]); };
+    let d = tA(B, j) - tA(A, i); d -= Math.PI * 2 * Math.round(d / (Math.PI * 2)); return Math.abs(d) * 180 / Math.PI;
+  };
   // the floor under the view, shaded by depth (sampled every few pixels, kept till the view moves)
   function floorBg(g) {
     if (!TV.bg) {
@@ -533,9 +564,29 @@
     if (P2) {
       const O = curve(two ? pathOf() : P2); g.strokeStyle = two ? 'rgba(255,230,107,.45)' : 'rgba(107,255,143,.45)'; g.lineWidth = 2; g.setLineDash([5, 4]); g.beginPath(); O.forEach((q, k) => { const [a, b] = tS(q[0], q[2]); k ? g.lineTo(a, b) : g.moveTo(a, b); }); g.closePath(); g.stroke(); g.setLineDash([]);
     }
-    const C = curve(act());
+    const C = curve(act()), rT = turnOf();
     g.strokeStyle = colA(); g.lineWidth = 2; g.beginPath(); C.forEach((q, k) => { const [a, b] = tS(q[0], q[2]); k ? g.lineTo(a, b) : g.moveTo(a, b); }); g.closePath(); g.stroke();
-    if (P2 && meet().gap < 1e8) { const m = meet(), [a, b] = tS((m.a[0] + m.c[0]) / 2, (m.a[2] + m.c[2]) / 2); g.strokeStyle = m.gap < 2 ? '#fff' : '#ffb86b'; g.lineWidth = 2; g.beginPath(); g.arc(a, b, 9, 0, Math.PI * 2); g.stroke(); }
+    // (its bends: orange where it turns nearly as tight as this swimmer can at its speed, red where tighter: there the
+    // game eases it, the white line)
+    if (rT) {
+      g.lineWidth = 3.5; g.lineCap = 'round';
+      for (let k = 0; k < C.length; k++) {
+        const a = C[(k + C.length - 1) % C.length], b = C[k], c = C[(k + 1) % C.length], r = rad3(a, b, c);
+        if (r >= rT * 1.5) continue;
+        const [x0, y0] = tS((a[0] + b[0]) / 2, (a[2] + b[2]) / 2), [x1, y1] = tS((b[0] + c[0]) / 2, (b[2] + c[2]) / 2);
+        g.strokeStyle = r < rT ? '#ff4d4d' : '#ff9c3b'; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+      }
+      g.lineCap = 'butt';
+      const Pe = eased(act(), rT);
+      if (Pe !== act()) { g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 1.2; g.beginPath(); curve(Pe, 1).forEach((q, k) => { const [a, b] = tS(q[0], q[2]); k ? g.lineTo(a, b) : g.moveTo(a, b); }); g.closePath(); g.stroke(); }
+    }
+    if (P2 && meet().gap < 1e8) {
+      // (white: they meet running together; orange: at an angle, or apart (the game eases the change over); red: at a
+      // sharp angle, the change a wide swerve)
+      const m = meet(), [a, b] = tS((m.a[0] + m.c[0]) / 2, (m.a[2] + m.c[2]) / 2), an = meetAng();
+      g.strokeStyle = an > 60 ? '#ff4d4d' : an > 15 || m.gap > 2 ? '#ffb86b' : '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(a, b, 9, 0, Math.PI * 2); g.stroke();
+      if (an > 15) { g.fillStyle = g.strokeStyle; g.font = '11px system-ui'; g.fillText(an.toFixed(0) + '°', a + 12, b - 8); }
+    }
     // which way round: an arrow a third of the way
     { const k = Math.floor(C.length / 3), a = tS(C[k][0], C[k][2]), b = tS(C[k + 1][0], C[k + 1][2]), an = Math.atan2(b[1] - a[1], b[0] - a[0]); g.fillStyle = colA(); g.beginPath(); g.moveTo(b[0] + Math.cos(an) * 8, b[1] + Math.sin(an) * 8); g.lineTo(b[0] + Math.cos(an + 2.5) * 8, b[1] + Math.sin(an + 2.5) * 8); g.lineTo(b[0] + Math.cos(an - 2.5) * 8, b[1] + Math.sin(an - 2.5) * 8); g.fill(); }
     // its fish now (an edited school: as main.js has them)
@@ -545,11 +596,16 @@
     for (const h of topHandles()) {
       const [a, b] = tS(...h.get()); g.fillStyle = h === hot || (drag && drag.h && drag.h.id === h.id) ? '#fff' : h.rad ? '#ff9c6b' : colA();
       if (h.rad) { g.beginPath(); g.arc(a, b, 5, 0, Math.PI * 2); g.fill(); } else g.fillRect(a - 4, b - 4, 8, 8);
-      if (!isGraze(sel)) { g.fillStyle = '#03222d'; g.font = '9px system-ui'; g.fillText(h.id + 1, a - 3, b + 3); }
+      if (!isGraze(sel)) {
+        g.fillStyle = '#03222d'; g.font = '9px system-ui'; g.fillText(h.id + 1, a - 3, b + 3);
+        const w = act()[h.id], tx = []; if (w && w[3] != null) tx.push(`${w[3]} m/s`); if (w && w[4] > 0) tx.push(`sprint ${Math.round(w[4] * 100)}%`);
+        if (tx.length) { g.fillStyle = '#e8f4ff'; g.font = '10px system-ui'; g.fillText(tx.join(' · '), a + 7, b - 6); }
+        if (h.id === selW) { g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.arc(a, b, 9, 0, Math.PI * 2); g.stroke(); }
+      }
     }
     // the camera, where you are
     { const [a, b] = tS(F[CX], F[CZ]); g.strokeStyle = '#4fb3e8'; g.beginPath(); g.arc(a, b, 4, 0, Math.PI * 2); g.stroke(); g.beginPath(); g.moveTo(a, b); g.lineTo(a + F[FX] * 14, b + F[FZ] * 14); g.stroke(); }
-    $('bh-tl').textContent = `From above · ${isGraze(sel) ? 'drag the grazing point, the orange dot sizes its round' : 'drag the waypoints · double-click the line: add one · right-click one: remove it'} · wheel: zoom, right-drag: pan · ${(10 * TV.s).toFixed(0)} px = 10 m`;
+    $('bh-tl').textContent = `From above · ${isGraze(sel) ? 'drag the grazing point, the orange dot sizes its round' : 'drag the waypoints · double-click the line: add one · right-click one: remove it' + (turnOf() ? ` · bends: orange tight, red tighter than it can turn (${turnOf().toFixed(1)} m at its speed), eased as the white line` : '')} · wheel: zoom, right-drag: pan · ${(10 * TV.s).toFixed(0)} px = 10 m`;
   }
   // depth: along the path (m) right, depth down
   function depthData() {
@@ -640,7 +696,7 @@
   TV.c.addEventListener('contextmenu', (e) => e.preventDefault()); DV.c.addEventListener('contextmenu', (e) => e.preventDefault());
   TV.c.addEventListener('pointerdown', (e) => {
     const [sx, sy] = pos(e, TV.c), h = nearest(topHandles(), sx, sy, tS);
-    if (e.button === 2 && h && !isGraze(sel) && !h.rad) { const P = ownAct(); if (P.length > 3) { P.splice(h.id, 1); changed(); } return; }
+    if (e.button === 2 && h && !isGraze(sel) && !h.rad) { const P = ownAct(); if (P.length > 3) { P.splice(h.id, 1); selW = -1; changed(); build(); } return; }
     if (e.button === 0 && h && e.shiftKey && !isGraze(sel) && kOf(sel) !== 'r') { ownAct(); if (p2Of()) ownPath2(); drag = { whole: true, at: tM(sx, sy), V: 'top' }; TV.c.setPointerCapture(e.pointerId); return; }
     if (e.button === 0 && h) { drag = { h, V: 'top' }; TV.c.setPointerCapture(e.pointerId); return; }
     drag = { pan: true, sx, sy, cx: TV.cx, cz: TV.cz, V: 'top' }; TV.c.setPointerCapture(e.pointerId);
@@ -653,7 +709,11 @@
     else drag.h.set(...tM(sx, sy));
     changedLive(); drawAll(); drag.moved = true;
   });
-  TV.c.addEventListener('pointerup', () => { if (drag && drag.moved) changed(); drag = null; });
+  TV.c.addEventListener('pointerup', () => {
+    if (drag && drag.moved) changed();
+    else if (drag && drag.h && typeof drag.h.id === 'number') { selW = selW === drag.h.id ? -1 : drag.h.id; build(); drawTop(); }
+    drag = null;
+  });
   TV.c.addEventListener('wheel', (e) => { e.preventDefault(); const [sx, sy] = pos(e, TV.c), [x, z] = tM(sx, sy); TV.s *= Math.exp(-e.deltaY * 0.0015); TV.cx = x - (sx - TV.w / 2) / TV.s; TV.cz = z - (sy - TV.h / 2) / TV.s; TV.bg = null; drawTop(); }, { passive: false });
   TV.c.addEventListener('dblclick', (e) => {
     if (!sel || isGraze(sel)) return;
@@ -661,7 +721,7 @@
     C.forEach((q) => { const [a, b] = tS(q[0], q[2]), d = Math.hypot(a - sx, b - sy); if (d < bd) { bd = d; bi = q.i; } });
     if (bi < 0) return;
     const Q = ownAct(), a = Q[bi], c = Q[(bi + 1) % Q.length], [x, z] = tM(sx, sy);
-    Q.splice(bi + 1, 0, [r2(x), r2((a[1] + c[1]) / 2), r2(z)]); changed(); fitDep(); drawAll();
+    Q.splice(bi + 1, 0, [r2(x), r2((a[1] + c[1]) / 2), r2(z)]); selW = -1; changed(); build(); fitDep(); drawAll();
   });
   DV.c.addEventListener('pointerdown', (e) => { const [sx, sy] = pos(e, DV.c), h = nearest(depHandles(), sx, sy, dS); if (h) { drag = { h, V: 'dep' }; DV.c.setPointerCapture(e.pointerId); } });
   DV.c.addEventListener('pointermove', (e) => {

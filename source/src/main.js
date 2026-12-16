@@ -114,7 +114,7 @@ const ibSnow = { arrayStride: 16, stepMode: 'instance', attributes: [A(0, 0, 'fl
 
 const scenePipe = (m, vsE, fsE, buffers, o = {}) => device.createRenderPipeline({ layout: pl0,
   vertex: { module: m, entryPoint: vsE, buffers, constants: o.constants },
-  fragment: { module: m, entryPoint: fsE, targets: [{ format: HDR, blend: o.blend }] },
+  fragment: { module: m, entryPoint: fsE, targets: [{ format: HDR, blend: o.blend }], constants: o.fconstants },
   primitive: { topology: o.strip ? 'triangle-strip' : 'triangle-list', cullMode: o.cull || 'none' },
   depthStencil: { format: DEPTH, depthWriteEnabled: !o.blend, depthCompare: 'greater' }, multisample: { count: AA, alphaToCoverageEnabled: !!o.a2c && AA > 1 } });
 const shadowPipe = (m, vsE, buffers, o = {}) => device.createRenderPipeline({ layout: pl0,
@@ -149,6 +149,12 @@ const ibPinI = PIN.on ? buf(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 2, 0.37, 1
 const mSolid = mod(W_SOLID), mLeaf = mod(W_LEAF), mAnim = mod(W_ANIM), mSurf = mod(W_SURF), mSpr = mod(W_SPR);
 const pTerrain = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { cull: 'back' }), pTerrainM = ULT ? scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { cull: 'front' }) : null; // (M: in the mirror, the faces turn the other way)
 const pSolid = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid]);
+// the corals' and the massive corals' two versions blended over a band of distances (High, Ultra: shaders.js W_SOLID,
+// LODM): [detailed, fading out; simpler, fading in] for each band. BLENDC: the branching corals' band (m), BLENDK: the
+// massive corals' (in place of the switch at 40 m)
+const BLENDC = [10, 14], BLENDK = [36, 44];
+const lodPipes = (b) => [1, 2].map((md) => { const c = { LODM: md, LODA: b[0], LODB: b[1] }; return scenePipe(mSolid, 'vs', 'fsL', [vbSolid, ibSolid], { constants: c, fconstants: c }); });
+const [pSolidCN, pSolidCF] = LV ? [pSolid, pSolid] : lodPipes(BLENDC), [pSolidKN, pSolidKF] = LV ? [pSolid, pSolid] : lodPipes(BLENDK);
 const pLeaf = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 9 } });
 const pLeaf5 = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 5 } });
 const pLeafS = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 3, FAR: 70 } });
@@ -446,23 +452,94 @@ function schLoop(s, g) {
   return P;
 }
 // A closed path through waypoints (as the schools': schPos samples it): the length along it to each point, and round
-const mkLoop = (P0) => { const P = P0.map((p) => [+p[0], +p[1], +p[2]]), n = P.length, C = [0]; for (let i = 0; i < n; i++) { const a = P[i], c = P[(i + 1) % n]; C.push(C[i] + hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2])); } return { P, n, C, L: max(C[n], 0.5) }; };
+const mkLoop = (P0, r) => { const Pe = r ? turnSafe(P0, r) : P0, P = Pe.map((p) => [+p[0], +p[1], +p[2]]), n = P.length, C = [0]; for (let i = 0; i < n; i++) { const a = P[i], c = P[(i + 1) % n]; C.push(C[i] + hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2])); } const E = { P, n, C, L: max(C[n], 0.5) }; wayV(E, P0, Pe !== P0); return E; };
+// Speeds along a path (the studio): a waypoint may have a speed of its own (its 4th number, m/s; none, or null: the
+// path's pace, as before) and a chance of a sprint as it passes (its 5th, 0-1: blacktips). At each of E's points
+// (where the path was eased, at the same share of the way round between the waypoints): E.V the waypoints' own speeds
+// as far as they hold there, E.W how far that is (between a waypoint with a speed of its own and one without, the
+// speed goes over from one to the swimmer's pace: speedAt); null if no waypoint has its own (its pace all round);
+// E.SP: the sprint chances, [share of the way round, chance]
+function wayV(E, P0, eased) {
+  E.V = null; E.SP = null;
+  if (!P0 || !P0.some((q) => q[3] != null || q[4] > 0)) return;
+  const m = P0.length, C0 = [0]; for (let i = 0; i < m; i++) { const a = P0[i], c = P0[(i + 1) % m]; C0.push(C0[i] + hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2])); }
+  const L0 = max(C0[m], 1e-6), vOf = (q) => (q[3] == null ? 0 : +q[3]), wOf = (q) => (q[3] == null ? 0 : 1);
+  const at = (f, g) => { const d = f * L0; let i = 0; while (i < m - 1 && C0[i + 1] <= d) i++; return mix(g(P0[i]), g(P0[(i + 1) % m]), clamp((d - C0[i]) / max(C0[i + 1] - C0[i], 1e-9), 0, 1)); };
+  if (P0.some((q) => q[3] != null)) { E.V = eased ? E.P.map((_, k) => at(k / E.n, vOf)) : P0.map(vOf); E.W = eased ? E.P.map((_, k) => at(k / E.n, wOf)) : P0.map(wOf); }
+  const S = []; P0.forEach((q, i) => { if (q[4] > 0) S.push([C0[i] / L0, +q[4]]); }); if (S.length) E.SP = S;
+}
+// the speed d along a path for a swimmer whose own pace is v: the waypoints' own speeds where they hold, its pace
+// where they do not; as [own part, how far it holds] in SPW too
+const SPW = [0, 0];
+function speedAt(E, d, v) {
+  if (!E.V) { SPW[0] = 0; SPW[1] = 0; return v; }
+  d = ((d % E.L) + E.L) % E.L; let lo = 0, hi = E.n;
+  while (hi - lo > 1) { const mi = (lo + hi) >> 1; if (E.C[mi] <= d) lo = mi; else hi = mi; }
+  const u = clamp((d - E.C[lo]) / max(E.C[lo + 1] - E.C[lo], 1e-9), 0, 1), j = (lo + 1) % E.n;
+  SPW[0] = mix(E.V[lo], E.V[j], u); SPW[1] = mix(E.W[lo], E.W[j], u); return SPW[0] + (1 - SPW[1]) * v;
+}
+// How far along its path a school or a manta has come at time t: its pace times t, as before; or, where its waypoints
+// have speeds of their own, those added up as it goes (kept from frame to frame; begun again if the time jumps)
+const TQ2 = [0, 0, 0, 0, 0, 0];
+function pathD(E, t) {
+  if (!E.V && !(E.B && E.B.V)) return t * E.v;
+  if (E.tl == null || abs(t - E.tl) > 2) { E.tl = t; E.dd = t * E.v; return E.dd; }
+  if (t !== E.tl) { twoPos(E, E.dd + E.ph, TQ2); E.dd += (E.vh ?? E.v) * (t - E.tl); E.tl = t; }
+  return E.dd;
+}
+// How tight a swimmer may turn. A body going at v can turn no tighter than v² / a (a: the sideways push its body and
+// fins can give, m/s²), and, however slowly it goes, no tighter than about its own length: a shark cannot pivot on its
+// middle. TURN, by kind: [that least radius (m), a (m/s²)]; turnR: the least radius at speed v
+const TURN = { shark: [3.8, 0.6], grey: [3, 0.6], manta: [3, 0.5], school: [1.5, 1.5] };
+const turnR = (k, v) => max(TURN[k][0], (v || 0) ** 2 / TURN[k][1]);
+// the radius of the circle through three points, seen from above (1e9: in a line)
+const rad3 = (a, b, c) => { const ux = b[0] - a[0], uz = b[2] - a[2], vx = c[0] - b[0], vz = c[2] - b[2], cr = abs(ux * vz - uz * vx); return cr < 1e-9 ? 1e9 : hypot(ux, uz) * hypot(vx, vz) * hypot(c[0] - a[0], c[2] - a[2]) / (2 * cr); };
+// n points evenly along a closed line through P
+function evenLoop(P, n) {
+  const m = P.length, C = [0]; for (let i = 0; i < m; i++) { const a = P[i], b = P[(i + 1) % m]; C.push(C[i] + hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])); }
+  const out = []; let j = 0;
+  for (let k = 0; k < n; k++) { const d = k * C[m] / n; while (C[j + 1] < d) j++; const a = P[j], b = P[(j + 1) % m], u = (d - C[j]) / max(C[j + 1] - C[j], 1e-9); out.push([mix(a[0], b[0], u), mix(a[1], b[1], u), mix(a[2], b[2], u)]); }
+  return out;
+}
+// A closed path (waypoints, as drawn) as it can be swum turning no tighter than r: the line through the waypoints, a
+// point every half metre, eased wherever it bends tighter (each such point drawn halfway to its neighbours' middle,
+// over and over: the bend spreads along the line until it is wide enough). As drawn if it needs nothing, or if the
+// whole loop is too small to hold such a turn (a little round is swum as it is)
+function turnSafe(P0, r) {
+  if (!r || !P0 || P0.length < 3) return P0;
+  const E = mkLoop(P0), n = max(12, Math.ceil(E.L / 0.5)), Q = [0, 0, 0, 0, 0, 0];
+  if (E.L < TAU * r * 1.2) return P0;
+  let P = []; for (let k = 0; k < n; k++) { schPos(E, k * E.L / n, Q); P.push([Q[0], Q[1], Q[2]]); }
+  let eased = false;
+  for (let it = 0; it < 4000; it++) {
+    let bad = 0; const M = P.map((p) => p.slice());
+    for (let i = 0; i < n; i++) {
+      const a = P[(i + n - 1) % n], b = P[i], c = P[(i + 1) % n];
+      if (rad3(a, b, c) < r * 1.05) { bad++; M[i][0] += 0.5 * ((a[0] + c[0]) / 2 - b[0]); M[i][2] += 0.5 * ((a[2] + c[2]) / 2 - b[2]); }
+    }
+    if (!bad) break;
+    eased = true; P = M; if (it % 8 === 7) P = evenLoop(P, n);
+  }
+  return eased ? evenLoop(P, n) : P0;
+}
 function schoolsSet() {
   SCHE = null;
   const S = Wd.sch;
   for (const j in SCHB) {
     const b = SCHB[j], s = S[j];
     if (!s || !b || !(b.path || b.path2 || b.graze || b.speed != null || b.spread != null || b.bob)) continue;
-    const P = (b.path && b.path.length >= 3 ? b.path : schLoop(s, b.graze)).map((p) => [+p[0], +p[1], +p[2]]), n = P.length, C = [0];
+    // (its path eased where it turns tighter than the school can, at its speed: TURN)
+    const v0 = b.speed ?? abs(s[6] * 1.9 / s[3] * (s[8] || 1)) * s[3] * 0.8246, rT = turnR('school', v0);
+    const raw = b.path && b.path.length >= 3 ? b.path : schLoop(s, b.graze), Pm = raw.map((p) => [+p[0], +p[1], +p[2]]), P = turnSafe(Pm, rT), n = P.length, C = [0];
     for (let i = 0; i < n; i++) { const a = P[i], c = P[(i + 1) % n]; C.push(C[i] + hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2])); }
     const R0 = s[3], sm = min(1, R0 / 9), spread = b.spread ?? 1;
     let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9;
     for (const p of P) { x0 = min(x0, p[0]); x1 = max(x1, p[0]); y0 = min(y0, p[1]); y1 = max(y1, p[1]); z0 = min(z0, p[2]); z1 = max(z1, p[2]); }
     const bobA = b.bob ? b.bob[0] : 2.2 * sm, E = {
-      j: +j, P, n, C, L: max(C[n], 0.5), v: b.speed ?? abs(s[6] * 1.9 / s[3] * (s[8] || 1)) * R0 * 0.8246, along: 26 * spread,
+      j: +j, P, n, C, L: max(C[n], 0.5), rT, v: v0, along: 26 * spread,
       spr: spread * mix(0.45, 1, sm) * (s[7] === 6 ? 0.1 : 1), bobA, bobN: b.bob ? b.bob[1] : 3, ph: schHash(+j + 0.3) * 1000, phb: schHash(+j + 0.7) * TAU,
     };
-    twoSet(E, b.path2, b.swap, +j);
+    wayV(E, raw, P !== Pm); twoSet(E, b.path2, b.swap, +j);
     if (E.B) for (const p of E.B.P) { x0 = min(x0, p[0]); x1 = max(x1, p[0]); y0 = min(y0, p[1]); y1 = max(y1, p[1]); z0 = min(z0, p[2]); z1 = max(z1, p[2]); }
     E.b = [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, hypot(x1 - x0, y1 - y0, z1 - z0) / 2 + 4 + bobA + 3 * spread];
     (SCHE || (SCHE = new Map())).set(Math.fround(s[0]) * 7919 + Math.fround(s[2]), E);   // (Wd.fish holds the home as float32)
@@ -476,29 +553,42 @@ function schoolsSet() {
 // meet, it takes the other one: E.B the second loop, E.ja and E.jb where they meet (along each), E.gap how far apart
 // they are there (if they do not touch it jumps across), E.laps which path each lap from the meeting point is on.
 function twoSet(E, P2, swap, seed) {
-  E.B = null; E.laps = null;
+  E.B = null; E.laps = null; E.bw = 0;
   if (!P2 || P2.length < 3) return E;
-  const B = mkLoop(P2), NA = 160, NB = 160, A = [], Bs = [], Q = [0, 0, 0, 0, 0, 0];
+  const B = mkLoop(P2, E.rT), NA = 160, NB = 160, A = [], Bs = [], Q = [0, 0, 0, 0, 0, 0];
   for (let i = 0; i < NA; i++) { schPos(E, i * E.L / NA, Q); A.push(Q[0], Q[1], Q[2]); }
   for (let k = 0; k < NB; k++) { schPos(B, k * B.L / NB, Q); Bs.push(Q[0], Q[1], Q[2]); }
   let best = 1e18, ia = 0, ib = 0;
   for (let i = 0; i < NA; i++) for (let k = 0; k < NB; k++) { const d = (A[i * 3] - Bs[k * 3]) ** 2 + (A[i * 3 + 1] - Bs[k * 3 + 1]) ** 2 + (A[i * 3 + 2] - Bs[k * 3 + 2]) ** 2; if (d < best) { best = d; ia = i; ib = k; } }
   Object.assign(E, { B, ja: ia * E.L / NA, jb: ib * B.L / NB, gap: sqrt(best), sw: swap ?? 0.3, sd: seed });
+  // (where they meet, how far apart their ways are (E.ang, radians): if they do not run together there, the change
+  // from one to the other is eased over E.bw metres before it, as wide a turn as the swimmer can make (E.rT), so it
+  // never turns about its middle where the paths were drawn meeting at an angle)
+  schPos(E, E.ja, Q); const ax = atan2(Q[5], Q[3]); schPos(B, E.jb, Q);
+  { const da = atan2(Q[5], Q[3]) - ax; E.ang = abs(da - TAU * Math.round(da / TAU)); } E.bw = E.ang > 0.2 || E.gap > 0.5 ? min(30, max(3, E.ang * (E.rT || 2) * 1.5 + E.gap * 2)) : 0;
   return E;
 }
 // where it is d metres on (on one path, or lap by lap on the two): as schPos; E.u how far round its lap (0-1), E.lc
 // that lap's length
+const TQ = [0, 0, 0, 0, 0, 0];
 function twoPos(E, d, Q) {
-  if (!E.B) { schPos(E, d, Q); E.u = (((d % E.L) + E.L) % E.L) / E.L; E.lc = E.L; return Q; }
+  if (!E.B) { schPos(E, d, Q); E.u = (((d % E.L) + E.L) % E.L) / E.L; E.lc = E.L; E.vh = speedAt(E, d, E.v); return Q; }
   const len = (l) => (l.p ? E.B.L : E.L);
   let L = E.laps;
   if (!L || d < L[0].d0 - 400 || d > L[L.length - 1].d0 + 4000) { const o = (((d - E.ja) % E.L) + E.L) % E.L; E.laps = L = [{ d0: d - o, p: 0, n: 0 }]; }
-  while (d >= L[L.length - 1].d0 + len(L[L.length - 1])) { const l = L[L.length - 1]; L.push({ d0: l.d0 + len(l), p: schHash(E.sd + l.n * 1.37 + 0.11) < E.sw ? 1 - l.p : l.p, n: l.n + 1 }); }
+  while (d + E.bw >= L[L.length - 1].d0 + len(L[L.length - 1])) { const l = L[L.length - 1]; L.push({ d0: l.d0 + len(l), p: schHash(E.sd + l.n * 1.37 + 0.11) < E.sw ? 1 - l.p : l.p, n: l.n + 1 }); }
   while (d < L[0].d0) { const l = L[0], p = l.p; L.unshift({ d0: l.d0 - (p ? E.B.L : E.L), p, n: l.n - 1 }); }
   while (L.length > 48) L.shift();
-  let l = L[L.length - 1]; for (let k = L.length - 1; k >= 0; k--) if (L[k].d0 <= d) { l = L[k]; break; }
+  let l = L[L.length - 1], li = L.length - 1; for (let k = L.length - 1; k >= 0; k--) if (L[k].d0 <= d) { l = L[k]; li = k; break; }
   const o = d - l.d0;
   if (l.p) schPos(E.B, E.jb + o, Q); else schPos(E, E.ja + o, Q);
+  E.vh = l.p ? speedAt(E.B, E.jb + o, E.v) : speedAt(E, E.ja + o, E.v);
+  // (the last E.bw metres before it changes path: from this one over to the other as it comes to where they meet)
+  const nl = L[li + 1], x = o - len(l);
+  if (E.bw && nl && nl.p !== l.p && x > -E.bw) {
+    if (nl.p) schPos(E.B, E.jb + x, TQ); else schPos(E, E.ja + x, TQ);
+    const w = sstep(-E.bw, 0, x); for (let k = 0; k < 6; k++) Q[k] = mix(Q[k], TQ[k], w);
+  }
   E.u = o / len(l); E.lc = len(l);
   return Q;
 }
@@ -516,7 +606,7 @@ function schPos(E, d, Q) {
 // one fish of an edited school at time t (its seed s): F6 = x, y, z, pitch, heading, speed
 const SQ = [0, 0, 0, 0, 0, 0];
 function schFish(E, s, t, F6) {
-  const h1 = schHash(s), h2 = schHash(s + 0.37), h3 = schHash(s + 0.71), d = t * E.v + E.ph + (h1 - 0.5) * E.along;
+  const h1 = schHash(s), h2 = schHash(s + 0.37), h3 = schHash(s + 0.71), d = pathD(E, t) + E.ph + (h1 - 0.5) * E.along;
   twoPos(E, d, SQ);
   const tl = hypot(SQ[3], SQ[5]) || 1, sx = SQ[5] / tl, sz = -SQ[3] / tl, u = E.u;
   const side = ((h2 - 0.5) * 5 + sin(t * 0.6 + s * 40) * 0.5) * E.spr, up = ((h3 - 0.5) * 3.2 + cos(t * 0.5 + s * 31) * 0.4) * E.spr;
@@ -525,7 +615,7 @@ function schFish(E, s, t, F6) {
   y = max(min(y, -0.4), sandH(x, z) + 0.45);
   if (abs(x) < 148 && abs(z) < 148) for (let k = 0; k < 10 && sdAt(x, y - 0.3, z) > 0; k++) y += 0.4;   // over the rock and coral, not through it
   const sl = SQ[4] / tl + E.bobA * cos(TAU * E.bobN * u + E.phb) * TAU * E.bobN / E.lc;
-  F6[0] = x; F6[1] = y; F6[2] = z; F6[3] = clamp(atan2(sl, 1), -0.5, 0.5); F6[4] = atan2(SQ[5], SQ[3]); F6[5] = E.v;
+  F6[0] = x; F6[1] = y; F6[2] = z; F6[3] = clamp(atan2(sl, 1), -0.5, 0.5); F6[4] = atan2(SQ[5], SQ[3]); F6[5] = E.vh ?? E.v; // (5: its speed here, for its tail)
   return F6;
 }
 REEF.edFish = (E, s, t) => schFish(E, s, t, [0, 0, 0, 0, 0, 0]);
@@ -572,16 +662,16 @@ function mantasSet() {
   for (const i in MTB) {
     const b = MTB[i], m = MANTA_C[i];
     if (!b || !m || !(b.path || b.path2 || b.speed != null || b.bob)) continue;
-    const E = mkLoop(b.path && b.path.length >= 3 ? b.path : mantaLoop(m));
+    const v = b.speed ?? abs(m[5]) * m[3] * 0.884, rT = turnR('manta', v), E = mkLoop(b.path && b.path.length >= 3 ? b.path : mantaLoop(m), rT); E.rT = rT;
     twoSet(E, b.path2, b.swap, +i + 50);
-    Object.assign(E, { i: +i, v: b.speed ?? abs(m[5]) * m[3] * 0.884, bobA: b.bob ? b.bob[0] : 2.5, bobN: b.bob ? b.bob[1] : 2, ph: schHash(+i + 0.9) * 1000, phb: m[7], sz: m[6] });
+    Object.assign(E, { i: +i, v, bobA: b.bob ? b.bob[0] : 2.5, bobN: b.bob ? b.bob[1] : 2, ph: schHash(+i + 0.9) * 1000, phb: m[7], sz: m[6] });
     (MTE || (MTE = new Map())).set(Math.fround(m[0]) * 7919 + Math.fround(m[2]), E);
   }
 }
 // where an edited manta is at time t: M6 = x, y, z, pitch, heading, the way it turns (+-1)
 const MQ2 = [0, 0, 0, 0, 0, 0];
 function mantaAt(E, t, M6) {
-  const d = t * E.v + E.ph;
+  const d = pathD(E, t) + E.ph;
   twoPos(E, d + 1, MQ2); const a2 = atan2(MQ2[5], MQ2[3]);
   twoPos(E, d, SQ); const u = E.u;
   const tl = hypot(SQ[3], SQ[5]) || 1, a1 = atan2(SQ[5], SQ[3]), sl = SQ[4] / tl + E.bobA * cos(TAU * E.bobN * u + E.phb) * TAU * E.bobN / E.lc;
@@ -755,7 +845,8 @@ let LOOK2 = 11, SWIM2 = 2.2, ADJ = 0,   // (SWIM2: from full speed, half after ~
     swx = 0, swy = 0, swz = 0;
 const tuneText = () => `${ADJ === 0 ? '▸' : ' '}light ${(F[LITE] * 100).toFixed(0)}%     `
   + TUNE.map((v, i) => `${ADJ === i + 1 ? '▸' : ' '}${TUNEN[i]} ${v}%${v === 100 ? ' (default)' : ''}${i === 2 ? ` = ${(7 * v / 100).toFixed(1)} m/s` : ''}`).join('     ')
-  + `\nK  inertia (turn, swim)     R  speed (swim, turn)     + / -  the one marked ▸ by 10%     0  it back to default`;
+  + `\nK  inertia (turn, swim)     R  speed (swim, turn)     + / -  the one marked ▸ by 10%     0  it back to default`
+  + `\n9  the nearest blacktip sprints`;
 // NEAR: nothing nearer the eye than this is drawn (3 cm: at 10 cm a small fish swum up to vanished and a bigger one was
 // cut open; the depth buffer is 32-bit floats, reversed, so a small near costs no precision)
 const TANH = 0.6, NEAR = 0.03, EXPO = 0.62, RAYS = 0.54;
@@ -848,6 +939,22 @@ function slopeRocks() {
 // developer mode, 3 the marlin hunting round the sardines), start time, start x, z, heading x, z, weave phase, when
 // to try for the next pass, depth (0: its own), half the length of the pass, length of the animal, with a calf (whales),
 // girth (marlin)
+// How hard a swimmer works its tail, from how fast its speed is changing: wider strokes as it speeds up (up to 1.6
+// times, mostly the strong first beats of a sprint), narrower as it slows (down to 0.6, nearly a glide), against what
+// is a hard push for its size (0.12 of its length per s², about 0.45 m/s² for a blacktip). ES: per swimmer, its speed
+// (eased), its acceleration (eased), its effort, set. The effort goes to the shaders with the tail's phase (phPack:
+// the phase, under 512, plus 512 for each of 63 steps of effort; shaders.js, unpackPh, takes them apart)
+function effort(ES, i, v, L, dt) {
+  const o = i * 4;
+  if (!ES[o + 3]) { ES[o] = v; ES[o + 1] = 0; ES[o + 2] = 1; ES[o + 3] = 1; return 1; }
+  if (!(dt > 0)) return ES[o + 2];
+  const vE = ES[o] + (v - ES[o]) * (1 - exp(-dt * 6)), a = (vE - ES[o]) / dt; ES[o] = vE;
+  ES[o + 1] += (a - ES[o + 1]) * (1 - exp(-dt * 4));
+  ES[o + 2] += (clamp(1 + 0.35 * ES[o + 1] / (0.12 * L), 0.6, 1.6) - ES[o + 2]) * (1 - exp(-dt * 3));
+  return ES[o + 2];
+}
+const phPack = (ph, e) => ph + 512 * Math.round(clamp(e - 0.6, 0, 1) * 63);
+const ESB = new Float64Array(BIGS.length * 4);
 const SWN = 13, SW = new Float64Array(BIGS.length * SWN), PH = new Float64Array(BIGS.length * 4), PHS = new Float64Array(BIGS.length), KS = new Float64Array(BIGS.length); // PH: last position, PHS: tail phase
 const WHALE_I = BIGS.findIndex((b) => b[1] === 0 && b[11] < 0), GREY_I = BIGS.findIndex((b) => b[1] === 4); // (MARLIN_I is in shaders.js)
 // where leader i is at time t of its pass, into F[BX..BZ]
@@ -926,7 +1033,7 @@ function greyPath(called) {
   // its own route (GRB, the studio): the stretch of its loop by you, from LA m back to LB on, each point at the depth
   // its waypoints give (never under 1.5 m over the bottom), a point every metre
   if (GRB.path && GRB.path.length >= 3) {
-    const E = mkLoop(GRB.path), Q = [0, 0, 0, 0, 0, 0], N = 400; let best = 0, bd = 1e18;
+    const E = mkLoop(GRB.path, turnR('grey', 0)), Q = [0, 0, 0, 0, 0, 0], N = 400; let best = 0, bd = 1e18; E.rT = turnR('grey', 0);
     twoSet(E, GRB.path2, GRB.swap, rnd() * 99);
     for (let k = 0; k < N; k++) { schPos(E, k * E.L / N, Q); const d = (Q[0] - cx) ** 2 + (Q[2] - cz) ** 2; if (d < bd) { bd = d; best = k * E.L / N; } }
     const len = min(GPN, called ? 300 : LA + LB, E.L * 3 | 0), d0 = best - (called ? 25 : min(LA, E.L * 0.45)), Yw = GR.Yw || (GR.Yw = new Float64Array(GPN));
@@ -1258,10 +1365,11 @@ function swimmers() {
     const p = i * 4, dt = F[DT], mv = PH[p + 3] ? hypot(x - PH[p], y - PH[p + 1], z - PH[p + 2]) : 0;
     PH[p + 3] = 1; PH[p] = x; PH[p + 1] = y; PH[p + 2] = z;
     PHS[i] = (PHS[i] + (mv < 3 ? mv : b[3] * dt) / (sz * b[2]) * TAU) % (TAU * 64);
+    const ef = effort(ESB, i, dt > 0 ? (mv < 3 ? mv : b[3] * dt) / dt : 0, sz, dt);
     UB[o] = x; UB[o + 1] = y; UB[o + 2] = z; UB[o + 3] = sz;
     UB[o + 4] = tx; UB[o + 5] = ty; UB[o + 6] = tz; UB[o + 7] = SW[L * SWN] === 3 ? 0 : clamp(KS[i] * sz, -1.2, 1.2); // (w: the bend, curve() in shaders.js)
     // w: the marlin's and the grey reef shark's girth; a whale's strokes, a calf's smaller (60%)
-    UB[o + 8] = b[1]; UB[o + 9] = PHS[i]; UB[o + 10] = i * 0.137; UB[o + 11] = b[1] ? SW[L * SWN + 12] || 1 : b[11] >= 0 ? 0.6 : 1;
+    UB[o + 8] = b[1]; UB[o + 9] = phPack(PHS[i], ef); UB[o + 10] = i * 0.137; UB[o + 11] = b[1] ? SW[L * SWN + 12] || 1 : b[11] >= 0 ? 0.6 : 1;
     if (i === 0) {
       const dx = x - F[CX], dy = y - F[CY], dz = z - F[CZ], d = sqrt(dx * dx + dy * dy + dz * dz) || 1;
       F[WHD] = d; F[WHP] = (dx * F[RX] + dz * F[RZ]) / d;
@@ -1375,20 +1483,38 @@ function render() {
   r.setPipeline(pDecal); r.setVertexBuffer(0, ibRock); for (let i = 0; i < RKM; i++) if (RKN[i]) r.draw(6, RKN[i], 0, i * RKMAX);
   brk(2);
   r.setPipeline(pSolid); r.setVertexBuffer(0, vbMesh);
+  // (High, Ultra: the massive corals blend from their detailed to their far version over 36-44 m, each by its own
+  // distance, instead of whole cells switching at 40 m: the far version is sent for every cell in reach, the shader
+  // keeps only what is past the band's start; the loose rubble out to 44 m, where its own shrinking has ended (it was
+  // cut at 30 m, before it began); the small rock chunks out to 130 m, growing in over 91-130 m (world.js), in the haze.
+  // In the mirror (MM): the far version only, no blend (the reflection is half size and blurred: the blend's pattern
+  // showed in it as a shimmer). Medium, Low: as they were)
+  const bl = !LV && !MM, old = false;
   for (let i = 0; i < NCHUNK; i++) {
     const c = Wd.chunks[i], big = i > 2 && i < 6; r.setVertexBuffer(1, ibChunk[i]);
-    drawCells(r, c.start, c.lo, c.hi, 3, meshes[14 + i], 0, 0, i > 5 ? 30 : big ? 40 : 96);
-    if (big) drawCells(r, c.start, c.lo, c.hi, 3, meshes[20 + i], 0, 40, 150);
+    if (big && bl) r.setPipeline(pSolidKN);
+    if (!(big && !LV && MM)) drawCells(r, c.start, c.lo, c.hi, 3, meshes[14 + i], 0, 0, i > 5 ? (LV ? 30 : 44) : big ? (LV || old ? 40 : BLENDK[1]) : LV ? 96 : 130);
+    if (big && bl) r.setPipeline(pSolidKF);
+    if (big) drawCells(r, c.start, c.lo, c.hi, 3, meshes[20 + i], 0, LV || old ? 40 : 0, 150);
+    if (big && bl) r.setPipeline(pSolid);
   }
   brk(3, pSolid);
   for (let i = 0; i < PROPM.length; i++) {
     const lod = PROPL[i] > 0; r.setVertexBuffer(1, ibProp[i]);
-    // (the branching corals: full detail to 6 m, the far version beyond; on Medium and Low the far version only to
-    // 20 m, the coarsest beyond (on High it would show: the corals changing as you swim towards them))
-    const fv = LV ? 20 : 110;
-    drawCells(r, Wd.props[i].start, Wd.props[i].lo, Wd.props[i].hi, 3, meshes[PROPM[i]], 0, 0, lod ? 6 : 110);
-    if (lod) drawCells(r, Wd.props[i].start, Wd.props[i].lo, Wd.props[i].hi, 3, meshes[PROPL[i]], 0, 6, fv);
-    if (lod && LV) drawCells(r, Wd.props[i].start, Wd.props[i].lo, Wd.props[i].hi, 3, meshes[PROPV[i]], 0, 20, 110);
+    // (the branching corals. High, Ultra: the detailed version blends into the far one over BLENDC (10-14 m), coral by
+    // coral, through a dither, instead of whole cells switching at 6 m (they looked to grow their twigs just ahead of
+    // you); the far one is sent for every cell in reach, the shader keeps it past the band's start. Medium and Low:
+    // the far version to 20 m, the coarsest beyond)
+    if (!lod) { drawCells(r, Wd.props[i].start, Wd.props[i].lo, Wd.props[i].hi, 3, meshes[PROPM[i]], 0, 0, 110); continue; }
+    if (!LV && MM) { drawCells(r, Wd.props[i].start, Wd.props[i].lo, Wd.props[i].hi, 3, meshes[PROPL[i]], 0, 0, 110); continue; } // (the mirror: the far version only)
+    if (!LV) {
+      r.setPipeline(pSolidCN); drawCells(r, Wd.props[i].start, Wd.props[i].lo, Wd.props[i].hi, 3, meshes[PROPM[i]], 0, 0, BLENDC[1]);
+      r.setPipeline(pSolidCF); drawCells(r, Wd.props[i].start, Wd.props[i].lo, Wd.props[i].hi, 3, meshes[PROPL[i]], 0, 0, 110);
+      r.setPipeline(pSolid); continue;
+    }
+    drawCells(r, Wd.props[i].start, Wd.props[i].lo, Wd.props[i].hi, 3, meshes[PROPM[i]], 0, 0, 6);
+    drawCells(r, Wd.props[i].start, Wd.props[i].lo, Wd.props[i].hi, 3, meshes[PROPL[i]], 0, 6, 20);
+    drawCells(r, Wd.props[i].start, Wd.props[i].lo, Wd.props[i].hi, 3, meshes[PROPV[i]], 0, 20, 110);
   }
   brk(4);
   // (the mantas and the reef fish: only those in view are sent, copied each frame into the buffers)
@@ -1569,12 +1695,30 @@ function wakeUB() {
   const addEd = (i) => {
     // (a second path: X, from where the two meet round and back to it; M starts there too, so it may turn off at
     // M's first point, and at X's end turn back or go round X again, each time by the chance swap)
-    const e = BTB[i], E = mkLoop(e.path), nM = max(8, Math.ceil(E.L / 0.5)), M = new Float32Array(nM * 2), Y = new Float32Array(nM), Q = [0, 0, 0, 0, 0, 0];
-    twoSet(E, e.path2, e.swap, i); const a0 = E.B ? E.ja : 0;
+    // (both eased where they turn tighter than a blacktip can at its cruising pace: TURN; faster, it slows in the bends)
+    const e = BTB[i], e2 = e, vD = e.speed ?? 0.8, rT = turnR('shark', vD), E = mkLoop(e.path, rT), Q = [0, 0, 0, 0, 0, 0]; E.rT = rT;
+    twoSet(E, e.path2, e.swap, i); const a0 = E.B ? E.ja : 0, nM = max(8, Math.ceil(E.L / 0.5)), M = new Float32Array(nM * 2), Y = new Float32Array(nM);
     let ys = 0; for (let k = 0; k < nM; k++) { schPos(E, a0 + k * E.L / nM, Q); M[k * 2] = Q[0]; M[k * 2 + 1] = Q[2]; Y[k] = min(Q[1], -0.8); ys += Y[k]; }
     let X = null, YX = null;
-    if (E.B) { const B = E.B, nX = max(8, Math.ceil(B.L / 0.5)) + 1; X = new Float32Array(nX * 2); YX = new Float32Array(nX); for (let k = 0; k < nX; k++) { schPos(B, E.jb + k * B.L / (nX - 1), Q); X[k * 2] = Q[0]; X[k * 2 + 1] = Q[2]; YX[k] = min(Q[1], -0.8); } }
-    add(M, X, 0, ys / nM, 1); Object.assign(BT[BT.length - 1], { Y, YX, ed: true, pX: E.B ? E.sw : 0, Xloop: !!E.B, shallow: !!e.rise });
+    // (X: round the second path, from where they meet back to it. If they meet at an angle, its first E.bw metres ease
+    // over from the first path (as if it went on round it) and its last ones back onto it (as it comes to where they
+    // meet): it leaves and joins the first one along its way)
+    if (E.B) {
+      const B = E.B, nX = max(8, Math.ceil(B.L / 0.5)) + 1, w = min(E.bw, B.L * 0.45), R = [0, 0, 0, 0, 0, 0]; X = new Float32Array(nX * 2); YX = new Float32Array(nX);
+      for (let k = 0; k < nX; k++) {
+        const o = k * B.L / (nX - 1); schPos(B, E.jb + o, Q); let x = Q[0], z = Q[2], y = Q[1];
+        if (w && o < w) { schPos(E, E.ja + o, R); const f = 1 - sstep(0, w, o); x = mix(x, R[0], f); z = mix(z, R[2], f); y = mix(y, R[1], f); }
+        if (w && o > B.L - w) { schPos(E, E.ja + o - B.L, R); const f = sstep(B.L - w, B.L, o); x = mix(x, R[0], f); z = mix(z, R[2], f); y = mix(y, R[1], f); }
+        X[k * 2] = x; X[k * 2 + 1] = z; YX[k] = min(y, -0.8);
+      }
+    }
+    // (the waypoints' own speeds at each point of M and X: [own part, how far it holds] (speedAt; null: its pace all
+    // round), and where it may sprint: [the point, the chance] on each)
+    const share = (L, d0, n, step) => { if (!L.V) return null; const A = new Float32Array(n * 2); for (let k = 0; k < n; k++) { speedAt(L, d0 + k * step, 0); A[k * 2] = SPW[0]; A[k * 2 + 1] = SPW[1]; } return A; };
+    const marks = (L, d0, n, step) => (L.SP ? L.SP.map(([f, c]) => [((((f * L.L - d0) % L.L) + L.L) % L.L) / step, c]).filter((q) => q[0] < n) : null);
+    const VM = share(E, a0, nM, E.L / nM), SM = marks(E, a0, nM, E.L / nM);
+    const VX = E.B ? share(E.B, E.jb, X.length / 2, E.B.L / (X.length / 2 - 1)) : null, SX = E.B ? marks(E.B, E.jb, X.length / 2, E.B.L / (X.length / 2 - 1)) : null;
+    add(M, X, 0, ys / nM, 1); Object.assign(BT[BT.length - 1], { Y, YX, ed: true, pX: E.B ? E.sw : 0, Xloop: !!E.B, shallow: !!e2.rise, VM, VX, SM, SX });
   };
   const make = (i) => {
     btRole = i;
@@ -1684,6 +1828,12 @@ function wakeUB() {
     if (W >= 2 * RMP + 20) b.sw = [bs * 0.5 + 2 + (room - W) / 2, W, yS];
   }
 }
+// (developer: the blacktip nearest the view sprints now, 5 s at 2 m/s, as one does now and then by itself)
+function sprintNear() {
+  let bi = -1, bd = 1e18;
+  for (let i = 0; i < nShark; i++) { const b = BT[i]; if (b.wx == null) continue; const d = (b.wx - F[CX]) ** 2 + (b.wz - F[CZ]) ** 2; if (d < bd) { bd = d; bi = i; } }
+  if (bi < 0) return; const b = BT[bi], t = F[TIME]; b.b0 = t; b.bd = 5; b.bv = 2; b.bt = t + rr(60, 180);
+}
 const SHB = new Float32Array((nShark + 1) * 8); let nBT = 0; // (nBT: how many are in view this frame; one more for SFC)
 // developer mode, F: a blacktip called up to circle you at the surface (20 m round, its centre 24 m ahead, so it passes
 // 4 m in front of you), wherever you are. F again: the same, rising and sinking as the 3rd does round the lagoon;
@@ -1720,15 +1870,27 @@ function blacktips() {
     sharkWake(x, y, z, tx * cq, tz * cq, L, SFC.ph, -L / R); SFC.px = x; SFC.py = y; SFC.pz = z;
     const o = nBT++ * 8;
     btShadow(x, y, z, L, tx, tz);
-    SHB[o] = x; SHB[o + 1] = y; SHB[o + 2] = z; SHB[o + 3] = L + 200; SHB[o + 4] = atan2(tz, tx); SHB[o + 5] = pit; SHB[o + 6] = SFC.ph; SHB[o + 7] = -L / R;
+    SHB[o] = x; SHB[o + 1] = y; SHB[o + 2] = z; SHB[o + 3] = L + 200; SHB[o + 4] = atan2(tz, tx); SHB[o + 5] = pit; SHB[o + 6] = phPack(SFC.ph, effort(SFC.ES || (SFC.ES = new Float64Array(4)), 0, sp, L, F[DT])); SHB[o + 7] = -L / R;
   }
   for (let i = 0; i < nShark; i++) {
     // (its pace: its own, changing slowly by up to 15% either way; and now and then a sprint of 3-6 s at 1.8-2.2 m/s,
     // up in 1 s and down in 1.5, its tail beating faster with it; never with its fin out at the surface)
     const b = BT[i], t = F[TIME];
-    if (t >= b.bt) { if (!(b.yNow > b.y + 0.3)) { b.b0 = t; b.bd = rr(3, 6); b.bv = rr(1.8, 2.2); } b.bt = t + rr(60, 180); }
+    // (a path with sprint points (the studio) sprints only there, by their chance as it passes them (below), not now
+    // and then)
+    const sprint = () => { if (!(b.yNow > b.y + 0.3) && !(t - b.b0 < (b.bd || 0))) { b.b0 = t; b.bd = rr(3, 6); b.bv = rr(1.8, 2.2); } };
+    if (t >= b.bt) { if (!b.SM && !b.SX) sprint(); b.bt = t + rr(60, 180); }
     const u = t - b.b0, kk = u < b.bd ? sstep(0, 1, u) * sstep(b.bd, b.bd - 1.5, u) : 0;
-    const sp = mix(b.sp * (1 + 0.15 * sin(t * b.wf + b.vw)), b.bv || 0, kk), ds = sp * dt / 0.5;
+    // (and it slows into a bend too tight for its pace, looking 3 m ahead: no faster than √(a r) round a bend of radius
+    // r (TURN), back up gently after it)
+    btAt(b, b.onX, b.s + 4); const q0 = [F[BX], 0, F[BZ]]; btAt(b, b.onX, b.s + 6); const q1 = [F[BX], 0, F[BZ]]; btAt(b, b.onX, b.s + 8);
+    const kA = max(abs(b.K), 1 / rad3(q0, q1, [F[BX], 0, F[BZ]])), vT = sqrt(TURN.shark[1] / max(kA, 1e-4));
+    b.vT = b.vT == null ? vT : b.vT + (vT - b.vT) * (1 - exp(-dt * (vT < b.vT ? 2 : 0.7)));
+    // (its pace, or the waypoints' own speeds here where they have them (the studio))
+    const sv = b.onX ? b.VX : b.VM, pace = b.sp * (1 + 0.15 * sin(t * b.wf + b.vw));
+    let own = pace; if (sv) { const n = sv.length / 2, k0 = Math.floor(b.s) % n, k1 = (k0 + 1) % n, f = b.s % 1; own = mix(sv[k0 * 2], sv[k1 * 2], f) + (1 - mix(sv[k0 * 2 + 1], sv[k1 * 2 + 1], f)) * pace; }
+    const sp = min(mix(own, b.bv || 0, kk), b.vT), ds = sp * dt / 0.5; b.spd = sp;
+    { const mk = b.onX ? b.SX : b.SM; if (mk) for (const [at, c] of mk) if (b.s < at && b.s + ds >= at && rnd() < c) sprint(); }
     if (b.onX) { b.s += ds; if (b.s >= b.nX - 1) { if (b.Xloop && rnd() >= b.pX) b.s -= b.nX - 1; else { b.s = b.iX + b.s - (b.nX - 1); b.onX = false; } } }
     else {
       const s1 = b.s + ds;
@@ -1743,7 +1905,7 @@ function blacktips() {
     const e = b.on ? 1 - exp(-dt * 3) : 1; b.on = 1;
     b.K += (clamp(k, -0.5, 0.5) - b.K) * e;
     b.tx += (tx - b.tx) * e; b.tz += (tz - b.tz) * e;
-    b.ph = (b.ph + sp * dt / (b.L * 0.7) * TAU) % (TAU * 64);
+    b.ph = (b.ph + sp * dt / (b.L * 0.7) * TAU) % (TAU * 64); b.ef = effort(b.ES || (b.ES = new Float64Array(4)), 0, sp, b.L, dt);
     // (on its surfacing stretch: up and down, pitched along the slope, and its fin's wake recorded)
     let y = b.y, pit = 0;
     if (b.Y) { const ox = b.onX && b.YX, A = ox ? b.YX : b.Y, n = ox ? b.nX : b.nM, yA = (q) => { q = ((q % n) + n) % n; const k = q | 0, f = q - k; return mix(A[k], A[(k + 1) % n], f); }; y = yA(b.s); pit = Math.atan((yA(b.s + 2) - yA(b.s - 2)) / 2); }
@@ -1757,7 +1919,7 @@ function blacktips() {
     if (hypot(x - F[CX], z - F[CZ]) < 120) btShadow(x, y, z, b.L, b.tx, b.tz); // (its shadow, if near you: even out of view)
     if (!inView(x, y, z, b.L * 0.75, 200)) continue;
     const o = nBT++ * 8;
-    SHB[o] = x; SHB[o + 1] = y; SHB[o + 2] = z; SHB[o + 3] = b.L + 100 * i; SHB[o + 4] = atan2(b.tz, b.tx); SHB[o + 5] = pit; SHB[o + 6] = b.ph; SHB[o + 7] = b.K * b.L; // (o+3: the length, and which it is)
+    SHB[o] = x; SHB[o + 1] = y; SHB[o + 2] = z; SHB[o + 3] = b.L + 100 * i; SHB[o + 4] = atan2(b.tz, b.tx); SHB[o + 5] = pit; b.wx = x; b.wz = z; SHB[o + 6] = phPack(b.ph, b.ef); SHB[o + 7] = b.K * b.L; // (o+3: the length, and which it is)
   }
   if (nBT) Q.writeBuffer(ibShark, 0, SHB, 0, nBT * 8);
 }
@@ -1768,11 +1930,14 @@ const ibShark = buf(SHB, BU.VERTEX);
 function reefPreds() {
   const P = [];
   if (stu) return P;
-  for (let i = 0; i < nShark; i++) { const b = BT[i]; if (b.px !== undefined) P.push(b.px, b.py, b.pz, 2.5 + 1.2 * b.L); }
+  // (how far off they scare fish grows with their speed: a sprinting shark scatters a school from further off, up to
+  // 1.6 times as far at 2.7 m/s; cruising, as before)
+  const fast = (v) => clamp(0.8 + 0.3 * v, 1, 1.6);
+  for (let i = 0; i < nShark; i++) { const b = BT[i]; if (b.px !== undefined) P.push(b.px, b.py, b.pz, (2.5 + 1.2 * b.L) * fast(b.spd || 0)); }
   if (SFC.on && SFC.px !== undefined) P.push(SFC.px, SFC.py, SFC.pz, 2.5 + 1.2 * SFC.L);
   const t = F[TIME], M = Wd.mantas;
   for (let o = 0; o < M.length; o += 8) { const a = t * M[o + 5] + M[o + 4], R = M[o + 3], ME = MTE && MTE.get(M[o] * 7919 + M[o + 2]); if (ME) mantaAt(ME, t, MQ); P.push(ME ? MQ[0] : M[o] + R * cos(a), ME ? MQ[1] : M[o + 1] + 2.5 * sin(2 * a + M[o + 7]), ME ? MQ[2] : M[o + 2] + R * 0.75 * sin(a), -(1.5 + 0.8 * M[o + 6])); }
-  for (let k = 0; k < BIGS.length; k++) { const o = 68 + k * 12, z = UB[o + 3]; if (z > 0) P.push(UB[o], UB[o + 1], UB[o + 2], k === 1 || z >= 12 ? -(2 + 0.6 * z) : 2.5 + 1.2 * z); }
+  for (let k = 0; k < BIGS.length; k++) { const o = 68 + k * 12, z = UB[o + 3]; if (z > 0) P.push(UB[o], UB[o + 1], UB[o + 2], k === 1 || z >= 12 ? -(2 + 0.6 * z) : (2.5 + 1.2 * z) * fast(ESB[k * 4])); }
   return P;
 }
 
@@ -2616,6 +2781,7 @@ const key = (e, v) => {
       // developer mode only (+ and - by the character, wherever the keyboard puts them)
       else if (!dev) break;
       else if (e.code === 'KeyI') studioOn(!stu);
+      else if (e.code === 'Digit9') sprintNear(); // (the nearest blacktip sprints now: to watch its tail)
       else if (e.code === 'KeyP') { SPLIT = !SPLIT; TS2.fill(0); TSN2[0] = 0; statsShow(); }
       else if (e.code === 'KeyZ') callPass(WHALE_I);
       else if (e.code === 'KeyG') callPass(GREY_I);

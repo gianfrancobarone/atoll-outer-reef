@@ -252,7 +252,7 @@ function makeWorld(D, T, flyPts, POSES) {
       const q = qMul(qFromY(ux, uy, uz), qAxis(0, 1, 0, rnd() * TAU)), big = rnd() < 0.1, seed = fract(sd + rr(-0.012, 0.012));
       if (kind === 'M') {
         const sc = rr(0.3, 0.9) * (big ? 1.4 : 1), qq = qRand();
-        chunks[(sc > 1.15 ? 3 : 0) + (rnd() * 3 | 0)][cellOf(s[0], s[2])].push(s[0], s[1] + sc * 0.25, s[2], sc, qq[0], qq[1], qq[2], qq[3], 6, seed, sc > 1.15 ? 0 : 96, 0);
+        chunks[(sc > 1.15 ? 3 : 0) + (rnd() * 3 | 0)][cellOf(s[0], s[2])].push(s[0], s[1] + sc * 0.25, s[2], sc, qq[0], qq[1], qq[2], qq[3], 6, seed, sc > 1.15 ? 0 : LV ? 96 : 130, 0);
         continue;
       }
       const mesh = kind === 'S' ? any(STAG) : kind === 'G' ? any(FING) : kind === 'B' ? any(TABLE) : kind === 'F' ? any(FAN) : kind === 'T' ? any(TREE) : kind === 'U' ? 9 : 4 + (rnd() * 3 | 0);
@@ -272,7 +272,7 @@ function makeWorld(D, T, flyPts, POSES) {
     if (ny < 0.5 && rnd() < 0.5) continue;
     const coral = ny > 0.25 && y > -34 && rnd() < 0.42 * patch(x, z);
     const sc = (0.3 + 1.7 * pow(rnd(), 3)) * (ny > 0.8 ? 0.5 : 1) * (coral ? 0.6 : 1), q = qRand();
-    chunks[(sc > 1.15 ? 3 : 0) + (rnd() * 3 | 0)][cellOf(x, z)].push(x - T.wn[k] * sc * 0.3, y - ny * sc * (coral ? 0.1 : 0.3), z - T.wn[k + 2] * sc * 0.3, sc, q[0], q[1], q[2], q[3], coral ? 6 : 1, rnd(), sc > 1.15 ? 0 : 96, 0);
+    chunks[(sc > 1.15 ? 3 : 0) + (rnd() * 3 | 0)][cellOf(x, z)].push(x - T.wn[k] * sc * 0.3, y - ny * sc * (coral ? 0.1 : 0.3), z - T.wn[k + 2] * sc * 0.3, sc, q[0], q[1], q[2], q[3], coral ? 6 : 1, rnd(), sc > 1.15 ? 0 : LV ? 96 : 130, 0);
   }
   rseed(11);
   for (let i = 0; i < 150000; i++) { // coral rubble
