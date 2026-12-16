@@ -29,7 +29,7 @@
 <div class="bar"><select id="bh-fish" style="flex:1"></select><select id="bh-copy" style="flex:1"></select></div>
 <div class="bar"><button class="b" id="bh-go">Go there</button><label style="display:flex;gap:4px;align-items:center"><input type="checkbox" id="bh-follow">Follow it</label><label style="display:flex;gap:4px;align-items:center" title="Swim yourself, as in the game: click the view, then the mouse to look, W A S D to swim, Shift faster; Esc lets go of the mouse. Go there puts you beside the school, facing it"><input type="checkbox" id="bh-swim">Swim</label>
 <button class="b" id="bh-clone" title="A copy of this school beside it, to move and edit">Clone</button><button class="b" id="bh-del" title="Remove this copy">Delete</button><button class="b" id="bh-hide" title="Take this school out (0 fish), or bring it back">Hide</button>
-<button class="b" id="bh-reset">Reset this one</button><button class="b" id="bh-resetall">Reset all</button><button class="b" id="bh-dl">Download behaviours</button></div>
+<button class="b" id="bh-reset">Reset this one</button><button class="b" id="bh-resetall">Reset all</button><button class="b" id="bh-game">Start from the game</button><button class="b" id="bh-mine">Load my last download</button><button class="b" id="bh-dl">Download behaviours</button></div>
 <div class="scroll" id="bh-body"></div>
 <div class="bar" style="border-top:1px solid #1d3442;border-bottom:0"><span id="bh-status" style="color:#9fb6c2;font-size:12px"></span></div>`;
   const box = document.createElement('div'); box.id = 'bh2';
@@ -70,11 +70,17 @@
   const R0 = () => ({ sardines: {}, dolphins: {}, dragonfish: {}, lanternfish: {}, jellies: {}, bigs: clone(BIGS) });
   // (as the game has it: its own tables, the blacktips' fixed paths among them)
   const GAME = { x: clone(D.schx), s: clone(SCHB), b: clone(D.btb), m: clone(D.mtb), g: { 0: clone(D.grb) }, r: R0() };
-  let BASE = clone(GAME);
+  // Your last download is kept in the browser and the studio opens with it, but only while the game is still the one
+  // it was made from (gameKey: a fingerprint of the game's own tables, kept with it). Once the game has changed (your
+  // download added to it, or other changes since), it opens with the game as it is now, so an older download can never
+  // bring back values the game has since changed; the saved one can still be loaded (Load my last download).
+  const hashS = (t) => { let h = 2166136261; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
+  const gameKey = hashS(JSON.stringify(GAME));
+  const fromSaved = (o) => ({ x: o.x || [], s: o.s || {}, b: Object.keys(o.b || {}).length ? o.b : clone(GAME.b), m: o.m || {}, g: o.g || { 0: {} }, r: { ...R0(), ...(o.r || {}) } });
+  let BASE = clone(GAME), SAVED = null, savedOld = false;
   try {
-    const o = JSON.parse(localStorage.atollBehav || 'null');
-    // (a download from before the blacktips had their paths in the game: theirs from the game)
-    if (o) BASE = { x: o.x || [], s: o.s || {}, b: Object.keys(o.b || {}).length ? o.b : clone(GAME.b), m: o.m || {}, g: o.g || { 0: {} }, r: { ...R0(), ...(o.r || {}) } }; else BASE.s = JSON.parse(localStorage.atollSchb || '{}');
+    SAVED = JSON.parse(localStorage.atollBehav || 'null');
+    if (SAVED && localStorage.atollBehavGame === gameKey) BASE = fromSaved(SAVED); else if (SAVED) savedOld = true;
   } catch {}
   // (the copies as listed: rows for them after the game's own schools, their fish made on the next rebuild)
   const setCopies = (X) => {
@@ -467,6 +473,15 @@
     changed(); build(); fitTop(); fitDep();
   };
   $('bh-resetall').onclick = () => { if (!confirm('Undo every behaviour edit since the last download?')) return; setAll(BASE); changed(); build(); fitTop(); fitDep(); };
+  // (start from the game as it is now, every edit set aside; or go back to your last download, even if the game has
+  // changed since: what it has for anything the game has changed since wins again, so check before downloading)
+  $('bh-game').onclick = () => { if (!confirm('Start from the game\'s own behaviours, setting aside every edit (your downloads are not touched)?')) return; BASE = clone(GAME); setAll(BASE); changed(); build(); fitTop(); fitDep(); say('Started from the game as it is now.'); };
+  $('bh-mine').onclick = () => {
+    if (!SAVED) { say('No download saved in this browser yet.'); return; }
+    if (savedOld && !confirm('The game has changed since your last download: loading it brings back its older values for anything changed since (the blacktips\' paths, for one). Load it anyway?')) return;
+    BASE = fromSaved(SAVED); setAll(BASE); changed(); build(); fitTop(); fitDep(); say('Your last download loaded.');
+  };
+  if (savedOld) setTimeout(() => say('The game has changed since your last download, so this starts from the game as it is now (your edits that were added to it are in it). Your last download is still saved: Load my last download brings it back.'), 0);
   $('bh-dl').onclick = () => {
     const out = clone(TAB), schools = {};
     for (const j in out.s) { const s = S[j], q = spOf(+j); schools[j] = { type: typeOf(+j), kind: KIND[s[7]], species: q ? q.id : null, home: [s[0], s[1], s[2]], radius: s[3], fishBefore: s[4] }; }
@@ -490,7 +505,7 @@
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(f, null, 1)], { type: 'application/json' }));
     a.download = 'atoll-behaviours.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-    BASE = clone(TAB); try { localStorage.atollBehav = JSON.stringify(BASE); } catch {}
+    BASE = clone(TAB); SAVED = clone(TAB); savedOld = false; try { localStorage.atollBehav = JSON.stringify(BASE); localStorage.atollBehavGame = gameKey; } catch {}
     dirty = false; info(); say('Downloaded atoll-behaviours.json: it is the default now (Reset comes back to it).');
   };
   // ---- the two views

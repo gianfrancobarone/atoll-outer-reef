@@ -627,7 +627,8 @@ function cullFishE(src, n, dst) {
   const t = F[TIME]; let m = 0;
   for (let i = 0; i < n; i++) {
     const o = i * 8, E = SCHE.get(src[o] * 7919 + src[o + 2]);
-    if (!E) { if (!inView(src[o], src[o + 1], src[o + 2], 3 + src[o + 3], 150)) continue; const d = m++ * 8; for (let k = 0; k < 8; k++) dst[d + k] = src[o + k]; continue; }
+    // (round its home as REEF.cullFish: its loop and room for the fish straying from it)
+    if (!E) { if (!inView(src[o], src[o + 1], src[o + 2], 9 + src[o + 3] * 1.1, 150)) continue; const d = m++ * 8; for (let k = 0; k < 8; k++) dst[d + k] = src[o + k]; continue; }
     schFish(E, src[o + 4], t, FQ);
     if (!inView(FQ[0], FQ[1], FQ[2], 3, 150)) continue;
     const d = m++ * 8; dst[d] = FQ[0]; dst[d + 1] = FQ[1]; dst[d + 2] = FQ[2]; dst[d + 3] = -2 + FQ[3]; dst[d + 4] = src[o + 4]; dst[d + 5] = FQ[4]; dst[d + 6] = src[o + 6]; dst[d + 7] = src[o + 7];
@@ -638,7 +639,7 @@ function cullFishE(src, n, dst) {
 function fishRebuild() {
   const S = Wd.sch, R = Wd.schR, old = Wd.fish, out = [], nr = [];
   S.forEach((s, j) => {
-    const [o0, n0] = R[j], b = SCHB[j], n = b && b.count != null ? max(0, b.count | 0) : s[4];
+    const [o0, n0] = R[j], b = SCHB[j], n = Math.round((b && b.count != null ? max(0, b.count | 0) : s[4]) * FISH_F);
     nr.push([out.length / 8, n]);
     for (let i = 0; i < n; i++) {
       if (n0) { const q = (o0 + (i % n0)) * 8; for (let k = 0; k < 8; k++) out.push(old[q + k]); if (i >= n0) out[out.length - 4] = Math.random(); }
@@ -743,8 +744,11 @@ Wd.glints = Wd.volD = Wd.gm = T.vb = T.ib = 0; // (T.wp and T.wn go once the sha
 // ---------------------------------------------------------------- render targets (rebuilt on resize)
 // The scene is drawn at `pix` pixels and scaled up to the window. frame() tunes it and the draw distance scale `det`
 // for 60 fps; both start where the last visit left them.
-const PIXMAX = 2560 * 1440, PIXMIN = mob ? 25e4 : 5e5, DETMIN = 0.4;
-let W = 0, H = 0, DW = 0, DH = 0, pix = +SV[1] || (LV > 1 ? 41e4 : mob ? 1280 * 720 : PIXMAX), det = +SV[2] || 1, dynN = 0, dynT = 0, dynG = 0, dynGN = 0, dynBad = 0, dynOk = 0, dynWait = 3;
+// On High and Ultra the draw distance is kept: when frames are too slow the resolution goes down to half (a quarter of
+// the pixels) before it is touched, and then by 15% at most (DETMIN), so rocks, corals and plants never grow in close
+// (at 40% they had come up at 36-52 m instead of 91-130); lower levels as before (resolution to 70%, distance to 40%).
+const PIXMAX = 2560 * 1440, PIXMIN = mob ? 25e4 : 5e5, DETMIN = LV ? 0.4 : 0.85, PIXMID = LV ? 2 : 4;
+let W = 0, H = 0, DW = 0, DH = 0, pix = +SV[1] || (LV > 1 ? 41e4 : mob ? 1280 * 720 : PIXMAX), det = max(+SV[2] || 1, DETMIN), dynN = 0, dynT = 0, dynG = 0, dynGN = 0, dynBad = 0, dynOk = 0, dynWait = 3;
 // (the scene's groups, for the detailed timing (see the timing below); here because resize() builds a pass for each)
 const SPART = ['floor', 'big rocks', 'rock chunks', 'corals+sponges', 'animals', 'plants', 'particles+surface'], NSP = SPART.length;
 let passScene, passSplit = [], passRays, passBlur, bgBlur, passPost, bgRays, bgPost, bloomPass = [], bloomBG = [], targets = [];
@@ -846,7 +850,10 @@ let LOOK2 = 11, SWIM2 = 2.2, ADJ = 0,   // (SWIM2: from full speed, half after ~
 const tuneText = () => `${ADJ === 0 ? '▸' : ' '}light ${(F[LITE] * 100).toFixed(0)}%     `
   + TUNE.map((v, i) => `${ADJ === i + 1 ? '▸' : ' '}${TUNEN[i]} ${v}%${v === 100 ? ' (default)' : ''}${i === 2 ? ` = ${(7 * v / 100).toFixed(1)} m/s` : ''}`).join('     ')
   + `\nK  inertia (turn, swim)     R  speed (swim, turn)     + / -  the one marked ▸ by 10%     0  it back to default`
-  + `\n9  the nearest blacktip sprints`;
+  + `\n9  the nearest blacktip sprints`
+  + `\nnow: resolution ${(sqrt(pix / max(1, min(PIXMAX, DW * DH))) * 100).toFixed(0)}%, draw distance ${(det * 100).toFixed(0)}% (both set by the speed of the frames)`
+  + `\nlagoon coral heads: ${HEADS_KEEP ? `${HEADS_KEEP.length} of 9 (?heads=few)` : 'all 9'}, seagrass ${GRASS_ON ? 'on' : 'off (?grass=off)'}`
+  + `\ngrown (of all there once were; ?corals= ?carpets= ?fish= in the address, 0-1): corals and sponges ${(CORALS_F * 100).toFixed(0)}%, soft-coral carpets ${(CARPETS_F * 100).toFixed(0)}%, fish ${(FISH_F * 100).toFixed(0)}%  (defaults ${CORALS_D * 100}%, ${CARPETS_D * 100}%, 100%)`;
 // NEAR: nothing nearer the eye than this is drawn (3 cm: at 10 cm a small fish swum up to vanished and a bigger one was
 // cut open; the depth buffer is 32-bit floats, reversed, so a small near costs no precision)
 const TANH = 0.6, NEAR = 0.03, EXPO = 0.62, RAYS = 0.54;
@@ -2664,10 +2671,10 @@ function frame(now) {
     // with GPU timing: keep it between 9.8 and 13.6 ms
     if (g) { if (g > 13.6 || g < 9.8) k = 11.7 / g; }
     // without: slow for two periods in a row means fewer pixels, and twice as long before trying to go back up
-    else if (a > 17.6) { dynOk = 0; if (++dynBad > 1) { k = 15 / a; dynBad = 0; dynWait = min(dynWait * 2, 60); } }
+    else if (a > 17.6) { dynOk = 0; if (++dynBad > 1) { k = 15 / a; dynBad = 0; dynWait = min(dynWait * 2, 20); } }
     // at the display's rate there is no telling if there is room, so try a little more now and then
     else { dynBad = 0; if (a < 12.5) k = 15 / a; else if (++dynOk > dynWait) { k = 1.17; dynOk = 0; } }
-    k = k < 0.5 ? 0.5 : k > 1.7 ? 1.7 : k; const top = min(PIXMAX, DW * DH), mid = max(top / 2, PIXMIN), was = pix + det;
+    k = k < 0.5 ? 0.5 : k > 1.7 ? 1.7 : k; const top = min(PIXMAX, DW * DH), mid = max(top / PIXMID, PIXMIN), was = pix + det;
     // too slow: pixels down to `mid` first, then draw distance, then the remaining pixels; faster goes back the same way
     if (k < 1 ? pix > mid || det <= DETMIN : pix < mid || det >= 1) {
       const end = k < 1 ? (det > DETMIN ? mid : PIXMIN) : det < 1 ? mid : top;

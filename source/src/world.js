@@ -4,13 +4,30 @@
 
 // The shape of the atoll is in W_DENS (shaders.js). Here: what is placed by hand on it, and everything that grows on it.
 // coral heads in the lagoon and pinnacles off the wall: ax, az, bx, bz, radius, top, overhang, waist
-const MESAS = [
-  [-12, 8, -7, 15, 6, -3.4, 3, 1.5], [19, -15, 19, -15, 5, -4.2, 2.6, 1.5], [-24, -22, -28, -17, 4.5, -5.5, 2.5, 1.2],
-  [31, 17, 35, 21, 5.5, -3.2, 3, 1.5], [2, 36, 2, 36, 4, -6.5, 2.2, 1], [-38, 6, -38, 6, 3.6, -7.5, 2, 1],
-  [7, -37, 11, -39, 4, -6, 2.2, 1], [-4, -12, -4, -12, 3, -9, 1.8, 0.8], [40, -8, 40, -8, 3.2, -8, 2, 1],
+// The lagoon's 9 are not all alike, as in a real lagoon: most are plain knolls or domes (no overhang, no waist), three
+// are mushrooms, their tops spread towards the light and their feet eaten away by borers and scouring sand (overhang
+// 2.6-3.2, waist 1.8-2.2: rubble lies at their feet, below), two in between, and one has grown right up to the
+// shallows and spread flat (its top 2.3 m down, as far up as the rock goes: a table-topped head)
+const MESAS_ALL = [
+  [-12, 8, -7, 15, 6, -3.4, 3.2, 2.2], [19, -15, 19, -15, 5.5, -2.3, 1.2, 0.4], [-24, -22, -28, -17, 4.5, -5.5, 0.3, 0],
+  [31, 17, 35, 21, 5.5, -3.2, 2.8, 1.8], [2, 36, 2, 36, 4, -6.5, 0.2, 0], [-38, 6, -38, 6, 3.6, -8.5, 0, 0],
+  [7, -37, 11, -39, 4, -6, 1.3, 0.5], [-4, -12, -4, -12, 3, -9, 0.4, 0], [40, -8, 40, -8, 3.2, -8, 2.6, 2],
   [128, -30, 131, -24, 7, -9, 2.5, 2],   // pinnacle in the blue off the east pass
   [-96, 96, -96, 96, 6, -16, 2, 1.5],    // pinnacle off the island
 ];
+// How much of the reef is grown, as shares of what it once had (they were what slowed the inner reef most: 0.3 of
+// them kept it sharp). Set here (CORALS_D, CARPETS_D) and, to test, from the address, 0 to 1 (1: all there were,
+// 3.3 times the default): ?corals= the corals and sponges, ?carpets= the carpets of small soft corals on the rock,
+// ?fish= the fish in every school and reef group (default all)
+const CORALS_D = 0.3, CARPETS_D = 0.3;
+const QF = (k, d) => { const m = (self.location?.search || '').match(new RegExp('[?&]' + k + '=([0-9.]+)')); return m ? Math.min(1, Math.max(0, +m[1])) : d; };
+const CORALS_F = QF('corals', CORALS_D), CARPETS_F = QF('carpets', CARPETS_D), FISH_F = QF('fish', 1);
+// (all 9 of the lagoon's coral heads; ?heads=few in the address: only 2 (the 1st, by viewpoint 1, and the 4th), to
+// test what they cost; the pinnacles off the wall always kept. And the lagoon's seagrass meadows: ?grass=off leaves
+// them out, to test what they cost)
+const HEADS_KEEP = /[?&]heads=few/.test(self.location?.search || '') ? [0, 3] : null;
+const GRASS_ON = !/[?&]grass=off/.test(self.location?.search || '');
+const MESAS = HEADS_KEEP ? MESAS_ALL.filter((m, i) => i > 8 || HEADS_KEEP.includes(i)) : MESAS_ALL;
 // vertical ring arches: cx, cy, cz, yaw, major radius, minor radius, y squash
 const ARCHES = [
   [36, -20, -93, -2.77, 8, 2, 1.25],     // on the lip of the wall: swim through it into the blue
@@ -229,7 +246,7 @@ function makeWorld(D, T, flyPts, POSES) {
 
   const spots = [];
   rseed(6);
-  for (let i = 0; i < 76000; i++) {
+  for (let i = 0; i < 76000 * CORALS_F; i++) {
     const k = pickV(), x = T.wp[k], y = T.wp[k + 1], z = T.wp[k + 2], ny = T.wn[k + 1];
     if (ny < -0.3 || nearFly(x, y, z, 2.5) || nearPose(x, z, 4) || nearA(x, y, z, 1.6)) continue;
     const rn = rN(x, z), sand = sandAt(x, z), up = ny > 0.72;
@@ -282,6 +299,19 @@ function makeWorld(D, T, flyPts, POSES) {
     const sc = 0.05 + 0.3 * pow(rnd(), 2), q = qRand();
     nth++ % THIN || chunks[6][cellOf(x, z)].push(x, y - sc * 0.25, z, sc, q[0], q[1], q[2], q[3], 1, rnd(), 44, 0);
   }
+  // broken coral at the feet of the undercut coral heads (overhang over 2 m): fallen from their eaten-away waists, in a
+  // ring on the sand round each, thickest close in; a few bigger lumps among it
+  rseed(12);
+  for (let h = 0; h < 9 && h < MESAS.length; h++) {
+    const M = MESAS[h]; if (M[6] < 2) continue;
+    for (let i = 0; i < 260; i++) {
+      const u = rnd(), a = rnd() * TAU, d = M[4] + 1.5 + 4 * u * u, t = rnd(), cx = mix(M[0], M[2], t), cz = mix(M[1], M[3], t);
+      const x = cx + cos(a) * d, z = cz + sin(a) * d, y = topAt(x, z);
+      if (y > -2.5 || nearFly(x, y, z, 1.3) || nearPose(x, z, 3)) continue;
+      const big = rnd() < 0.08, sc = big ? rr(0.35, 0.8) : 0.06 + 0.3 * pow(rnd(), 2), q = qRand();
+      chunks[big ? rnd() * 3 | 0 : 6][cellOf(x, z)].push(x, y - sc * 0.25, z, sc, q[0], q[1], q[2], q[3], big ? 6 : 1, rnd(), big ? (LV ? 96 : 130) : 44, 0);
+    }
+  }
   rseed(9);
   for (let i = 0; i < 4000; i++) {
     const k = pickV(), x = T.wp[k], y = T.wp[k + 1], z = T.wp[k + 2];
@@ -314,9 +344,9 @@ function makeWorld(D, T, flyPts, POSES) {
       for (let j = 0; j < n; j++) leaf(big, x, y, z, rr(0.6, rn > 101 ? 2.4 : 1.4), yaw + rr(-0.8, 0.8), rr(0.5, 1.2), rr(0.05, 0.1), 0.5, t, rnd(), rnd(), rr(0.15, 0.5));
     }
   }
-  // sea grass meadows on the sand of the lagoon
+  // sea grass meadows on the sand of the lagoon (none with ?grass=off in the address: GRASS_ON)
   rseed(4);
-  for (let i = 0; i < 520000; i++) {
+  for (let i = 0; i < (GRASS_ON ? 520000 : 0); i++) {
     const a = rnd() * TAU, r = sqrt(rnd()) * 66, x = cos(a) * r, z = sin(a) * r;
     if (sandAt(x, z) < 0.75 || nearPose(x, z, 1.5)) continue;
     const m = sstep(0.47, 0.6, fbm(x * 0.05, 2, z * 0.05, 3)) * sstep(0.25, 0.5, fbm(x * 0.3, 8, z * 0.3, 2));
@@ -326,7 +356,7 @@ function makeWorld(D, T, flyPts, POSES) {
   }
   // carpets of small soft corals on the rock
   rseed(5);
-  for (let i = 0; i < 560000; i++) {
+  for (let i = 0; i < 560000 * CARPETS_F; i++) {
     const k = pickV(), ny = T.wn[k + 1];
     if (ny < 0.55) continue;
     const x = T.wp[k] + rr(-0.45, 0.45), z = T.wp[k + 2] + rr(-0.45, 0.45), y = T.wp[k + 1];
@@ -422,7 +452,7 @@ function makeWorld(D, T, flyPts, POSES) {
   const nSch0 = SCH.length;
   for (const c of SCHX) { const o = SCH[c.of]; if (!o || c.of >= nSch0) continue; const r = o.slice(); r[0] = +c.at[0]; r[1] = +c.at[1]; r[2] = +c.at[2]; r.of = c.of; SCH.push(r); }
   const schR = [];
-  SCH.forEach((s, j) => { const ss = ((s[7] || 0) + rr(0.2, 0.8)) / 6, n = SCHB[j] && SCHB[j].count != null ? SCHB[j].count : s[4]; schR.push([fish.length / 8, n]); for (let i = 0; i < n; i++) fish.push(s[0], s[1], s[2], s[3], rnd(), s[6] * 1.9 / s[3] * (s[8] || 1), s[5], ss); });
+  SCH.forEach((s, j) => { const ss = ((s[7] || 0) + rr(0.2, 0.8)) / 6, n = Math.round((SCHB[j] && SCHB[j].count != null ? SCHB[j].count : s[4]) * FISH_F); schR.push([fish.length / 8, n]); for (let i = 0; i < n; i++) fish.push(s[0], s[1], s[2], s[3], rnd(), s[6] * 1.9 / s[3] * (s[8] || 1), s[5], ss); });
   const mantas = [];
   for (const m of MANTAS) mantas.push(...m);
 
@@ -603,7 +633,7 @@ const MNK = {
     [0.13, 0.5428, -0.4214, 0.1508], [0.155, 0.5148, -0.4125, 0.1357], [0.18, 0.4726, -0.4039, 0.1211], [0.21, 0.4354, -0.394, 0.1048], [0.25, 0.4063, -0.3811, 0.0866],
     [0.3, 0.3741, -0.3657, 0.0697], [0.37, 0.3261, -0.3451, 0.0549], [0.45, 0.2667, -0.3231, 0.045], [0.55, 0.1858, -0.2981, 0.036], [0.65, 0.097, -0.2767, 0.0279],
     [0.75, -0.0008, -0.2607, 0.0202], [0.84, -0.0983, -0.2525, 0.0137], [0.91, -0.1815, -0.2517, 0.009], [0.96, -0.2456, -0.2549, 0.006], [1, -0.256, -0.26, 0.004]],
-  tail: { z0: -0.42, len: 1.71, r: 0.016 },
+  tail: { z0: -0.451, len: 0.528, r: 0.01 }, // (set in the fish editor: shorter and finer)
   ceph: { pts: [[0.12, -0.02, 0.48], [0.135, -0.05, 0.6], [0.115, -0.09, 0.69], [0.085, -0.125, 0.74]], r: 0.045 },
   mouth: MNK_MOUTH, // (in shaders.js: fsManta reads it as MNM)
 };

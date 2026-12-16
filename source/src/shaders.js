@@ -746,9 +746,10 @@ fn pal(h: f32) -> vec3f {
   let S = sd * cos(tw) + N * sin(tw); let N2 = N * cos(tw) - sd * sin(tw);
   let shape = pow(max(sin(3.14159 * pow(v, shp.x)), 0.), shp.y);
   let shp_ = g.res.x == 0.;
+  // (far away, plants grow in: from nothing at far to full over its last 45%, so they come up gradually, never pop)
   let cd = distance(i.a.xyz, g.cam.xyz); let far = FAR * g.mis.z;
   let nearK = select(1. - ss(26., 40., cd), 0., shp_);
-  let farK = select((1. - ss(far * .8, far, cd)) * ss(.6, 2.2, distance(c, g.cam.xyz)) * ss(len * 1.1 + .5, len * 2.2 + 1.2, distance(i.a.xyz + d * (len * .5), g.cam.xyz)), 1., shp_);
+  let farK = select((1. - ss(far * .55, far, cd)) * ss(.6, 2.2, distance(c, g.cam.xyz)) * ss(len * 1.1 + .5, len * 2.2 + 1.2, distance(i.a.xyz + d * (len * .5), g.cam.xyz)), 1., shp_);
   let ruf = sin(v * 10. + s2 * 30. + t * .6) * i.b.z * .36 * u * shape2(v) * nearK;
   var p = c + S * (u * farK * select(i.b.z * .5 * shape, select(max(i.b.z * .5, .09) * shape, 0., ty == 1), shp_));
   p += N2 * ruf;
@@ -1028,10 +1029,10 @@ fn skin(p: vec3f, n: vec3f, V: vec3f, z: f32, sky: f32, E: vec3f, sd: f32) -> ve
   let top = ss(-.2, .25, normalize(i.n).y);
   let au = abs(i.op.x);
   let gill = ss(.25, .0, abs(au - .13) * 8.) * ss(.04, .12, i.op.z) * ss(.34, .26, i.op.z) * ss(.2, .8, sin(i.op.z * 110.));
-  var belly = vec3f(.13, .17, .21) * (.6 + .6 * tx.b) * (1. - .7 * gill);
-  belly = mix(belly, vec3f(.05, .08, .11), sat(ss(.45, .9, au + tx.a * .35) + ss(-.1, -.4, i.op.z + tx.b * .2) * .7));
-  var back = vec3f(.04, .065, .10) + vec3f(.10, .16, .2) * ss(.5, .75, tx.a);
-  back = mix(back, vec3f(.36, .46, .52), ss(.25, .0, abs(au - .26) * 3.5 + abs(i.op.z - .12) * 5.) * .8);
+  var belly = vec3f(1) * (.6 + .6 * tx.b) * (1. - .7 * gill);
+  belly = mix(belly, vec3f(.239, .22, .275), sat(ss(.45, .9, au + tx.a * .35) + ss(-.1, -.4, i.op.z + tx.b * .2) * .7));
+  var back = vec3f(0) + vec3f(.141, .122, .192) * ss(.5, .75, tx.a);
+  back = mix(back, vec3f(.141, .122, .192), ss(.25, .0, abs(au - .26) * 3.5 + abs(i.op.z - .12) * 5.) * .8);
   var alb = mix(belly, back, top);
   // the mouth (MNM): a dark slit across the front of the head, its rim (the lips) a little paler round it
   let mfr = ss(MNM.x - .06, MNM.x - .025, i.op.z) * ss(MNM.z, MNM.z * .82, abs(i.op.x));
@@ -1043,7 +1044,7 @@ fn skin(p: vec3f, n: vec3f, V: vec3f, z: f32, sky: f32, E: vec3f, sd: f32) -> ve
   let ir = .5 + .5 * cos(TAU * (vec3f(0., .33, .67) + ndv * 1.1 + tx.a * 1.5 + .55));
   let fillN = vec3f(n.x, abs(n.y) * .55 + .25, n.z);
   var c = alb * (E * sat(dot(n, L)) * (.3 + ca) + amb(i.wp, fillN, vv.g, z) * 1.1 + side(i.wp, n, 1., z) * .8);
-  c += ir * vec3f(.35, .16, .6) * (.07 + .22 * tx.b) * (.4 + E.g * .2 * mix(.33, ca.g, top)) * (1. - top * .3);
+  c += ir * vec3f(.141, .122, .192) * (.07 + .22 * tx.b) * (.4 + E.g * .2 * mix(.33, ca.g, top)) * (1. - top * .3);
   c += E * pow(sat(dot(n, normalize(V + L))), 30.) * .5 * (.3 + ca);
   let sky = amb(i.wp, vec3f(0., 1., 0.), vv.g, z);
   // the light that reaches the underside comes up from below, scattered by the water and thrown back by the bottom:

@@ -70,7 +70,9 @@ const REEF = (() => {
   function addGroup(o = {}) {
     const si = typeof o.species === 'number' ? o.species : SPI(o.species || REEF_SPECIES[0].id), B = REEF_SPECIES[si].beh;
     const g = { si, B, x: o.x || 0, y: o.y || -3, z: o.z || 0, r: o.radius || B.radius || 4, mode: 'auto', dir: random() < .5 ? 1 : -1, members: [], cx: 0, cy: 0, cz: 0 };
-    const cnt = clamp(o.count || Math.round(R(B.group[0], B.group[1])), 1, MAX - fish.length - 1), sz0 = o.size || B.size, avg = (sz0[0] + sz0[1]) / 2, sz = [avg * .8, avg * 1.2];   // +-20% around the average
+    // (?fish=0.5 in the address: half as many in each group, to test what they cost: world.js, FISH_F)
+    const fq = (self.location?.search || '').match(/[?&]fish=([0-9.]+)/), ff = fq ? Math.min(1, Math.max(0, +fq[1])) : 1;
+    const cnt = clamp(Math.round((o.count || Math.round(R(B.group[0], B.group[1]))) * ff), 1, MAX - fish.length - 1), sz0 = o.size || B.size, avg = (sz0[0] + sz0[1]) / 2, sz = [avg * .8, avg * 1.2];   // +-20% around the average
     const gw = R(.8, 1.2), gs = R(.88, 1.12);                 // the group's own pace and size
     const VAR = REEF_SPECIES.map((S, k) => [S, k]).filter(([S]) => S.variantOf === REEF_SPECIES[si].id);   // e.g. anthias males
     for (let i = 0; i < cnt; i++) {
@@ -451,7 +453,10 @@ const REEF = (() => {
   function cullFish(e, cnt, out, vis) {
     let k = 0;
     for (let s = 0; s < cnt; s++) {
-      const l = s * 8; let cx = e[l], cy = e[l + 1], cz = e[l + 2], r = 3 + e[l + 3];
+      // (round the school's home: its loop's radius, and as far again as its fish stray from the loop: spread across it
+      // (up to 2.5 m and more for loose ones), bobbing, darts and fleeing a predator (4 m and more). It had been 3 m, and
+      // a school whose middle was just out of view was dropped whole, fish in plain view vanishing as the view turned)
+      const l = s * 8; let cx = e[l], cy = e[l + 1], cz = e[l + 2], r = 9 + e[l + 3] * 1.1;
       const ES = REEF.edSchool && REEF.edSchool(e[l], e[l + 2]);   // (a school edited in the studio: round its whole path)
       if (ES) { cx = ES.b[0]; cy = ES.b[1]; cz = ES.b[2]; r = ES.b[3]; }
       for (const pc of pathCull) if (Math.abs(e[l] - pc.x) < .6 && Math.abs(e[l + 2] - pc.z) < .6) {
