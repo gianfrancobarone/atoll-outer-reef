@@ -166,7 +166,8 @@ let pManta = scenePipe(mAnim, 'vsManta', 'fsManta', [vbSolid, ibAnim]); // (let:
 let pBig = scenePipe(mAnim, 'vsBig', 'fsBig', [vbSolid], { a2c: true }); // (let: the studio's editor swaps these for new ones as you edit a big creature)
 let pShark = scenePipe(mAnim, 'vsShark', 'fsBig', [vbSolid, ibAnim], { a2c: true }); // (a2c: the open mouth's gap, as pBig)
 let pDragon = scenePipe(mAnim, 'vsDragon', 'fsBig', [vbSolid], { a2c: true }); // (see-through fins; let: the studio's editor swaps it)
-const pSard = scenePipe(mAnim, 'vsSard', 'fsFish', [vbSolid]), pLantern = scenePipe(mAnim, 'vsLantern', 'fsFish', [vbSolid]);
+let pSardStu = self.STUDIO ? scenePipe(mAnim, 'vsSardStu', 'fsFish', [vbSolid, ibAnim]) : null; // (the studio's sardine)
+let pSard = scenePipe(mAnim, 'vsSard', 'fsFish', [vbSolid]); const pLantern = scenePipe(mAnim, 'vsLantern', 'fsFish', [vbSolid]);
 // (the surface: blended over what is under it, the colour it gives plus what is there times its alpha (from above, how
 // much shows through; from below, 0: none), drawn last)
 // the crystal jellies (High only): see-through, blended over what is behind them (premultiplied), no depth written
@@ -401,6 +402,7 @@ const rfDraw = (r, s, lod, n, o) => {
   if (V) { r.setVertexBuffer(0, V.vb); r.setIndexBuffer(V.ib, 'uint32'); r.drawIndexed(V.n, n, 0, 0, o); }
   else { const M = RFM[s][lod]; r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32'); r.drawIndexed(M.ib.length, n, M.i0, M.v0, o); }
 };
+const SARD = meshSardine().build(); meshes.push(SARD); // (the sardine: its own mesh, from SDK)
 for (const s of RFM) meshes.push(...s);
 let nV = 0, nI = 0;
 for (const m of meshes) { m.v0 = nV; m.i0 = nI; nV += m.nv; nI += m.ib.length; }
@@ -1533,6 +1535,9 @@ function render() {
   if (stu && stK === 6) { // (the studio's manta: held at the spot, head along +x, as an edited manta is (vsManta, a.w < -1))
     STMI[0] = stX + stOff; STMI[1] = stY; STMI[2] = stZ; STMI[3] = -2; STMI[4] = 0; STMI[5] = 0; STMI[6] = STU[6][2] / 2; STMI[7] = 0.3;
     Q.writeBuffer(ibStuM, 0, STMI); r.setPipeline(pManta); r.setVertexBuffer(1, ibStuM); bigDraw(r, MANTA, 1, 0); r.setPipeline(pBig);
+  } else if (stu && stK === 7) { // (the studio's sardine, alone: held at the spot, head along +x)
+    STMI[0] = stX + stOff; STMI[1] = stY; STMI[2] = stZ; STMI[3] = 0.27; STMI[4] = stSwim ? 1 : 0; STMI[5] = 0; STMI[6] = 0; STMI[7] = 0;
+    Q.writeBuffer(ibStuM, 0, STMI); r.setPipeline(pSardStu); r.setVertexBuffer(1, ibStuM); bigDraw(r, SARD, 1, 0); r.setPipeline(pBig);
   } else if (stu) bigDraw(r, STM[stK], 1, 0);
   else for (let i = 0; i < BIGS.length; i++) {
     const o = 68 + i * 12, sz = UB[o + 3];
@@ -1543,7 +1548,7 @@ function render() {
   if (nD) { r.setPipeline(pDolphin); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, ibDolph); r.setIndexBuffer(ibMesh, 'uint32'); bigDraw(r, DOLPHIN, nD, 0); }
   // the reef fish's own groups: one instanced draw per species and detail with fish in view (sent once a frame, render())
   if (RFON && REEF.n) { r.setPipeline(pReef); r.setVertexBuffer(1, ibRFB); for (const k of REEF.segs) rfDraw(r, k.s, k.lod, k.n, k.o); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32'); }
-  if (!stu && UB[SCO + 3] > 0 && inView(UB[SCO], UB[SCO + 1], UB[SCO + 2], 30, 200)) { r.setPipeline(pSard); r.drawIndexed(FISH.ib.length, RS.count ?? NSARD, FISH.i0, FISH.v0, 0); }
+  if (!stu && UB[SCO + 3] > 0 && inView(UB[SCO], UB[SCO + 1], UB[SCO + 2], 30, 200)) { r.setPipeline(pSard); bigDraw(r, SARD, RS.count ?? NSARD, 0); }
   // the deep ones below 150 m, lanternfish and dragonfish (cells round the camera, in the shaders)
   // (one more cell / instance: the ones called up in developer mode)
   if (F[CY] < -100 || DV[3]) { r.setPipeline(pLantern); r.drawIndexed(FISH.ib.length, 28 * 24, FISH.i0, FISH.v0, 0); }
@@ -2527,8 +2532,8 @@ function soloStep(t, dt) {
 const dlpState = () => !NDL ? 'none (High detail only)' : DP.st ? `${['', 'on patrol round the atoll', 'coming for the sardines', `hunting the sardines (${DP.atk} of ${DP.atkN} charges)`, 'leaving the sardines'][DP.st]}, ${hypot(DP.x - F[CX], DP.z - F[CZ]).toFixed(0)} m away` : `none about (the next pass in ${max(0, DP.next - F[TIME]).toFixed(0)} s)`;
 const STU = [ // name, kind, length, beats per body length swum, speed
   ['humpback', 0, 13, 0.7, 2.4], ['blue marlin', 1, 3.4, 0.9, 3.5], ['blacktip reef shark', 2, 3.8, 0.7, 0.7], ['dragonfish', 3, 0.55, 0.45, 0.25],
-  ['grey reef shark', 4, 5.5, 0.7, 1.4], null, ['manta ray', 6, 6, 1.2, 1.2]]; // (5: the dolphin, its own; 6: the manta, its span)
-const STM = [WHALE, MARLIN, SHARK, DRAGON, SHARK, null, MANTA];
+  ['grey reef shark', 4, 5.5, 0.7, 1.4], null, ['manta ray', 6, 6, 1.2, 1.2], ['sardine', 7, 0.29, 1, 0.5]]; // (5: the dolphin, its own; 6: the manta, its span; 7: the sardine)
+const STM = [WHALE, MARLIN, SHARK, DRAGON, SHARK, null, MANTA, SARD];
 const STMI = new Float32Array(8), ibStuM = self.STUDIO ? buf(STMI, BU.VERTEX) : null;
 let stu = false, stK = 2, stYaw = 2.3, stPit = -0.12, stD = 4, stX = 0, stY = 0, stZ = 0, stSwim = true, stPh = 0, stDrag = false, stOff = 0;
 // (stPX, stPY, stPZ: where the camera looks, moved off the creature by the fish editor's pan, to look at a detail close up)
@@ -2600,8 +2605,8 @@ function studioUB() {
   const s = stS();
   UB[68] = stX + stOff; UB[69] = stY; UB[70] = stZ; UB[71] = s[2]; UB[72] = 1; UB[73] = 0; UB[74] = 0; UB[75] = 0;
   if (stSurf) { UB[68] = stSX; UB[69] = stSY; UB[70] = stSZ; UB[72] = stTx; UB[73] = stTy; UB[74] = stTz; UB[75] = -s[2] / STR; } // (the circle's bend)
-  UB[76] = s[1]; UB[77] = stPh; UB[78] = 0.37; UB[79] = s[1] === 4 ? 1.2 : 1;
-  if (stDol || stReef >= 0) UB[71] = 0; // (the dolphin alone; a reef fish alone)
+  UB[76] = s[1]; UB[77] = phPack(stPh, 1); UB[78] = 0.37; UB[79] = s[1] === 4 ? 1.2 : 1;
+  if (stDol || stReef >= 0 || stK === 7) UB[71] = 0; // (the dolphin alone; a reef fish alone; the sardine, drawn on its own)
 }
 canvas.addEventListener('mousedown', (e) => { if (stu && e.button === 0) stDrag = true; });
 addEventListener('mouseup', (e) => { if (e.button === 0) stDrag = false; });

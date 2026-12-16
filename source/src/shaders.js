@@ -882,6 +882,8 @@ const MARLIN_I = BIGS.findIndex((b) => b[1] === 1 && b[11] < 0);
 // the blacktip's (and the grey reef shark's) eye on the mesh: its centre (x, y) and the blacktip's eye radius (the grey's
 // in proportion). The studio's fish editor moves and sizes it
 const SHK_EYE = { x: 0.425, y: 0.004, r: 0.0115 };
+// the sardine's eye (SDK.eye in world.js, set in the fish editor): where on its mesh, its radius (0.038: the old fish's)
+const SDK_EYE = { x: 0.34, y: 0.024, r: 0.03 };
 // the marlin's eye (an ellipse, its rim at r): the same, for the shader's MRE
 const MRK_EYE = { x: 0.266, y: 0.013, r: 0.0098 };
 // the blacktip's (and grey reef shark's) mouth, a U under the head: x where its middle is (the front), k how fast it
@@ -897,6 +899,7 @@ const shmConst = (M) => `const SHM = vec4f(${M.x}, ${M.k}, ${M.hinge}, ${M.w});`
 const W_ANIM = S_B + HBK_WGSL + DRG_WGSL + /*wgsl*/`
 // hashes for placing the creatures of the deep (the same as the terrain's)
 const SHE = vec3f(${SHK_EYE.x}, ${SHK_EYE.y}, ${SHK_EYE.r / 0.0115}); // (SHK_EYE: x, y, size)
+const SDE = vec3f(${SDK_EYE.x}, ${SDK_EYE.y}, ${SDK_EYE.r / 0.038}); // (SDK_EYE: the sardine's eye, x, y, size)
 const MRE = vec3f(${MRK_EYE.x}, ${MRK_EYE.y}, ${MRK_EYE.r / 0.0098}); // (MRK_EYE)
 ${shmConst(SHK_MOUTH)}
 ${mnmConst(MNK_MOUTH)}
@@ -931,6 +934,18 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
   o.lt = shadow1(w); o.kn = floor(i.b.w * 6.);
   return o;
 }
+// The sardine's colours (the fish editor: Sardine): a dark blue-green back over silver flanks and belly, a row of dark
+// spots along the flank, a grey tail; op: the place on its mesh (meshSardine, world.js), sd: its own seed
+fn sardAlb(op: vec3f, sd: f32) -> vec3f {
+  var alb = mix(vec3f(.78, .82, .86), vec3f(.04, .17, .26), ss(.0, .061, op.y)); // the belly and flanks, the back
+  let spot = ss(.016, .01, length(fract(vec2f(op.x * 9., 0.)) - vec2f(.5, 0.)) * .1 + abs(op.y - .024) / .68);
+  alb = mix(alb, vec3f(.05, .1, .15), spot * .7); // the spots along the flank
+  alb *= .82 + .36 * hs(sd + .29);
+  alb = mix(alb, vec3f(.4, .45, .5), ss(-.3, -.36, op.x)); // the tail
+  // (its look: the fish editor's brightness and colour strength, here)
+  return alb;
+}
+// (end of sardAlb)
 @fragment fn fsFish(i: VO) -> @location(0) vec4f {
   let L = g.sun.xyz; let V = normalize(g.cam.xyz - i.wp);
   // the tail fin is a single sheet: light it from the side that is seen
@@ -950,11 +965,12 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
     let bd = min(min(abs(i.op.x - .2), abs(i.op.x + .01) * 1.2), abs(i.op.x + .27) * 1.6);
     alb = mix(alb, vec3f(.02), ss(.06, .05, bd)); alb = mix(alb, vec3f(.95), ss(.045, .035, bd));
   }
-  else if (k == 7) { alb = mix(vec3f(.78, .82, .86), vec3f(.04, .17, .26), ss(.0, .09, i.op.y)); alb = mix(alb, vec3f(.05, .1, .15), ss(.016, .01, length(fract(vec2f(i.op.x * 9., 0.)) - vec2f(.5, 0.)) * .1 + abs(i.op.y - .035)) * .7); }
   else if (k == 8) { alb = vec3f(.03, .035, .05); }
   alb *= .82 + .36 * hs(i.sd + .29);
-  if (k == 7) { alb = mix(alb, vec3f(.4, .45, .5), ss(-.3, -.36, i.op.x)); } // a sardine's tail is grey, not dark
-  let ey = length(i.op.xy - vec2f(.34, .035)); let eye = ss(.038, .03, ey);
+  if (k == 7) { alb = sardAlb(i.op, i.sd); } // (the sardine: its own colours)
+  // (the eye: where the old fish has it; the sardine's where its editor put it, SDE: x, y, size)
+  let ep = select(vec3f(.34, .035, 1.), SDE, k == 7);
+  let ey = length(i.op.xy - ep.xy) / ep.z; let eye = ss(.038, .03, ey);
   let E = sunE(i.wp.y, z) * i.lt;
   var c = alb * (E * (.25 + .75 * sat(dot(n, L))) + amb(i.wp, n, vv.g, z) * 1.3);
   c += E * pow(sat(dot(n, normalize(V + L))), 24.) * 1.6 + vec3f(.3, .6, .7) * pow(1. - sat(dot(n, V)), 3.) * .25 * vv.g * deep(i.wp.y);
@@ -962,7 +978,7 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
   c += TE * (alb * sat(dot(n, TL)) + pow(sat(dot(n, normalize(V + TL))), 24.) * 1.2);
   // the scales are mirrors: silver fish most, sardines all over, the coloured ones a little, the dark deep ones not
   var sv = .3;
-  if (k == 0) { sv = .85; } else if (k == 6) { sv = .12; } else if (k == 7) { sv = .95 * (1. - ss(.04, .1, i.op.y) * .6); } else if (k == 8) { sv = .05; }
+  if (k == 0) { sv = .85; } else if (k == 6) { sv = .12; } else if (k == 7) { sv = .95 * (1. - ss(.027, .068, i.op.y) * .6); } else if (k == 8) { sv = .05; }
   sv *= ss(-.45, -.3, i.op.x); // not the tail fin
   // every scale a little mirror of its own, tilted its own way: the flank glitters as it turns. Scales in rows, each
   // row half a scale along from the last, each one domed (its tilt changes across it) with a faint dark rim
@@ -1575,11 +1591,20 @@ fn sardAt(h: vec3f, t: f32, R: f32) -> vec3f {
   // they roll as they mill, and as one turns its flank to the light it flashes
   let rl = .55 * sin(t * 1.7 + f * .7) + .25 * sin(t * .6 + h.y * 30.);
   let S2 = S * cos(rl) + Up * sin(rl); Up = Up * cos(rl) - S * sin(rl); S = S2;
-  var l = p * (.25 + .07 * h.z); l.y *= .68; l.z *= .85; // a sardine is slimmer than the reef fish this mesh is for
+  var l = p * (.25 + .07 * h.z); // (its own mesh, meshSardine: its shape from the fish editor)
   l.z += sin(t * 16. + f * 1.7 + l.x * 20.) * .25 * (.06 - l.x);
   let w = P + T * l.x + Up * l.y + S * l.z;
   o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = T * n.x + Up * n.y + S * n.z; o.op = p; o.sd = h.x;
   o.lt = 1.; o.kn = 7.;
+  return o;
+}
+// ---- the studio's sardine, alone: held at the studio's spot (instance a: where, its size; b.x: swimming), head along +x
+@vertex fn vsSardStu(i: VI) -> VO {
+  var o: VO; let t = g.cam.w; let k = i.a.w;
+  var l = i.p * k; let lx = i.p.x * .27;
+  l.z += select(0., sin(t * 16. + lx * 20.) * .25 * (.06 - lx) / .27 * k, i.b.x > .5);
+  let w = i.a.xyz + l;
+  o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = i.n.xyz; o.op = i.p; o.sd = .37; o.lt = 1.; o.kn = 7.;
   return o;
 }
 // ---- lanternfish: a shoal of 24 may hang in each 40 m cell of the dark water round the camera (27 cells), below 150 m

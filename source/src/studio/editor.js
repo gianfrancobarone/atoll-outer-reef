@@ -210,7 +210,10 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     try {
       const dm = { ...d('vsManta', [vbSolid, ibAnim]), fragment: { module: m, entryPoint: 'fsManta', targets: [{ format: HDR }] }, multisample: { count: AA } };
       const [a, b, c, e] = await Promise.all([device.createRenderPipelineAsync(d('vsBig', [vbSolid])), device.createRenderPipelineAsync(d('vsShark', [vbSolid, ibAnim])), device.createRenderPipelineAsync(d('vsDragon', [vbSolid])), device.createRenderPipelineAsync(dm)]);
-      pBig = a; pShark = b; pDragon = c; pManta = e; $('fe-err').textContent = ''; if (!bake && BC) say(`${BC.short}: compiled.`);
+      // (the sardine ball and the studio's sardine: the same module, fsFish)
+      const ds = (vs, b) => ({ ...d(vs, b), fragment: { module: m, entryPoint: 'fsFish', targets: [{ format: HDR }] }, multisample: { count: AA } });
+      const [sa, ss1] = await Promise.all([device.createRenderPipelineAsync(ds('vsSard', [vbSolid])), device.createRenderPipelineAsync(ds('vsSardStu', [vbSolid, ibAnim]))]);
+      pBig = a; pShark = b; pDragon = c; pManta = e; pSard = sa; pSardStu = ss1; $('fe-err').textContent = ''; if (!bake && BC) say(`${BC.short}: compiled.`);
     } catch (x) { $('fe-err').textContent = x.message; }
   }
   // leaving a creature for another: its colours written into its shader text, and its pipelines compiled with them
@@ -1117,6 +1120,59 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
       numKeys: ['mouth', 'tail', 'ceph'],
       where: (line) => (/belly/.test(line) ? 'belly' : /back/.test(line) ? 'back' : /\bir\b|ir \*/.test(line) ? 'sheen' : 'markings and light'),
     }),
+    big({
+      id: 'sardine', name: 'Sardine (the sardine ball)', short: 'Sardine', stK: 7, len: 0.29, kind: '',
+      say: 'Sardine, about 29 cm (as in the sardine ball, each a little bigger or smaller; held at the studio\'s spot).',
+      spec: SDK, specName: 'SDK', specFile: 'source/src/world.js', specNote: 'meshSardine reads it; eye: SDK_EYE in source/src/shaders.js',
+      specKey: (k) => (k === 'eye' ? 'SDK_EYE /* ' + js(SDK.eye) + ' */' : null),
+      about: ['The sardines of Atoll: Outer reef\'s sardine ball: their mesh is meshSardine (world.js, from SDK), their colours sardAlb (shaders.js, read by fsFish); vsSard mills them round the ball, a little bigger or smaller each.'],
+      build: () => meshSardine(SDK), mesh: SARD,
+      cut: ['fn sardAlb(', '// (end of sardAlb)'], cutFile: 'source/src/shaders.js', cutNote: 'the function sardAlb, from "fn sardAlb(" up to "// (end of sardAlb)"',
+      lookAt: "  // (its look: the fish editor's brightness and colour strength, here)\n", lookFn: 'sardAlb',
+      eye: { name: 'SDE', val: (S) => [S.eye.x, S.eye.y, S.eye.r / 0.038] },
+      rows: () => [],
+      side: () => {
+        const B = SDK.body, T = SDK.tail, E = SDK.eye, H = [], yr = () => B.slice().sort((a, b) => a[0] - b[0])[0][1];
+        // (each ring: its top and its bottom; dragging one keeps the other where it is)
+        B.forEach((r) => H.push(
+          { id: r, grp: 'top', get: () => [r[0], r[1] + r[2]], set: (x, y) => { const lo = r[1] - r[2], hi = max(y, lo + 0.004); r[0] = +x.toFixed(4); r[1] = +((hi + lo) / 2).toFixed(4); r[2] = +((hi - lo) / 2).toFixed(4); } },
+          { id: bid(r), grp: 'bot', get: () => [r[0], r[1] - r[2]], set: (x, y) => { const hi = r[1] + r[2], lo = min(y, hi - 0.004); r[0] = +x.toFixed(4); r[1] = +((hi + lo) / 2).toFixed(4); r[2] = +((hi - lo) / 2).toFixed(4); } }));
+        H.push({ id: 'tail.root', grp: 'tail', get: () => [T.root, yr()], set: (x) => { T.root = +x.toFixed(4); } },
+          { id: 'tail.up', grp: 'tail', get: () => T.up, set: (x, y) => { T.up = [+x.toFixed(4), +y.toFixed(4)]; } },
+          { id: 'tail.lo', grp: 'tail', get: () => T.lo, set: (x, y) => { T.lo = [+x.toFixed(4), +y.toFixed(4)]; } },
+          { id: 'tail.fork', grp: 'tail', get: () => [T.fork, yr()], set: (x) => { T.fork = +x.toFixed(4); } },
+          { id: 'eye', grp: 'eye', get: () => [E.x, E.y], set: (x, y) => { E.x = +x.toFixed(4); E.y = +y.toFixed(4); } },
+          { id: 'eye.r', grp: 'eye', rad: 1, get: () => [E.x + E.r, E.y], set: (x) => { E.r = +max(0.005, x - E.x).toFixed(4); } });
+        return H;
+      },
+      drawSide: (P, c) => {
+        const B = SDK.body.slice().sort((a, b) => b[0] - a[0]), T = SDK.tail, E = SDK.eye, yr = B[B.length - 1][1];
+        const out = [...B.map((r) => [r[0], r[1] + r[2]]), ...B.slice().reverse().map((r) => [r[0], r[1] - r[2]])];
+        c.beginPath(); out.forEach((p, k) => (k ? c.lineTo(...toS(P, ...p)) : c.moveTo(...toS(P, ...p)))); c.closePath(); c.fillStyle = 'rgba(127,211,255,.12)'; c.fill(); c.strokeStyle = '#7fd3ff'; c.lineWidth = 1.2; c.stroke();
+        poly(c, P, [[T.root, yr], T.up, [T.fork, yr], T.lo], COL.tail, true);
+        const e = []; for (let k = 0; k <= 32; k++) { const a = k / 32 * TAUf; e.push([E.x + E.r * cos(a), E.y + E.r * sin(a)]); } poly(c, P, e, COL.eye, true);
+        dots(c, P);
+        label(c, 'Side · Sardine (head +x): the body\'s rings (top and bottom of each), the tail fin (root, tips, fork), the eye (and its size)');
+      },
+      top: () => SDK.body.map((r) => ({ id: r, grp: 'wid', get: () => [r[0], r[3]], set: (x, y) => { r[0] = +x.toFixed(4); r[3] = +max(0.002, abs(y)).toFixed(4); } })),
+      drawTop: (P, c) => {
+        const B = SDK.body.slice().sort((a, b) => b[0] - a[0]), out = [...B.map((r) => [r[0], r[3]]), ...B.slice().reverse().map((r) => [r[0], -r[3]])];
+        c.beginPath(); out.forEach((p, k) => (k ? c.lineTo(...toS(P, ...p)) : c.moveTo(...toS(P, ...p)))); c.closePath(); c.fillStyle = 'rgba(127,211,255,.12)'; c.fill(); c.strokeStyle = '#7fd3ff'; c.lineWidth = 1.2; c.stroke();
+        poly(c, P, [[SDK.tail.root, 0], [min(SDK.tail.up[0], SDK.tail.lo[0]), 0]], COL.tail);
+        dots(c, P);
+        label(c, 'Top · Sardine (head +x): the body\'s half width at each ring');
+      },
+      front: () => SDK.body.map((r) => ({ id: thId(r), grp: 'wid', get: () => [r[3], r[1] + r[2]], set: (x, y) => { r[3] = +max(0.002, abs(x)).toFixed(4); r[2] = +max(0.002, y - r[1]).toFixed(4); } })),
+      drawFront: (P, c) => {
+        for (const r of SDK.body) { const e = []; for (let k = 0; k <= 32; k++) { const a = k / 32 * TAUf; e.push([r[3] * cos(a), r[1] + r[2] * sin(a)]); } poly(c, P, e, '#7fd3ff', true); }
+        dots(c, P);
+        label(c, 'Front · Sardine: each ring\'s section (drag: its half width and its top)');
+      },
+      sec: () => { const r = SDK.body.reduce((a, b) => (b[2] > a[2] ? b : a)); return { yc: r[1], h: r[2], w: r[3] }; }, frontNote: 'each ring of the body, seen nose on',
+      final: () => { SDK.body.sort((a, b) => b[0] - a[0]); },
+      numKeys: ['tail', 'eye'],
+      where: (line) => (/spot/.test(line) ? 'spots' : /tail/.test(line) ? 'tail' : /back|belly|flank/.test(line) ? 'back and belly' : 'markings and light'),
+    }),
   ];
   const BIGS_NEXT = [];
   let hot = null, undo = [], selS = new Set(), selV = null, op = null, lastV = SV;
@@ -1396,7 +1452,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
       const C = BC, S = C.spec, out = [`// ${C.name}: changes from the fish editor.`];
       const ch = Object.keys(S).filter((k) => JSON.stringify(S[k]) !== JSON.stringify(C.orig[k]));
       out.push(ch.length ? `// shape changed: ${ch.join(', ')}. In ${C.specFile}: ${C.specName}${C.specNote ? ' (' + C.specNote + ')' : ''}\nconst ${C.specName} = {\n${Object.keys(S).map((k) => `  ${k}: ${C.specKey ? C.specKey(k) || js(S[k]) : js(S[k])},`).join('\n')}\n};` : '// shape: unchanged');
-      out.push(lookOn(C) ? (C.own ? `// look: in ${C.cutFile}, fsDolphin, replace "${C.own.lookAt.trim()}" with:\n${lookText(C)}` : `// look: add to fsBig in source/src/shaders.js, just before "let E = sunE(i.wp.y, z) * min(lt + .3, 1.);":\n${lookText(C)}`) : '// look: unchanged');
+      out.push(lookOn(C) ? (C.own ? `// look: in ${C.cutFile}, fsDolphin, replace "${C.own.lookAt.trim()}" with:\n${lookText(C)}` : C.lookAt ? `// look: add to ${C.lookFn || 'fsManta'} in source/src/shaders.js, just after "${C.lookAt.trim()}":\n${lookText(C)}` : `// look: add to fsBig in source/src/shaders.js, just before "let E = sunE(i.wp.y, z) * min(lt + .3, 1.);":\n${lookText(C)}`) : '// look: unchanged');
       if (C.consts && C.consts(C.spec) !== C.consts(C.orig)) out.push(`// ---- the shader's constants written from the shape (in ${C.cutFile}; normally made from ${C.specName} by the build) ----\n${C.consts(C.spec)}`);
       const w = baked();
       out.push(w !== C.W0 ? `// ---- shader: in ${C.cutFile}, replace ${C.cutNote} with ----\n${w}` : '// shader: unchanged');
@@ -1424,10 +1480,10 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
         engine: `Atoll: Outer reef, creature-editor (big creatures: ${C.specFile}, ${C.cutFile})`,
         howToAdd: [...C.about,
           `spec: replaces ${C.specName} in ${C.specFile}${C.specNote ? ' (' + C.specNote + ')' : ''}.`,
-          `shader.text: replaces, in ${C.cutFile}, ${C.cutNote}. look: if not all 1, the line in lookLine goes ${C.lookAt ? `just after "${C.lookAt.trim()}" in fsManta` : 'just before "let E = sunE(i.wp.y, z) * min(lt + .3, 1.);" in fsBig'} (source/src/shaders.js).`,
+          `shader.text: replaces, in ${C.cutFile}, ${C.cutNote}. look: if not all 1, the line in lookLine goes ${C.lookAt ? `just after "${C.lookAt.trim()}" in ${C.lookFn || 'fsManta'}` : 'just before "let E = sunE(i.wp.y, z) * min(lt + .3, 1.);" in fsBig'} (source/src/shaders.js).`,
           'Then run npm run build in source/.'],
         spec: clone(C.spec), shader: { file: C.cutFile, where: C.cutNote, text: baked() },
-        look: { ...C.look }, lookLine: lookText(C), lookWhere: C.lookAt ? `in fsManta, just after "${C.lookAt.trim()}"` : C.own ? `in fsDolphin, replacing "${C.own.lookAt.trim()}"` : 'in fsBig, just before "let E = sunE(i.wp.y, z) * min(lt + .3, 1.);"',
+        look: { ...C.look }, lookLine: lookText(C), lookWhere: C.lookAt ? `in ${C.lookFn || 'fsManta'}, just after "${C.lookAt.trim()}"` : C.own ? `in fsDolphin, replacing "${C.own.lookAt.trim()}"` : 'in fsBig, just before "let E = sunE(i.wp.y, z) * min(lt + .3, 1.);"',
         ...(C.consts && C.consts(C.spec) !== C.consts(C.orig) ? { shaderConsts: C.consts(C.spec) } : {}),
       };
     }

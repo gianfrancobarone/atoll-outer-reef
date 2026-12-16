@@ -1015,6 +1015,23 @@ function meshAnemone() {
   }
   return m;
 }
+// The sardine (the fish editor: Sardine; the sardine ball, vsSard): its body as rings round its middle, nose (+x) to
+// tail, each [x, centre height, half height, half width]; its tail fin (its root, the upper and lower tips, the fork);
+// its eye (SDK_EYE in shaders.js). Its own: the lanternfish keep the old fish (meshFish). Made from the old fish, slimmed
+// as the sardine shader had slimmed it (0.68 high, 0.85 wide)
+const SDK = {
+  body: [[0.5, 0, 0.0068, 0.0085], [0.3, 0, 0.0884, 0.0425], [0.05, 0, 0.1156, 0.0553], [-0.22, 0, 0.0612, 0.0255], [-0.34, 0, 0.0238, 0.0102]],
+  tail: { root: -0.33, up: [-0.56, 0.136], lo: [-0.56, -0.136], fork: -0.47 },
+  eye: SDK_EYE, // (in shaders.js: fsFish reads it as SDE)
+};
+function meshSardine(S = SDK) {
+  const m = new Mesh(), B = S.body.slice().sort((a, b) => b[0] - a[0]), rings = [], N = 8;
+  for (const [x, yc, h, w] of B) { const r = []; for (let k = 0; k < N; k++) { const a = k / N * TAU; r.push(m.v(x, yc + sin(a) * h, cos(a) * w)); } rings.push(r); }
+  for (let i = 0; i + 1 < rings.length; i++) for (let k = 0; k < N; k++) { const k2 = (k + 1) % N; m.quad(rings[i][k], rings[i + 1][k], rings[i + 1][k2], rings[i][k2]); }
+  const T = S.tail, yr = B[B.length - 1][1], a = m.v(T.root, yr, 0), b = m.v(T.up[0], T.up[1], 0), c = m.v(T.fork, yr, 0), d = m.v(T.lo[0], T.lo[1], 0);
+  m.tri(a, b, c); m.tri(a, c, d);
+  return m;
+}
 function meshFish() {
   const m = new Mesh();
   const X = [0.5, 0.3, 0.05, -0.22, -0.34], H = [0.01, 0.13, 0.17, 0.09, 0.035], Wd = [0.01, 0.05, 0.065, 0.03, 0.012], rings = [];
