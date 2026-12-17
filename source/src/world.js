@@ -118,10 +118,38 @@ function buildTerrain(D) {
 //   bob: [height (m), bobs per lap]; graze: [x, y, z, radius], a cloud's grazing point (the studio makes its path)
 // The same at every detail level: the old reef fish (Low, High) and the species that take their place (Ultra).
 const SCHB = {
-  // barracuda (silver school, home [20, -22, -130]): its two loops, taking the other half the times they meet
-  10: { count: 420, speed: 0.55, spread: 0.5, bob: [1.9, 3], swap: 0.5,
-    path: [[44, -3.9, -130], [42.17, -3.9, -135.51], [36.97, -3.9, -140.18], [29.19, -3.9, -148.82], [18.85, -3.9, -148.82], [10.75, -3.9, -143.31], [4.03, -3.9, -137.28], [-7.52, -3.91, -131.59], [-15.62, -3.9, -121.59], [-7.86, -3.9, -114.35], [23.33, -3.9, -118.14], [36.43, -3.9, -119.35], [42.17, -3.9, -124.49]],
-    path2: [[44, -2, -130], [45.52, -2, -142.29], [56.49, -2, -147.93], [61.98, -2, -142.89], [71.17, -2, -134.76], [74.45, -2, -123.45], [73.76, -2, -102.86], [54.46, -2, -95.67], [45.26, -2, -99.26], [39.2, -2, -107.34], [41, -2, -120.81]] },
+  // convictTang school (banded), home [-26, -9, -19.5]
+  3: {count: 260,spread: 0.35,speed: 0.2,path: [[-11, -9, -19.5], [-12.14, -9, -22.94], [-15.39, -9, -25.86], [-20.26, -9, -27.81], [-26, -9, -28.5], [-31.74, -9, -27.81], [-36.61, -9, -25.86], [-39.86, -9, -22.94], [-41, -9, -19.5], [-39.86, -9, -16.06], [-37.74, -9, -13.1], [-33.91, -9, -9.59], [-26, -9, -9.19], [-19.56, -9, -10.33], [-15.39, -9, -13.14], [-12.14, -9, -16.06]]},
+  // barracuda school (silver), home [20, -22, -130]
+  10: {count: 420,speed: 0.55,spread: 0.5,bob: [1.9, 3],swap: 0.5,path: [[44, -3.9, -130], [42.17, -3.9, -135.51], [36.97, -3.9, -140.18], [29.19, -3.9, -148.82], [18.85, -3.9, -148.82], [10.75, -3.9, -143.31], [4.03, -3.9, -137.28], [-7.52, -3.91, -131.59], [-15.62, -3.9, -121.59], [-7.86, -3.9, -114.35], [23.33, -3.9, -118.14], [36.43, -3.9, -119.35], [42.17, -3.9, -124.49]],path2: [[44, -2, -130], [45.52, -2, -142.29], [56.49, -2, -147.93], [61.98, -2, -142.89], [71.17, -2, -134.76], [74.45, -2, -123.45], [73.76, -2, -102.86], [54.46, -2, -95.67], [45.26, -2, -99.26], [39.2, -2, -107.34], [41, -2, -120.81]]},
+  // chromis cloud (blue), home [102.3, -19.2, 4.2]: hidden
+  16: {count: 0},
+  // chromis cloud (blue), home [74.9, -18.3, -54.5]: hidden
+  18: {count: 0},
+  // convictTang cloud (banded), home [72.9, -5.5, -29.8]
+  22: {spread: 0.55,graze: [72.93, -4.77, -29.82, 2.96]},
+  // chromis cloud (blue), home [37.2, -5.5, 52.2]
+  27: {spread: 0.35},
+  // chromis cloud (blue), home [-72.4, -3.5, 43.9]: hidden
+  32: {spread: 1.3,count: 0},
+  // chromis cloud (blue), home [28.1, -10.4, 47.6]: hidden
+  39: {count: 0},
+  // chromis cloud (blue), home [45.4, -18.7, 105.4]: hidden
+  59: {count: 0},
+  // chromis cloud (blue), home [-46.4, -17.4, -81.8]: hidden
+  70: {spread: 0.65,count: 0},
+  // chromis cloud (blue), home [77.5, -18.2, 85.9]: hidden
+  80: {count: 0},
+  // chromis cloud (blue), home [-19.8, -12.8, -29.7]: hidden
+  83: {count: 0},
+  // chromis cloud (blue), home [34.9, -6.5, -7.3]: hidden
+  88: {count: 0},
+  // chromis cloud (blue), home [93.4, -18.6, 67.9]: hidden
+  90: {count: 0},
+  // chromis cloud (blue), home [-46.6, -16.3, -78.4]: hidden
+  93: {count: 0},
+  // chromis cloud (blue), home [-67.8, -4.2, 48.4]: hidden
+  103: {count: 0},
 };
 // SCHX: extra schools, copies made in the studio (Behaviours: Clone): each { of: the school it copies (its number in
 // SCH), at: [x, y, z] its home }; everything else as that school's (on Ultra its species too, wherever it is). They

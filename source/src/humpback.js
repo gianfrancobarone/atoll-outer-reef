@@ -7,18 +7,15 @@
 // the build); fluke: the span of each fluke and dx, the whole tail moved along x; dorsal: its root from x0 back to the
 // tip at x1, h tall, chord at the root
 const HBK = {
-  eye: { x: 0.228, y: -0.034, r: 0.015 },
-  top: [[-.476, .010], [-.45, .022], [-.42, .036], [-.38, .052], [-.32, .070], [-.24, .089], [-.15, .102], [-.05, .109],
-    [.05, .110], [.15, .104], [.22, .093], [.29, .081], [.35, .066], [.41, .048], [.45, .034], [.48, .022], [.5, .010]],
-  bot: [[-.476, -.010], [-.45, -.024], [-.42, -.036], [-.38, -.051], [-.32, -.073], [-.24, -.101], [-.14, -.130], [-.04, -.150],
-    [.06, -.161], [.16, -.164], [.25, -.157], [.33, -.137], [.39, -.110], [.44, -.078], [.475, -.054], [.5, -.030]],
-  hw: [[-.476, .006], [-.45, .010], [-.42, .016], [-.38, .026], [-.32, .044], [-.24, .073], [-.14, .098], [-.04, .115],
-    [.06, .122], [.16, .120], [.25, .110], [.33, .096], [.39, .080], [.44, .058], [.475, .044], [.5, .032]],
-  hump: { x: -0.168, h: 0.01, w: 0.045 },
-  mouth: { x0: 0.245, y0: -0.047, rise: 0.034 },
-  flipper: { x: 0.165, y: -0.08, len: 0.3, dir: [-0.3, -0.43, 0.85], zr: 0.1146 },
-  fluke: { span: 0.22, dx: 0 },
-  dorsal: { x0: -0.158, x1: -0.198, h: 0.036, chord: 0.05 },
+  eye: { x: .281, y: .009, r: .009 },
+  top: [[-.476, .01], [-.45, .022], [-.42, .036], [-.38, .052], [-.32, .07], [-.241, .089], [-.164, .081], [-.037, .094], [.053, .09], [.162, .088], [.277, .082], [.35, .066], [.41, .048], [.45, .034], [.48, .022], [.5, .01]],
+  bot: [[-.476, -.01], [-.45, -.024], [-.42, -.036], [-.363, -.04], [-.291, -.062], [-.214, -.084], [-.149, -.1], [-.034, -.114], [.047, -.122], [.168, -.118], [.223, -.116], [.278, -.102], [.353, -.065], [.4, -.044], [.441, -.038], [.466, -.047], [.479, -.041], [.484, -.022], [.499, -.01]],
+  hw: [[-.476, .006], [-.45, .01], [-.42, .016], [-.38, .026], [-.32, .044], [-.145, .087], [.063, .111], [.16, .12], [.25, .11], [.33, .096], [.39, .08], [.44, .058], [.475, .044], [.5, .032]],
+  hump: { x: -.166, h: .016, w: .045 },
+  mouth: { x0: .311, y0: -.028, rise: .025 },
+  flipper: { x: .169, y: -.031, len: .244, dir: [-.382, -.285, .879], zr: .12 },
+  fluke: { span: .176, dx: 0 },
+  dorsal: { x0: -.158, x1: -.174, h: .023, chord: .05 },
 };
 // HBK_WGSL's constants from HBK (the half width table, the eye, the mouth line, the flipper, the flukes)
 const hbkConsts = (D) => {
@@ -357,9 +354,9 @@ fn hbkBump(n: vec3f, on: vec3f, o: vec3f, ox: vec3f, oy: vec3f, wx: vec3f, wy: v
 struct HbkSkin { alb: vec3f, gloss: f32, sv: f32 };
 // body skin (part 4); also blended onto the fin roots so fin and body read as one surface
 fn hbkBody(o: vec3f, on: vec3f, sd: f32, fw: f32, n1: f32, n2: f32, n3: f32) -> HbkSkin {
-  let DARK = vec3f(.017, .020, .027);
-  let GREY = vec3f(.075, .080, .088);
-  let WHITE = vec3f(.62, .63, .62);
+  let DARK = vec3f(.017, .02, .027);
+  let GREY = vec3f(.075, .08, .088);
+  let WHITE = vec3f(1);
   var r: HbkSkin;
   r.gloss = .42; r.sv = 0.;
   var alb = DARK * (.75 + .55 * n2) * (.9 + .2 * n3);
@@ -402,9 +399,9 @@ fn hbkBody(o: vec3f, on: vec3f, sd: f32, fw: f32, n1: f32, n2: f32, n3: f32) -> 
   return r;
 }
 fn hbkSkin(o: vec3f, on: vec3f, part: i32, sd: f32, fw: f32) -> HbkSkin {
-  let DARK = vec3f(.017, .020, .027);
-  let GREY = vec3f(.075, .080, .088);
-  let WHITE = vec3f(.62, .63, .62);
+  let DARK = vec3f(.017, .02, .027);
+  let GREY = vec3f(.075, .08, .088);
+  let WHITE = vec3f(.871, .867, .855);
   let n1 = hbkFbm(o * vec3f(11., 15., 15.) + sd * 13.);
   let n2 = hbkFbm(o * vec3f(45., 55., 55.) + sd * 7. + 3.);
   let n3 = hbkNoise(o * 260. + sd * 5.);
@@ -427,7 +424,7 @@ fn hbkSkin(o: vec3f, on: vec3f, part: i32, sd: f32, fw: f32) -> HbkSkin {
   } else if (part == 2) {
     // flippers: dark mottled top, white underside, white knobbed leading edge
     let uv = hbkFlipUV(o);
-    let topC = mix(vec3f(.04, .043, .05) * (.8 + .4 * n2), WHITE * .6, ss(.6, .78, n1 + .25 * (n2 - .5)) * .5);
+    let topC = mix(vec3f(0) * (.8 + .4 * n2), WHITE * .6, ss(.6, .78, n1 + .25 * (n2 - .5)) * .5);
     let undC = mix(WHITE * (.8 + .25 * n2), vec3f(.06), ss(.62, .72, n1) * .6);
     alb = mix(undC, topC, ss(-.25, .25, on.y));
     let edge = ss(.62, .97, uv.y);
