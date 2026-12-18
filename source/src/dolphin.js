@@ -10,7 +10,29 @@
 //   Flipper vertices carry aux 0.40..0.60: (aux-.4)/.2 is how much of the flipper's flap the vertex follows
 //   (0 at the root on the body, 1 past the hinge). dlpFlap() in the WGSL uses it; the hinge sits outside the body.
 // Fin roots are flared and lie flush on the body; their normals are blended into the body's (build() is wrapped for that).
-function buildSpinnerDolphin(M, low) {
+// DLK: the spinner dolphin's shape as numbers, keyed on t = x + 0.5 (0 the flukes' tips, 1 the beak's tip), the
+// studio's creature editor edits them and buildSpinnerDolphin reads them. H: half height [t, h]; C: the centre line
+// [t, y]; W: half width [t, w]; eye: at t, s (its height in the section, -1 belly .. 1 back), r its lid's radius (the
+// shader's DLE); dorsal: its leading and trailing edges' roots (t), the apex's t and height; flipper: root (t, s),
+// direction, length; fluke: span, dt (the flukes moved along). (The shader's body tables DLP_T, DLP_C, DLP_H are a
+// coarser copy of H and C.)
+const DLK = {
+  eye: { t: 0.865, s: 0.05, r: 0.0066 },
+  H: [[.05, .007], [.08, .0095], [.11, .013], [.16, .022], [.21, .032], [.26, .043], [.31, .052], [.36, .061], [.41, .067], [.46, .074],
+    [.51, .080], [.565, .085], [.615, .085], [.665, .079], [.715, .072], [.77, .065], [.82, .054], [.87, .039], [.89, .032], [.905, .025], [.92, .0185],
+    [.94, .0138], [.96, .0115], [.98, .0085], [.995, .005]],
+  C: [[.05, -.031], [.11, -.029], [.16, -.021], [.21, -.014], [.26, -.009], [.31, -.005], [.36, .001], [.41, .007], [.46, .012], [.51, .014],
+    [.565, .013], [.615, .011], [.665, .007], [.715, .002], [.77, -.002], [.82, -.005], [.87, -.010], [.92, -.017], [.96, -.021], [1, -.024]],
+  W: [[.05, .0055], [.08, .008], [.11, .0115], [.14, .0165], [.17, .0225], [.23, .0325], [.32, .044], [.41, .052], [.50, .060], [.59, .0645],
+    [.68, .0645], [.77, .058], [.815, .0535], [.86, .0465], [.885, .039], [.903, .029], [.92, .0175], [.937, .0122], [.96, .0098], [.98, .0075], [.995, .0045]],
+  dorsal: { le: 0.615, te: 0.493, apex: 0.512, h: 0.09 },
+  flipper: { t: 0.8, s: -0.42, dir: [-0.84, -0.46, 0.29], len: 0.152 },
+  fluke: { span: 0.122, dt: 0 },
+  // the mouth line: its height in the section (-1 belly .. +1 back) at the beak's tip (at t1) and at the gape's corner (t0
+  // and behind); crease: how deep the groove between the jaws is cut, full: how much fuller the lower jaw is (of the width)
+  mouth: { tip: -0.08, corner: -0.32, t0: 0.885, t1: 0.995, crease: 0.1, full: 0.03 },
+};
+function buildSpinnerDolphin(M, low, D = DLK) {
   const m = new M();
   const { sin, cos, sqrt, abs, exp, pow, PI, max, min } = Math;
   const TAU = PI * 2, sgn = Math.sign;
@@ -56,16 +78,11 @@ function buildSpinnerDolphin(M, low) {
 
   // ---------------- body profile, keyed on t = x + 0.5 (0 fluke tips, 1 beak tip) ----------------
   // half height H, centre line C (the beak sits low), half width W
-  const H = [[.05, .007], [.08, .0095], [.11, .013], [.16, .022], [.21, .032], [.26, .043], [.31, .052], [.36, .061], [.41, .067], [.46, .074],
-    [.51, .080], [.565, .085], [.615, .085], [.665, .079], [.715, .072], [.77, .065], [.82, .054], [.87, .039], [.89, .032], [.905, .025], [.92, .0185],
-    [.94, .0138], [.96, .0115], [.98, .0085], [.995, .005]];
-  const C = [[.05, -.031], [.11, -.029], [.16, -.021], [.21, -.014], [.26, -.009], [.31, -.005], [.36, .001], [.41, .007], [.46, .012], [.51, .014],
-    [.565, .013], [.615, .011], [.665, .007], [.715, .002], [.77, -.002], [.82, -.005], [.87, -.010], [.92, -.017], [.96, -.021], [1, -.024]];
-  const W = [[.05, .0055], [.08, .008], [.11, .0115], [.14, .0165], [.17, .0225], [.23, .0325], [.32, .044], [.41, .052], [.50, .060], [.59, .0645],
-    [.68, .0645], [.77, .058], [.815, .0535], [.86, .0465], [.885, .039], [.903, .029], [.92, .0175], [.937, .0122], [.96, .0098], [.98, .0075], [.995, .0045]];
+  const srt = (L) => L.slice().sort((a, b) => a[0] - b[0]);
+  const H = srt(D.H), C = srt(D.C), W = srt(D.W);
   const T0 = 0.045, T1 = 1.0;
   // mouth: the crease between the jaws runs from the beak tip back to the gape just below/behind the eye
-  const mouthS = t => mix(-0.08, -0.32, sst(0.995, 0.885, t)); // section height (-1 belly .. +1 back) of the mouth line
+  const MO = D.mouth, mouthS = t => mix(MO.tip, MO.corner, sst(MO.t1, MO.t0, t)); // section height (-1 belly .. +1 back) of the mouth line
   const prof = t => {
     let h = cr(H, t), c = cr(C, t), w = cr(W, t), k = 1;
     if (t > 0.985) k = sqrt(max(0, 1 - ((t - 0.985) / (T1 - 0.985)) ** 2));
@@ -81,13 +98,13 @@ function buildSpinnerDolphin(M, low) {
     const sy = sgn(s) * pow(abs(s), 2 / e);
     let y = c + h * sy;
     // mouth crease: a fine groove between the jaws along the beak, the lower jaw a touch fuller
-    const wm = sst(0.88, 0.9, t) * sst(0.999, 0.99, t);
+    const wm = sst(MO.t0 - 0.005, MO.t0 + 0.015, t) * sst(0.999, 0.99, t);
     if (wm > 0) {
       const d = (sy - mouthS(t)) * h, g = exp(-((d / 0.0016) ** 2)), lower = sst(0.001, -0.001, d);
-      z *= 1 - wm * (0.10 * g - 0.03 * lower);
+      z *= 1 - wm * (MO.crease * g - MO.full * lower);
     }
     { // eye socket: a soft bulge around the eye
-      const dt = (t - 0.865) / 0.011, dy = (sy - 0.05) / 0.22, g = exp(-(dt * dt + dy * dy));
+      const dt = (t - D.eye.t) / (0.011 * D.eye.r / 0.0066), dy = (sy - D.eye.s) / 0.22, g = exp(-(dt * dt + dy * dy));
       z *= 1 + 0.06 * g;
     }
     return [t - 0.5, y, z];
@@ -153,7 +170,7 @@ function buildSpinnerDolphin(M, low) {
 
   // dorsal fin: tall, nearly upright triangle; leading edge sweeps back to the apex, trailing edge slightly concave
   {
-    const tLE = 0.615, tTE = 0.493, tAp = 0.512, HT = 0.09;
+    const tLE = D.dorsal.le, tTE = D.dorsal.te, tAp = D.dorsal.apex, HT = D.dorsal.h;
     const back = t => { const [h, c] = prof(t); return c + h; };
     const f = u => {
       const uu = u * 0.985;
@@ -168,7 +185,7 @@ function buildSpinnerDolphin(M, low) {
 
   // flippers: from the lower flank just behind and below the eye, swept back, down and a little out;
   // curved leading edge, pointed-round tip, dark (colour in the shader)
-  const FLIP = { t: 0.80, s: -0.42, dir: nrm([-0.84, -0.46, 0.29]), L: 0.152 };
+  const FLIP = { t: D.flipper.t, s: D.flipper.s, dir: nrm(D.flipper.dir), L: D.flipper.len };
   for (const sd of [1, -1]) {
     const S0 = surf(FLIP.t, thetaAtS(FLIP.t, FLIP.s, 1));
     const root = [S0[0], S0[1], S0[2] * sd], dir = [FLIP.dir[0], FLIP.dir[1], FLIP.dir[2] * sd], L = FLIP.L;
@@ -189,9 +206,9 @@ function buildSpinnerDolphin(M, low) {
   }
 
   // flukes: swept, pointed tips, concave trailing edge with a small median notch
-  const SPAN = 0.122;
-  const tLE = s => 0.105 - 0.083 * pow(s, 1.25);
-  const tTE = s => 0.046 - 0.038 * pow(s, 1.7) + 0.006 * exp(-((s / 0.05) ** 2));
+  const SPAN = D.fluke.span, FDT = D.fluke.dt;
+  const tLE = s => FDT + 0.105 - 0.083 * pow(s, 1.25);
+  const tTE = s => FDT + 0.046 - 0.038 * pow(s, 1.7) + 0.006 * exp(-((s / 0.05) ** 2));
   for (const sd of [1, -1]) {
     const f = s => {
       s *= 0.99;
@@ -215,6 +232,8 @@ function buildSpinnerDolphin(M, low) {
 }
 /* ==== END SPINNER DOLPHIN GEOMETRY (JS) ==== */
 
+// the shader's mouth line (DLK.mouth): tip and corner height in the section, the corner's t, the tip's t
+const dlmConst = (M) => `const DLM = vec4f(${M.tip}, ${M.corner}, ${M.t0}, ${M.t1});`; // (no comment in the WGSL: the game's is on one line)
 const DLP_WGSL = /*wgsl*/`
 // ==== BEGIN SPINNER DOLPHIN (WGSL) ====
 // Own pipeline: vsDolphin + fsDolphin. Needs from index.html's shared header (vt): the uniform g, ss, sat, TAU, zone, vol,
@@ -236,6 +255,7 @@ struct DlpO {
   @location(5) @interpolate(flat) pt: f32,
   @location(6) @interpolate(flat) sd: f32,
 };
+const DLE = vec3f(${DLK.eye.t}, ${DLK.eye.s}, ${DLK.eye.r / 0.0066}); // the eye: t, its height in the section, size (DLK.eye)
 fn dlpHash(p: vec3f) -> f32 { var q = fract(p * vec3f(.1031, .1030, .0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 fn dlpNoise(p: vec3f) -> f32 {
   let i = floor(p); let f = fract(p); let u = f * f * (3. - 2. * f);
@@ -246,6 +266,7 @@ fn dlpNoise(p: vec3f) -> f32 {
 const DLP_T = array<f32, 16>(.05, .11, .16, .21, .26, .36, .46, .565, .665, .77, .82, .87, .905, .94, .96, 1.);
 const DLP_C = array<f32, 16>(-.031, -.029, -.021, -.014, -.009, .001, .012, .013, .007, -.002, -.005, -.010, -.0145, -.0188, -.021, -.024);
 const DLP_H = array<f32, 16>(.007, .013, .022, .032, .043, .061, .074, .085, .079, .065, .054, .039, .025, .0138, .0115, .004);
+${dlmConst(DLK.mouth)}
 fn dlpSec(t: f32) -> vec2f {
   var r = vec2f(DLP_C[0], DLP_H[0]);
   for (var i = 0; i < 15; i++) {
@@ -364,8 +385,8 @@ fn dlpSkin(o: vec3f, on: vec3f, part: i32, sd: f32) -> DlpMat {
     // belly: white below a line from the lower jaw, under the flipper, back to the vent; ends on the tail stock
     let sb = select(select(select(mix(-1.05, -.62, ss(.18, .4, t)), mix(-.62, -.45, ss(.4, .72, t)), t > .4),
       mix(-.45, -.25, ss(.72, .84, t)), t > .72), mix(-.25, -.08, ss(.88, .99, t)), t > .84);
-    let mouth = mix(-.08, -.32, ss(.995, .885, t));
-    let sbb = select(sb, min(sb, mouth - .02), t > .885) + (mid - .5) * .1;
+    let mouth = mix(DLM.x, DLM.y, ss(DLM.w, DLM.z, t));
+    let sbb = select(sb, min(sb, mouth - .02), t > DLM.z) + (mid - .5) * .1;
     alb = mix(BELLY, FLANK, ss(sbb - .06, sbb + .07, s));
     alb = mix(alb, CAPE, ss(sc2 - .16, sc2 + .1, s));
     // a slightly paler lower flank band from the flipper to the tail (the light grey stripe in the photos)
@@ -379,14 +400,14 @@ fn dlpSkin(o: vec3f, on: vec3f, part: i32, sd: f32) -> DlpMat {
     // beak: upper jaw dark, lower jaw pale with a dark tip; dark lips along the mouth line
     let bk = ss(.905, .925, t);
     alb = mix(alb, mix(DARK * 1.2, alb, ss(mouth + .04, mouth - .04, s) * ss(.975, .955, t)), bk);
-    alb = mix(alb, DARK * .8, ss(.05, .015, abs(s - mouth)) * ss(.88, .9, t));
+    alb = mix(alb, DARK * .8, ss(.05, .015, abs(s - mouth)) * ss(DLM.z - .005, DLM.z + .015, t));
     // eye: an almond-shaped, slightly bulging dark eye (dark brown-black iris, wet) inside a soft dark eye patch,
     // with the dark stripe back to the flipper and a thin line forward to the beak, as in the photos
     let q = vec2f(t, o.y);
-    let ey = vec2f(.865, sec.x + .05 * sec.y);
+    let ey = vec2f(DLE.x, sec.x + DLE.y * sec.y);
     let flp = vec2f(.80, -.0285);
     let gape = vec2f(.908, -.0165);
-    let dq = q - ey;
+    let dq = (q - ey) / DLE.z;
     let dEye = length(dq * vec2f(.78, 1.25));                          // almond: longer than tall
     let epatch = length(dq * vec2f(.6, 1.1));                         // a small eye patch, stretched along the body
     let stripe = min(dlpSeg(q, ey, flp) - .0028 * ss(.80, .86, t) - .0012, dlpSeg(q, ey, gape) - .0007);

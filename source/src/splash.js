@@ -606,6 +606,17 @@ fn splSurf(p: vec2f) -> vec3f {
     let xc = (dmin - (w0 * 1.3 + .45 * min(age, .8))) / (.1 + .1 * w0);
     foam = max(foam, exp(-xc * xc * 2.) * ss(1.4, .2, age / SPL_FOAM) * .7 * amt * k * ss(.25, .6, nz3 + .2));
   }
+  // (the pinnacle: the waves closing on it and their foam, pinWave in pinnacle.js; the water's tilt from the slope of
+  // its height, and under it all a faint band of foam that is always there, slowly coming and going)
+  if (PIN_ON && distance(p, PIN_C) < 320.) {
+    let po = pinOut(p); let t = g.cam.w;
+    let w0 = pinWave(p); let e = .4;
+    sl += vec2f(pinWave(p + vec2f(e, 0.)).x - pinWave(p - vec2f(e, 0.)).x, pinWave(p + vec2f(0., e)).x - pinWave(p - vec2f(0., e)).x) / (2. * e) * 2.2;
+    let br = .55 + .45 * sin(t * .45 + p.x * .11 + p.y * .07);
+    let pfm = max(ss(2.5 * br + 1., .0, po) * ss(-1.5, .3, po) * (.25 + .2 * br), w0.y * .9);
+    if (pfm > lbest) { lbest = pfm; lc = PIN_C; lsc = 1.; lth = 0.; lag = t * .3; }
+    foam = max(foam, pfm);
+  }
   // the foam's lace: white water is a network of bubble walls round cells of clear water (irregular, about six-sided:
   // the cell walls of two sizes, 14 and 5 cm), warped so it streaks and curls. Dense and fresh (foam near 1) the walls
   // are thick and the cells full: white. Thinning, the walls narrow and the network tears into patches and streaks with

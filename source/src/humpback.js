@@ -1,5 +1,31 @@
 // The humpback whale (v2): its mesh (buildHumpback, used by meshWhale in world.js) and its skin and flipper flap
 // (HBK_WGSL, part of W_ANIM in shaders.js: hbkSkin and hbkBump in fsBig, hbkFlap in vsBig).
+// HBK: the humpback's shape as numbers (model space as below), the studio's creature editor edits them; buildHumpback
+// reads them, and HBK_WGSL's constants (hbkConsts) are written from them. top / bot: the back's and the belly's line
+// [x, y]; hw: the half width [x, w]; hump: the rise under the dorsal fin; mouth: its corner (x0, y0) and how far it rises
+// to the snout; flipper: its root (x, y on the flank), length and direction (zr: where the root leaves the body, set by
+// the build); fluke: the span of each fluke and dx, the whole tail moved along x; dorsal: its root from x0 back to the
+// tip at x1, h tall, chord at the root
+const HBK = {
+  eye: { x: .281, y: .009, r: .009 },
+  top: [[-.476, .01], [-.45, .022], [-.42, .036], [-.38, .052], [-.32, .07], [-.241, .089], [-.164, .081], [-.037, .094], [.053, .09], [.162, .088], [.277, .082], [.35, .066], [.41, .048], [.45, .034], [.48, .022], [.5, .01]],
+  bot: [[-.476, -.01], [-.45, -.024], [-.42, -.036], [-.363, -.04], [-.291, -.062], [-.214, -.084], [-.149, -.1], [-.034, -.114], [.047, -.122], [.168, -.118], [.223, -.116], [.278, -.102], [.353, -.065], [.4, -.044], [.441, -.038], [.466, -.047], [.479, -.041], [.484, -.022], [.499, -.01]],
+  hw: [[-.476, .006], [-.45, .01], [-.42, .016], [-.38, .026], [-.32, .044], [-.145, .087], [.063, .111], [.16, .12], [.25, .11], [.33, .096], [.39, .08], [.44, .058], [.475, .044], [.5, .032]],
+  hump: { x: -.166, h: .016, w: .045 },
+  mouth: { x0: .311, y0: -.028, rise: .025 },
+  flipper: { x: .169, y: -.031, len: .244, dir: [-.382, -.285, .879], zr: .12 },
+  fluke: { span: .176, dx: 0 },
+  dorsal: { x0: -.158, x1: -.174, h: .023, chord: .05 },
+};
+// HBK_WGSL's constants from HBK (the half width table, the eye, the mouth line, the flipper, the flukes)
+const hbkConsts = (D) => {
+  const f = (v) => { const t = String(+(+v).toFixed(5)); return t.includes('.') || t.includes('e') ? t : t + '.'; };
+  const W = D.hw.slice().sort((a, b) => a[0] - b[0]), E = D.eye, M = D.mouth, F = D.flipper;
+  return `const HBK_N = ${W.length};\nconst HBK_K = array<vec2f, ${W.length}>(${W.map((r) => `vec2f(${f(r[0])}, ${f(r[1])})`).join(', ')});\n`
+    + `const HBE = vec3f(${f(E.x)}, ${f(E.y)}, ${f(E.r / 0.015)}); // the eye: x, y, size\nconst HBK_M = vec3f(${f(M.x0)}, ${f(M.y0)}, ${f(M.rise)});\n`
+    + `const HBK_F = vec4f(${f(F.x)}, ${f(F.y)}, ${f(F.zr)}, ${f(F.len)}); const HBK_FD = vec3f(${f(F.dir[0])}, ${f(F.dir[1])}, ${f(F.dir[2])});\n`
+    + `const HBK_FL = vec2f(${f(D.fluke.span)}, ${f(D.fluke.dx)});\n`;
+};
 /* ==== BEGIN HUMPBACK GEOMETRY (JS) ==== */
 // buildHumpback(M, low) -> instance of M (the simulation's mesh builder class, `m0` in index.html).
 // Uses only: new M(), m.v(x,y,z,aux), m.tri(a,b,c), m.quad(a,b,c,d), m.p (flat position array).
@@ -9,7 +35,7 @@
 //   Flipper vertices carry aux 0.40..0.60 instead of 0.50: still part 2, and (aux-.4)/.2 is how much of the flap the vertex
 //   follows (0 at the root on the body, 1 past the hinge). hbkFlap() in the WGSL uses it; the hinge is outside the body.
 // Fin roots are flared and lie flush on the body; their normals are blended into the body's (build() is wrapped for that).
-function buildHumpback(M, low) {
+function buildHumpback(M, low, D = HBK) {
   const m = new M();
   const { sin, cos, sqrt, abs, exp, pow, PI, max, min } = Math;
   const TAU = PI * 2, sgn = Math.sign;
@@ -49,17 +75,13 @@ function buildHumpback(M, low) {
   };
 
   // ---------------- body profile (side + top silhouette taken from the reference renders) ----------------
-  const TOP = [[-.476, .010], [-.45, .022], [-.42, .036], [-.38, .052], [-.32, .070], [-.24, .089], [-.15, .102], [-.05, .109],
-    [.05, .110], [.15, .104], [.22, .093], [.29, .081], [.35, .066], [.41, .048], [.45, .034], [.48, .022], [.5, .010]];
-  const BOT = [[-.476, -.010], [-.45, -.024], [-.42, -.036], [-.38, -.051], [-.32, -.073], [-.24, -.101], [-.14, -.130], [-.04, -.150],
-    [.06, -.161], [.16, -.164], [.25, -.157], [.33, -.137], [.39, -.110], [.44, -.078], [.475, -.054], [.5, -.030]];
-  const HW = [[-.476, .006], [-.45, .010], [-.42, .016], [-.38, .026], [-.32, .044], [-.24, .073], [-.14, .098], [-.04, .115],
-    [.06, .122], [.16, .120], [.25, .110], [.33, .096], [.39, .080], [.44, .058], [.475, .044], [.5, .032]];
+  const srt = (L) => L.slice().sort((a, b) => a[0] - b[0]);
+  const TOP = srt(D.top), BOT = srt(D.bot), HW = srt(D.hw);
   const X0 = -0.476, X1 = 0.5;
   // mouth line height along the head (mirrored exactly in the WGSL hbkMouthY)
-  const mouthY = x => { const t = clamp((x - 0.245) / 0.255, 0, 1); return -0.047 + 0.034 * (1 - pow(1 - t, 2.2)) - 0.008 * t * t * t; };
+  const MO = D.mouth, mouthY = x => { const t = clamp((x - MO.x0) / (0.5 - MO.x0), 0, 1); return MO.y0 + MO.rise * (1 - pow(1 - t, 2.2)) - 0.008 * t * t * t; };
   const prof = x => {
-    let T = cr(TOP, x) + 0.010 * exp(-(((x + 0.168) / 0.045) ** 2)); // hump under the dorsal fin
+    let T = cr(TOP, x) + D.hump.h * exp(-(((x - D.hump.x) / D.hump.w) ** 2)); // hump under the dorsal fin
     let B = cr(BOT, x), W = cr(HW, x);
     const y0 = B + 0.45 * (T - B);
     let k = 1;
@@ -74,14 +96,14 @@ function buildHumpback(M, low) {
     const [T, B, W, y0] = prof(x), c = cos(th), s = sin(th), e = s > 0 ? pTop(x) : pBot(x);
     let z = W * sgn(c) * pow(abs(c), 2 / e);
     let y = y0 + (s > 0 ? T - y0 : y0 - B) * sgn(s) * pow(abs(s), 2 / e);
-    const wh = sst(0.232, 0.27, x); // lips: lower jaw a little wider than the rostrum, a crease between them
+    const wh = sst(MO.x0 - 0.013, MO.x0 + 0.025, x); // lips: lower jaw a little wider than the rostrum, a crease between them
     if (wh > 0) {
       const d = y - mouthY(x), lower = sst(0.005, -0.005, d), g = exp(-((d / 0.0042) ** 2));
       z *= 1 + wh * (0.035 * lower - 0.025 * (1 - lower) - 0.05 * g);
       x -= 0.0035 * g * wh * sst(0.44, 0.5, x);
     }
     { // raised socket around the eye (fine lid wrinkles are in the shader)
-      const dx = x - 0.228, dy = (y + 0.034) * 1.2, g = exp(-(dx * dx + dy * dy) / (0.015 * 0.015));
+      const dx = x - D.eye.x, dy = (y - D.eye.y) * 1.2, g = exp(-(dx * dx + dy * dy) / (D.eye.r * D.eye.r));
       z *= 1 + 0.045 * g;
     }
     return [x, y, z];
@@ -174,8 +196,8 @@ function buildHumpback(M, low) {
 
   // pectoral flippers: ~1/3 of body length, scalloped leading edge, swept back and down
   for (const s of [1, -1]) {
-    const S0 = surf(0.165, thetaAtY(0.165, -0.08)); // root starts on the body surface, below and behind the eye
-    const root = [S0[0], S0[1], S0[2] * s], dir = nrm([-0.3, -0.43, 0.85 * s]), L = 0.3;
+    const FL = D.flipper, S0 = surf(FL.x, thetaAtY(FL.x, FL.y)); // root starts on the body surface, below and behind the eye
+    const root = [S0[0], S0[1], S0[2] * s], dir = nrm([FL.dir[0], FL.dir[1], FL.dir[2] * s]), L = FL.len;
     const spine = u => [root[0] + dir[0] * u * L - 0.055 * u * u, root[1] + dir[1] * u * L + 0.02 * u * u, root[2] + dir[2] * u * L];
     const f = u => {
       u *= 0.985;
@@ -193,9 +215,9 @@ function buildHumpback(M, low) {
   }
 
   // flukes: pointed swept tips, notch in the middle, serrated trailing edge (mirrored in WGSL hbkFlukeTE)
-  const SPAN = 0.22;
-  const xLE = s => -0.44 - 0.07 * pow(s, 1.6) - 0.03 * pow(s, 4);
-  const xTE = s => -0.52 - 0.022 * s * s * s + 0.03 * exp(-((s / 0.07) ** 2))
+  const SPAN = D.fluke.span, FDX = D.fluke.dx;
+  const xLE = s => FDX - 0.44 - 0.07 * pow(s, 1.6) - 0.03 * pow(s, 4);
+  const xTE = s => FDX - 0.52 - 0.022 * s * s * s + 0.03 * exp(-((s / 0.07) ** 2))
     - 0.0035 * sqrt(abs(sin(s * PI * 11))) * sst(0.12, 0.3, s) * sst(1, 0.84, s) - 0.0012 * sin(s * 97 + 1.3) * sst(0.1, 0.3, s);
   for (const sd of [1, -1]) {
     const f = s => {
@@ -208,12 +230,12 @@ function buildHumpback(M, low) {
 
   // dorsal fin: small and hooked, sitting on the hump
   {
-    const Tb = prof(-0.17)[0];
+    const DF = D.dorsal, Tb = prof(DF.x0 - 0.012)[0];
     const f = u => {
-      const o = [mix(-0.158, -0.198, pow(u, 1.25)), mix(Tb - 0.01, Tb + 0.026, u), 0];
-      return { o, c: nrm([1, 0.35 * u, 0]), t: [0, 0, 1], le: mix(0.05, 0.006, pow(u, 0.7)), te: mix(0.022, 0.006, u), th: mix(0.0085, 0.0022, u) };
+      const o = [mix(DF.x0, DF.x1, pow(u, 1.25)), mix(Tb - 0.01, Tb - 0.01 + DF.h, u), 0];
+      return { o, c: nrm([1, 0.35 * u, 0]), t: [0, 0, 1], le: mix(DF.chord, 0.006, pow(u, 0.7)), te: mix(0.022, 0.006, u), th: mix(0.0085, 0.0022, u) };
     };
-    wing(low ? 12 : 20, low ? 10 : 14, f, [-0.212, Tb + 0.03, 0], 0.75, 0.3);
+    wing(low ? 12 : 20, low ? 10 : 14, f, [DF.x1 - 0.014, Tb - 0.006 + DF.h, 0], 0.75, 0.3);
   }
   const build = m.build;
   m.build = function (t) { // blend fin-root normals into the body's, so fins and body read as one surface
@@ -230,6 +252,7 @@ function buildHumpback(M, low) {
 /* ==== END HUMPBACK GEOMETRY (JS) ==== */
 const HBK_WGSL = /*wgsl*/`
 // ==== BEGIN HUMPBACK SKIN (WGSL) ====
+${hbkConsts(HBK)}
 // Self-contained except for ss() and sat(), which index.html already defines (and the viewer defines too).
 // Everything works in the whale's model space: o = position before animation (x tail->snout, -0.5..0.5),
 // on = model-space normal, part = 0 tubercle · 1 flukes · 2 flippers · 3 dorsal · 4 body, fw = pixel footprint in model units.
@@ -241,27 +264,25 @@ fn hbkNoise(p: vec3f) -> f32 {
 }
 fn hbkFbm(p: vec3f) -> f32 { var a = .5; var s = 0.; var q = p; for (var i = 0; i < 4; i++) { s += a * hbkNoise(q); q = q * 2.03 + vec3f(17.1, 31.7, 5.3); a *= .5; } return s / .9375; }
 // mouth line height (same formula as mouthY in buildHumpback)
-fn hbkMouthY(x: f32) -> f32 { let t = clamp((x - .245) / .255, 0., 1.); return -.047 + .034 * (1. - pow(1. - t, 2.2)) - .008 * t * t * t; }
+fn hbkMouthY(x: f32) -> f32 { let t = clamp((x - HBK_M.x) / (.5 - HBK_M.x), 0., 1.); return HBK_M.y + HBK_M.z * (1. - pow(1. - t, 2.2)) - .008 * t * t * t; }
 // body half width (same keys as HW in buildHumpback, linear between them, same nose rounding)
 fn hbkHalfW(x: f32) -> f32 {
-  var K = array<vec2f, 16>(vec2f(-.476, .006), vec2f(-.45, .010), vec2f(-.42, .016), vec2f(-.38, .026), vec2f(-.32, .044), vec2f(-.24, .073),
-    vec2f(-.14, .098), vec2f(-.04, .115), vec2f(.06, .122), vec2f(.16, .120), vec2f(.25, .110), vec2f(.33, .096), vec2f(.39, .080),
-    vec2f(.44, .058), vec2f(.475, .044), vec2f(.5, .032));
-  var w = K[15].y;
-  for (var i = 0; i < 15; i++) { if (x <= K[i + 1].x) { w = mix(K[i].y, K[i + 1].y, clamp((x - K[i].x) / (K[i + 1].x - K[i].x), 0., 1.)); break; } }
+  var K = HBK_K;
+  var w = K[HBK_N - 1].y;
+  for (var i = 0; i < HBK_N - 1; i++) { if (x <= K[i + 1].x) { w = mix(K[i].y, K[i + 1].y, clamp((x - K[i].x) / (K[i + 1].x - K[i].x), 0., 1.)); break; } }
   if (x > .462) { w *= sqrt(max(0., 1. - pow((x - .462) / .038, 2.))); }
   return max(w, .004);
 }
 // fluke trailing edge x at span s = |z| / 0.22 (same as xTE in buildHumpback)
 fn hbkFlukeTE(s: f32) -> f32 {
-  return -.52 - .022 * s * s * s + .03 * exp(-pow(s / .07, 2.)) - .0035 * sqrt(abs(sin(s * 34.5575))) * ss(.12, .3, s) * ss(1., .84, s)
+  return HBK_FL.y - .52 - .022 * s * s * s + .03 * exp(-pow(s / .07, 2.)) - .0035 * sqrt(abs(sin(s * 34.5575))) * ss(.12, .3, s) * ss(1., .84, s)
     - .0012 * sin(s * 97. + 1.3) * ss(.1, .3, s);
 }
 // flipper coordinates: x = span 0 (root)..1 (tip), y = chord position, +1 leading edge .. -1 trailing edge
 fn hbkFlipUV(o: vec3f) -> vec2f {
-  let d = normalize(vec3f(-.3, -.43, .85)); let q = vec3f(o.x - .165, o.y + .08, abs(o.z) - .1146);
-  let u = clamp(dot(q, d) / .3, 0., 1.);
-  let sp = d * u * .3 + vec3f(-.055 * u * u, .02 * u * u, 0.);
+  let d = normalize(HBK_FD); let q = vec3f(o.x - HBK_F.x, o.y - HBK_F.y, abs(o.z) - HBK_F.z);
+  let u = clamp(dot(q, d) / HBK_F.w, 0., 1.);
+  let sp = d * u * HBK_F.w + vec3f(-.055 * u * u, .02 * u * u, 0.);
   let c = normalize(vec3f(1., 0., 0.) - d * d.x);
   let tipK = select(1., sqrt(max(.02, 1. - pow((u - .82) / .172, 2.))), u > .82);
   let ch = (.064 + .055 * ss(.14, 0., u) - .016 * ss(.45, .85, u)) * tipK;
@@ -276,7 +297,7 @@ fn hbkPleats(o: vec3f, on: vec3f) -> vec2f {
   let rg = ss(-.03, .08, o.x) * ss(.492, .468, o.x) * ss(-.1, -.42, on.y + .3 * (hbkNoise(o * vec3f(14., 9., 14.)) - .5));
   return vec2f(f, rg);
 }
-fn hbkEye(o: vec3f) -> f32 { return length(vec2f(o.x - .228, (o.y + .034) * 1.2)); }
+fn hbkEye(o: vec3f) -> f32 { return length(vec2f(o.x - HBE.x, (o.y - HBE.y) * 1.2)) / HBE.z; }
 
 // Pectoral flap for vsBig (kind 0, part 2). The flipper bends about a hinge OUTSIDE the body (|z|=.1402, y=-.0927, the
 // point where the flipper leaves the body); aux .40->.60 says how much of the swing a vertex follows, so the root that
@@ -296,7 +317,7 @@ fn hbkBodyH(o: vec3f, on: vec3f, fw: f32) -> f32 {
   var h = .0024 * (1. - (1. - 2. * pl.x) * (1. - 2. * pl.x)) * pl.y * ss(.0045, .0016, fw);
   // eye: raised socket, thick lid rim, bulging eyeball, wrinkles round it
   let e = hbkEye(o); let se = ss(.01, .04, abs(o.z));
-  let ang = atan2(o.y + .034, o.x - .228);
+  let ang = atan2(o.y - HBE.y, o.x - HBE.x);
   let ca = vec2f(cos(ang), sin(ang)) * 2.2;   // seamless around the eye
   let wa = hbkNoise(vec3f(ca, 2.)); let wb = hbkNoise(vec3f(ca * 2.3, 7.));
   h += se * (.0024 * exp(-pow(e / .018, 2.)) + .0018 * exp(-pow((e - .0084 - .0012 * (wa - .5)) / .0024, 2.)) + .0012 * sat(1. - pow(e / .0068, 2.))
@@ -333,9 +354,9 @@ fn hbkBump(n: vec3f, on: vec3f, o: vec3f, ox: vec3f, oy: vec3f, wx: vec3f, wy: v
 struct HbkSkin { alb: vec3f, gloss: f32, sv: f32 };
 // body skin (part 4); also blended onto the fin roots so fin and body read as one surface
 fn hbkBody(o: vec3f, on: vec3f, sd: f32, fw: f32, n1: f32, n2: f32, n3: f32) -> HbkSkin {
-  let DARK = vec3f(.017, .020, .027);
-  let GREY = vec3f(.075, .080, .088);
-  let WHITE = vec3f(.62, .63, .62);
+  let DARK = vec3f(.017, .02, .027);
+  let GREY = vec3f(.075, .08, .088);
+  let WHITE = vec3f(1);
   var r: HbkSkin;
   r.gloss = .42; r.sv = 0.;
   var alb = DARK * (.75 + .55 * n2) * (.9 + .2 * n3);
@@ -369,7 +390,7 @@ fn hbkBody(o: vec3f, on: vec3f, sd: f32, fw: f32, n1: f32, n2: f32, n3: f32) -> 
   alb = mix(alb, vec3f(.01, .01, .012), ss(.0086, .0073, e) * ss(.0058, .0068, e) * se);
   let eb = ss(.0068, .006, e) * se;
   alb = mix(alb, vec3f(.03, .031, .034) * (.85 + .3 * n3), eb);
-  let pu = length(vec2f((o.x - .228) / 1.5, (o.y + .034) * 1.25));
+  let pu = length(vec2f((o.x - HBE.x) / 1.5, (o.y - HBE.y) * 1.25)) / HBE.z;
   alb = mix(alb, vec3f(.005, .005, .006), ss(.0034, .0027, pu) * eb);
   r.gloss = mix(.42, .85, eb);
   let slit = ss(.0026, .001, abs(abs(o.z) - .0055 - (o.x - .32) * .1)) * ss(.316, .321, o.x) * ss(.346, .341, o.x) * ss(.5, .8, on.y);
@@ -378,9 +399,9 @@ fn hbkBody(o: vec3f, on: vec3f, sd: f32, fw: f32, n1: f32, n2: f32, n3: f32) -> 
   return r;
 }
 fn hbkSkin(o: vec3f, on: vec3f, part: i32, sd: f32, fw: f32) -> HbkSkin {
-  let DARK = vec3f(.017, .020, .027);
-  let GREY = vec3f(.075, .080, .088);
-  let WHITE = vec3f(.62, .63, .62);
+  let DARK = vec3f(.017, .02, .027);
+  let GREY = vec3f(.075, .08, .088);
+  let WHITE = vec3f(.871, .867, .855);
   let n1 = hbkFbm(o * vec3f(11., 15., 15.) + sd * 13.);
   let n2 = hbkFbm(o * vec3f(45., 55., 55.) + sd * 7. + 3.);
   let n3 = hbkNoise(o * 260. + sd * 5.);
@@ -395,7 +416,7 @@ fn hbkSkin(o: vec3f, on: vec3f, part: i32, sd: f32, fw: f32) -> HbkSkin {
     let up = vec3f(.016, .02, .031) * (.75 + .5 * n2);
     let under = mix(GREY * 1.4, WHITE * .75, ss(.45, .62, n1 + .2 * n2));
     alb = mix(under, up, ss(-.2, .25, on.y));
-    let s = abs(o.z) / .22;
+    let s = abs(o.z) / HBK_FL.x;
     let rim = ss(.007, .001, o.x - hbkFlukeTE(s));
     alb = mix(alb, WHITE * .7 * (.7 + .5 * n3), rim * .8);
     alb = mix(alb, GREY * 2., ss(.85, .98, s) * .4);
@@ -403,7 +424,7 @@ fn hbkSkin(o: vec3f, on: vec3f, part: i32, sd: f32, fw: f32) -> HbkSkin {
   } else if (part == 2) {
     // flippers: dark mottled top, white underside, white knobbed leading edge
     let uv = hbkFlipUV(o);
-    let topC = mix(vec3f(.04, .043, .05) * (.8 + .4 * n2), WHITE * .6, ss(.6, .78, n1 + .25 * (n2 - .5)) * .5);
+    let topC = mix(vec3f(0) * (.8 + .4 * n2), WHITE * .6, ss(.6, .78, n1 + .25 * (n2 - .5)) * .5);
     let undC = mix(WHITE * (.8 + .25 * n2), vec3f(.06), ss(.62, .72, n1) * .6);
     alb = mix(undC, topC, ss(-.25, .25, on.y));
     let edge = ss(.62, .97, uv.y);
