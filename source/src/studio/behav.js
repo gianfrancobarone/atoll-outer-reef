@@ -263,6 +263,7 @@
       callRow('Call it now');
       h('Its loop'); depthRow(); pathNote();
       h('Swimming'); bigRow(gi, 3, 'Speed (m/s)', 0.3, 4, 0.05);
+      h('Size (each one round it: 11% either way)'); bigRow(gi, 0, 'Average length (m; on its next pass)', 2, 9, 0.05);
       h('Between passes'); bigRow(gi, 9, 'Pause, least (s)', 0, 300, 1); bigRow(gi, 10, 'Pause, most (s)', 0, 600, 1);
     } else if (kOf(k) === 'r') {
       const n = rOf(k);
@@ -270,6 +271,8 @@
         const bi = BI[n];
         p(n === 'whale' ? 'The humpback cow and her calf live out over deep water (the floor 100 m down or more). Now and then, while you are out there, she comes by: a long straight pass that starts some 150 m away, goes by you and on as far again; her calf keeps at her side. They pass near wherever you are, so these are her rules, not a path.' : 'The blue marlin lives out over deep water. Now and then, while you are out there, it comes by: a long straight pass that starts some 150 m away and goes by you (it also hunts the sardines). These are its rules, not a path.');
         callRow('Call it now');
+        h('Size (each one round it: 11% either way)'); bigRow(bi, 0, `Average length (m; on its next pass${n === 'whale' ? ', a lone adult 8% longer' : ''})`, n === 'whale' ? 5 : 1, n === 'whale' ? 25 : 6, 0.05);
+        if (n === 'whale' && CALF >= 0) bigRow(CALF, 0, 'Her calf\'s length (m)', 1, 10, 0.05);
         h('The pass'); bigRow(bi, 3, 'Speed (m/s)', 0.3, 8, 0.05); bigRow(bi, 4, 'Half its length (m)', 40, 400, 5);
         bigRow(bi, 5, 'Depth (m)', 2, 60, 0.5, -1); bigRow(bi, 6, 'Depth swing (m)', 0, 15, 0.1);
         h('How near it comes'); bigRow(bi, 7, 'Nearest, least (m)', 0, 120, 1); bigRow(bi, 8, 'Nearest, most (m)', 0, 160, 1);
@@ -280,6 +283,7 @@
         p('A sardine school turns up now and then while you are out over deep water, drifting in towards you from farther out to sea. These are its rules (where one is now: the views below). On High and Low it has as many fish as that detail level allows unless set here.');
         callRow('A school now');
         h('The school'); b.append(row('Fish', () => R.count ?? D.nsard, (v) => set('count', Math.max(100, Math.round(v))), 500, 40000, 100, false));
+        b.append(row('Average size (x; each fish round it, 11% either way)', () => R.size ?? 1, (v) => set('size', r2(v)), 0.2, 4, 0.01));
         b.append(row('Radius (m)', () => R.radius ?? 7, (v) => set('radius', r2(v)), 2, 25, 0.1)); b.append(row('Depth (m)', () => R.depth ?? 18, (v) => set('depth', r2(v)), 3, 60, 0.5));
         h('Rising and falling'); b.append(row('Height (m)', () => (R.bob || [0, 20])[0], (v) => { R.bob = [r2(v), (R.bob || [0, 20])[1]]; changed(); }, 0, 10, 0.1));
         b.append(row('Seconds per rise and fall', () => (R.bob || [0, 20])[1], (v) => { R.bob = [(R.bob || [0, 20])[0], Math.max(1, r2(v))]; changed(); }, 2, 120, 1));
@@ -292,6 +296,7 @@
           callRow('One in front of you');
           h('Where'); b.append(row('Chance a square has one', () => R.chance ?? 0.4, (v) => set('chance', r2(v)), 0, 1, 0.01)); b.append(row('Only where the floor is deeper than (m)', () => R.floor ?? 154, (v) => set('floor', r2(v)), 100, 400, 1));
           b.append(row('Height over the floor (m)', () => R.height ?? 2.5, (v) => set('height', r2(v)), 0.5, 20, 0.1));
+          h('Size'); b.append(row('Average size (x; each one round it, 11% either way)', () => R.size ?? 1, (v) => set('size', r2(v)), 0.2, 4, 0.01));
           h('Swimming'); b.append(row('Loop radius (m)', () => R.radius ?? 9, (v) => set('radius', r2(v)), 1, 30, 0.1)); b.append(row('Speed (m/s)', () => R.speed ?? 0.12, (v) => set('speed', r2(v)), 0.02, 1, 0.01));
         } else if (n === 'lanternfish') {
           p('Lanternfish hang in shoals in the dark water below the reef: the water round you is cut into 40 m cells, and a cell may hold a shoal, each fish on a small loop of its own. They come and go with where you are: these are their rules. They show at once.');
@@ -301,6 +306,7 @@
           h('A shoal'); b.append(row('Fish in it (up to 24)', () => R.count ?? 24, (v) => set('count', Math.max(1, Math.min(24, Math.round(v)))), 1, 24, 1));
           b.append(row('Loops, least radius (m)', () => pair('radius', 0, [2.5, 7.5]), (v) => setPair('radius', 0, r2(v), [2.5, 7.5]), 0.3, 20, 0.1)); b.append(row('Loops, most radius (m)', () => pair('radius', 1, [2.5, 7.5]), (v) => setPair('radius', 1, r2(v), [2.5, 7.5]), 0.3, 30, 0.1));
           b.append(row('Speed (rad/s round the loop)', () => R.speed ?? 0.15, (v) => set('speed', r2(v)), 0.02, 1, 0.01));
+          b.append(row('Average size (x; each fish round it, 11% either way)', () => R.size ?? 1, (v) => set('size', r2(v)), 0.2, 4, 0.01));
         } else {
           p('Crystal jellies (High detail only) drift in the upper water, never near rock or sand: the water round you is cut into 30 m columns, and a column may hold a group: one, two or three, or now and then a swarm. They come and go with where you are: these are their rules. They show at once.');
           callRow('Some in front of you');
@@ -318,6 +324,7 @@
         b.append(row('Dolphins, least', () => pair('pod', 0, [10, 16]), (v) => rp('pod', 0, Math.max(1, v), [10, 16]), 1, 40, 1, false)); b.append(row('Dolphins, most', () => pair('pod', 1, [10, 16]), (v) => rp('pod', 1, Math.max(1, v), [10, 16]), 1, 40, 1, false));
         b.append(row('Calves, least', () => pair('calves', 0, [2, 2]), (v) => rp('calves', 0, v, [2, 2]), 0, 10, 1, false)); b.append(row('Calves, most', () => pair('calves', 1, [2, 2]), (v) => rp('calves', 1, v, [2, 2]), 0, 10, 1, false));
         p(pod[0] ? `Now: ${pod[0]} dolphins, ${pod[1]} of them calves (picked again from the ranges when they change).` : 'The pod is there on High detail only.');
+        b.append(row('Average size (x; each one round it, 11% either way; when the pod is picked again)', () => R.size ?? 1, (v) => set('size', r2(v)), 0.2, 4, 0.01));
         h('The patrol'); b.append(row('Ring: beyond the reef edge (m)', () => R.ring ?? 50, (v) => set('ring', r2(v)), 0, 200, 1));
         b.append(row('Depth (m)', () => R.depth ?? 2.8, (v) => set('depth', r2(v)), 1, 20, 0.1)); b.append(row('Speed (m/s)', () => R.speed ?? 1.5, (v) => set('speed', r2(v)), 0.5, 6, 0.05));
         h('Between passes'); b.append(row('Least (s)', () => pair('gap', 0, [60, 150]), (v) => setPair('gap', 0, r2(v), [60, 150]), 0, 600, 1)); b.append(row('Most (s)', () => pair('gap', 1, [60, 150]), (v) => setPair('gap', 1, r2(v), [60, 150]), 0, 900, 1));
@@ -327,11 +334,13 @@
       p(`Blacktip ${j + 1}: ${ROLE[j]}. ${j >= 3 ? 'The game has 3 to 5 blacktips: this one only on visits with ' + (j + 1) + ' or more. ' : ''}Its path is the game's own, fixed (the same every visit): it swims round it, each waypoint at its own depth${got(k).path2 ? ', and where it meets its figure-eight (green) it takes it by the chance below' : ''}${got(k).rise ? '; now and then it rises until its fin cuts the surface' : ''}. Its pace still changes a little, and it sprints now and then.`);
       h('Path'); depthRow(); pathNote();
       h('Swimming'); b.append(row('Pace (m/s)', () => got(k).speed ?? df.speed, (v) => { ent(k).speed = r2(v); changed(); }, 0.2, 2.5, 0.05));
+      h('Size'); b.append(row('Average size (x 3.8 m; 11% either way; next visit)', () => got(k).size ?? 1, (v) => { ent(k).size = r2(v); changed(); }, 0.2, 3, 0.01));
     } else if (kOf(k) === 'm') {
       p(`Manta ${j + 1} of the 5 circles the game picks from (1 or 2 each visit). An edited one swims its own loop instead of its circle.`);
       h('Path'); depthRow(); pathNote();
       h('Swimming'); b.append(row('Speed (m/s)', () => got(k).speed ?? df.speed, (v) => { ent(k).speed = r2(v); changed(); }, 0, 4, 0.05));
       bobRows('Rising and falling', 'Rises per lap');
+      h('Size'); b.append(row(`Average size (x ${MANTA_C[j][6]} m across; 11% either way; next visit)`, () => got(k).size ?? 1, (v) => { ent(k).size = r2(v); changed(); }, 0.2, 3, 0.01));
     } else {
       const s = S[j], sp = spOf(j);
       p(`${typeOf(j) === 'school' ? 'A big school: it swims round its path.' : 'A ' + (typeOf(j) === 'clownfish' ? 'clownfish pair at its anemone' : 'cloud over the coral') + ': it grazes round a point.'} ${sp ? `On Ultra these are ${sp.name}; on Low and High the old ${KIND[s[7]]} fish.` : `The old ${KIND[s[7]]} fish, at every detail level.`} School ${j}.`);
@@ -340,6 +349,13 @@
       else b.append(row('Fish in the school', () => (SCHB[j] && SCHB[j].count != null ? SCHB[j].count : s[4]), (v) => { ent(k).count = Math.max(1, Math.round(v)); changed(true); }, 1, Math.max(60, s[4] * 3), 1, false));
       if (isCopy(j)) p(`A copy of ${typeOf(j)} ${(FISH.get(nameOf(k)) || []).indexOf('s:' + srcOf(j)) + 1} (school ${srcOf(j)}): the same fish${spOf(j) ? ' (on Ultra ' + spOf(j).name + ')' : ''}, wherever you put it. Move it: ${isGraze(k) ? 'drag its grazing point' : 'Shift+drag a waypoint to move the whole path'}.`);
       b.append(row('Spread (x)', () => got(k).spread ?? 1, (v) => { ent(k).spread = v; changed(); }, 0.2, 4, 0.05));
+      // (how much its fish differ from one another, shape and colours (on Ultra): 1 as in nature, 0 all alike, more
+      // than 1 beyond nature, to see it; times the whole game's, ?vary= in the address)
+      b.append(row('Fish differ (x)', () => got(k).vary ?? 1, (v) => { ent(k).vary = r2(v); changed(); }, 0, 6, 0.05));
+      // (on Ultra: the school's average fish size, times the species' (the fish editor's), and how widely the sizes
+      // spread round it: a normal distribution, its st. dev. as a share of the size, times the species' vary)
+      b.append(row('Average size (x)', () => got(k).size ?? 1, (v) => { ent(k).size = r2(v); changed(); }, 0.1, 4, 0.01));
+      b.append(row('Size spread (st. dev., 0.11 = 11%)', () => got(k).sdev ?? 0.11, (v) => { ent(k).sdev = +v.toFixed(3); changed(); }, 0, 0.5, 0.005));
       h(isGraze(k) ? 'Grazing point' : 'Path');
       if (isGraze(k)) {
         const g = () => got(k).graze || [s[0], s[1], s[2], s[3]];

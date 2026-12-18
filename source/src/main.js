@@ -50,7 +50,7 @@ const tMap = tex(512, 512, 'rgba8unorm', TU.TEXTURE_BINDING | TU.COPY_DST);
 const tCloud = tex(CLW, CLH, HDR, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING);
 
 // the uniforms (struct G in shaders.js): 60 floats of camera, sun and settings, 8 of torch, 12 per big swimmer
-const SCO = 68 + BIGS.length * 12, DVO = SCO + 8, MTO = DVO + 8, WKO = MTO + 24, SPO = WKO + 196, BTO = SPO + 768, RLO = BTO + 48, UBN = RLO + 12, UB = new Float32Array(UBN), UBS = new Float32Array(UBN); // SCO: the sardine school
+const SCO = 68 + BIGS.length * 12, DVO = SCO + 8, MTO = DVO + 8, WKO = MTO + 24, SPO = WKO + 196, BTO = SPO + 768, RLO = BTO + 48, UBN = RLO + 16, UB = new Float32Array(UBN), UBS = new Float32Array(UBN); // SCO: the sardine school
 const ubo = device.createBuffer({ size: UBN * 4, usage: BU.UNIFORM | BU.COPY_DST }), uboS = device.createBuffer({ size: UBN * 4, usage: BU.UNIFORM | BU.COPY_DST });
 const WT = new Float32Array(4), uboW = device.createBuffer({ size: 16, usage: BU.UNIFORM | BU.COPY_DST });
 
@@ -547,6 +547,11 @@ function schoolsSet() {
     (SCHE || (SCHE = new Map())).set(Math.fround(s[0]) * 7919 + Math.fround(s[2]), E);   // (Wd.fish holds the home as float32)
   }
   REEF.edSchool = SCHE ? (x, z) => SCHE.get(x * 7919 + z) : null;
+  // (each school's fish (Behaviours), by their home point: how much they differ in shape and colours (vary), their
+  // average size (size, times the species') and how widely their sizes spread round it (sdev, a fraction: 0.11 = 11%))
+  const SCHV = new Map();
+  for (const j in SCHB) { const b = SCHB[j]; if (b && S[j] && (b.vary != null || b.size != null || b.sdev != null)) SCHV.set(Math.fround(S[j][0]) * 7919 + Math.fround(S[j][2]), { vary: b.vary, size: b.size, sdev: b.sdev }); }
+  REEF.schOf = SCHV.size ? (x, z) => SCHV.get(x * 7919 + z) : null;
   // (the copies (SCHX): on Ultra the species of the school each copies, by their home points)
   REEF.alias = null;
   for (const r of S) if (r.of != null && S[r.of]) (REEF.alias || (REEF.alias = new Map())).set(Math.fround(r[0]) * 7919 + Math.fround(r[2]), [Math.fround(S[r.of][0]), Math.fround(S[r.of][2])]);
@@ -667,7 +672,7 @@ function mantasSet() {
     if (!b || !m || !(b.path || b.path2 || b.speed != null || b.bob)) continue;
     const v = b.speed ?? abs(m[5]) * m[3] * 0.884, rT = turnR('manta', v), E = mkLoop(b.path && b.path.length >= 3 ? b.path : mantaLoop(m), rT); E.rT = rT;
     twoSet(E, b.path2, b.swap, +i + 50);
-    Object.assign(E, { i: +i, v, bobA: b.bob ? b.bob[0] : 2.5, bobN: b.bob ? b.bob[1] : 2, ph: schHash(+i + 0.9) * 1000, phb: m[7], sz: m[6] });
+    Object.assign(E, { i: +i, v, bobA: b.bob ? b.bob[0] : 2.5, bobN: b.bob ? b.bob[1] : 2, ph: schHash(+i + 0.9) * 1000, phb: m[7], sz: mantaSz(+i) });
     (MTE || (MTE = new Map())).set(Math.fround(m[0]) * 7919 + Math.fround(m[2]), E);
   }
 }
@@ -991,9 +996,13 @@ function startPass(i, t, x0, z0, dx, dz, h, y) {
   // no two alike. Whales: two times in five a cow (10% either way) with her calf, otherwise a lone adult of 12-16 m.
   // The marlin: 20% either way in length, 5% in girth. The grey reef shark: 10% either way in length, and 20% stockier
   // than a blacktip, 10% either way (1.08-1.32), the two drawn apart: no two alike
-  if (b[1] === 0) { SW[o + 11] = rnd() < 0.4 ? 1 : 0; SW[o + 10] = SW[o + 11] ? b[0] * rr(0.9, 1.1) : rr(12, 16); SW[o + 12] = 1; }
-  else if (b[1] === 4) { SW[o + 11] = 0; SW[o + 10] = b[0] * rr(0.9, 1.1); SW[o + 12] = 1.2 * rr(0.9, 1.1); }
-  else { SW[o + 11] = 0; SW[o + 10] = b[0] * rr(0.8, 1.2); SW[o + 12] = rr(0.95, 1.05); }
+  // (now: its length b[0], 14/13 of it for a lone whale, times its creature's size (fish editor) and a draw, 11% either
+  // way at the default (bivSize); the marlin's girth 3%, the grey reef shark's 1.2 times, 6%, both times its vary. A new
+  // seed for its looks (BSD), and the calf's with her)
+  const bk = BIVB[b[1]], gz = () => 1 + bivK(bk) * gaussJS() * (b[1] === 4 ? 0.06 : 0.03); BSD[i] = rnd();
+  if (b[1] === 0) { SW[o + 11] = rnd() < 0.4 ? 1 : 0; SW[o + 10] = b[0] * (SW[o + 11] ? 1 : 14 / 13) * bivSize(bk); SW[o + 12] = 1; BIGS.forEach((f, j) => { if (f[11] === i) { BSD[j] = rnd(); BFS[j] = bivSize(bk); } }); }
+  else if (b[1] === 4) { SW[o + 11] = 0; SW[o + 10] = b[0] * bivSize(bk); SW[o + 12] = 1.2 * gz(); }
+  else { SW[o + 11] = 0; SW[o + 10] = b[0] * bivSize(bk); SW[o + 12] = gz(); }
 }
 // A new pass of leader i past the camera: roughly along the slope (across the line to the atoll's centre), on its
 // seaward side. Four tries at a heading; it happens only if all of it is over water at least 105 m deep, and (while
@@ -1248,7 +1257,7 @@ function newSchool(called) {
   SC[0] = 1; SC[1] = sx; SC[2] = sz; SC[3] = tx; SC[4] = tz; SC[5] = called ? min(F[CY], -10) : -(RS.depth ?? 18); SC[6] = F[TIME]; SC[7] = rnd(); SC[8] = rnd() < 0.5 ? 1 : 0;
   // called up in developer mode, its marlin (if it has one) is there at once
   const o = MARLIN_I * SWN;
-  if (called && SC[8]) { SW[o] = 3; SW[o + 8] = 0; SW[o + 10] = BIGS[MARLIN_I][0] * rr(0.8, 1.2); SW[o + 12] = rr(0.95, 1.05); huntStart(); }
+  if (called && SC[8]) { SW[o] = 3; SW[o + 8] = 0; SW[o + 10] = BIGS[MARLIN_I][0] * bivSize('marlin'); SW[o + 12] = 1 + 0.03 * bivK('marlin') * gaussJS(); BSD[MARLIN_I] = rnd(); huntStart(); }
 }
 function school() {
   const t = F[TIME];
@@ -1258,7 +1267,7 @@ function school() {
   const o = MARLIN_I * SWN;
   if (SW[o] === 3 && !(SC[0] && SC[8])) { SW[o] = 0; SW[o + 7] = t + 30; }
   if (SC[0] && SC[8] && !SW[o] && hypot(schoolX() - F[CX], schoolZ() - F[CZ]) > 260) {
-    SW[o] = 3; SW[o + 8] = 0; SW[o + 10] = BIGS[MARLIN_I][0] * rr(0.8, 1.2); SW[o + 12] = rr(0.95, 1.05); huntStart();
+    SW[o] = 3; SW[o + 8] = 0; SW[o + 10] = BIGS[MARLIN_I][0] * bivSize('marlin'); SW[o + 12] = 1 + 0.03 * bivK('marlin') * gaussJS(); BSD[MARLIN_I] = rnd(); huntStart();
   }
   if (SW[o] === 3) hunt(t, F[DT]);
   // the trail the sardines shy from: where the hunting marlin was, kept every 0.1 s for 3.2 s and read back in between
@@ -1369,7 +1378,7 @@ function swimmers() {
       KS[i] += (clamp(k, -0.5, 0.5) - KS[i]) * (1 - exp(-F[DT] * 2));
     }
     const h = sqrt(tx * tx + tz * tz) || 1, x = F[BX] - tz / h * b[12], y = F[BY] + b[13], z = F[BZ] + tx / h * b[12];
-    const sz = b[11] < 0 ? SW[L * SWN + 10] || b[0] : b[0];
+    const sz = b[11] < 0 ? SW[L * SWN + 10] || b[0] : b[0] * BFS[i];
     // the tail's phase: a beat for every `stride` body lengths actually swum since the last frame
     const p = i * 4, dt = F[DT], mv = PH[p + 3] ? hypot(x - PH[p], y - PH[p + 1], z - PH[p + 2]) : 0;
     PH[p + 3] = 1; PH[p] = x; PH[p + 1] = y; PH[p + 2] = z;
@@ -1378,7 +1387,7 @@ function swimmers() {
     UB[o] = x; UB[o + 1] = y; UB[o + 2] = z; UB[o + 3] = sz;
     UB[o + 4] = tx; UB[o + 5] = ty; UB[o + 6] = tz; UB[o + 7] = SW[L * SWN] === 3 ? 0 : clamp(KS[i] * sz, -1.2, 1.2); // (w: the bend, curve() in shaders.js)
     // w: the marlin's and the grey reef shark's girth; a whale's strokes, a calf's smaller (60%)
-    UB[o + 8] = b[1]; UB[o + 9] = phPack(PHS[i], ef); UB[o + 10] = i * 0.137; UB[o + 11] = b[1] ? SW[L * SWN + 12] || 1 : b[11] >= 0 ? 0.6 : 1;
+    UB[o + 8] = b[1]; UB[o + 9] = phPack(PHS[i], ef); UB[o + 10] = BSD[i]; UB[o + 11] = b[1] ? SW[L * SWN + 12] || 1 : b[11] >= 0 ? 0.6 : 1;
     if (i === 0) {
       const dx = x - F[CX], dy = y - F[CY], dz = z - F[CZ], d = sqrt(dx * dx + dy * dy + dz * dz) || 1;
       F[WHD] = d; F[WHP] = (dx * F[RX] + dz * F[RZ]) / d;
@@ -1700,7 +1709,8 @@ function wakeUB() {
     }
     return true;
   };
-  const add = (M, X, iX, y, dir) => BT.push({ M, X, nM: M.length / 2, nX: X ? X.length / 2 : 0, iX, y, sp: rr(0.6, 0.8) * (1 + rnd() * 0.2), vw: rr(0, TAU), L: rr(3.4, 4.2),
+  const add = (M, X, iX, y, dir) => BT.push({ M, X, nM: M.length / 2, nX: X ? X.length / 2 : 0, iX, y, sp: rr(0.6, 0.8) * (1 + rnd() * 0.2), vw: rr(0, TAU), L: 3.8 * BIV.shark.size * bivDraw('shark'), // (3.8 m, 11% either way at the default: bivDraw)
+   
     s: rr(0, M.length / 2), onX: false, ph: rr(0, 99), K: 0, tx: 1, tz: 0, on: 0, dir, role: btRole });
   // one edited in the studio (BTB, shaders.js): its own loop through its waypoints, a point every 0.5 m, each with its
   // depth (Y: it swims up and down along it), no figure-eight, no surfacing
@@ -1730,7 +1740,7 @@ function wakeUB() {
     const marks = (L, d0, n, step) => (L.SP ? L.SP.map(([f, c]) => [((((f * L.L - d0) % L.L) + L.L) % L.L) / step, c]).filter((q) => q[0] < n) : null);
     const VM = share(E, a0, nM, E.L / nM), SM = marks(E, a0, nM, E.L / nM);
     const VX = E.B ? share(E.B, E.jb, X.length / 2, E.B.L / (X.length / 2 - 1)) : null, SX = E.B ? marks(E.B, E.jb, X.length / 2, E.B.L / (X.length / 2 - 1)) : null;
-    add(M, X, 0, ys / nM, 1); Object.assign(BT[BT.length - 1], { Y, YX, ed: true, pX: E.B ? E.sw : 0, Xloop: !!E.B, shallow: !!e2.rise, VM, VX, SM, SX });
+    add(M, X, 0, ys / nM, 1); BT[BT.length - 1].L *= e.size ?? 1; Object.assign(BT[BT.length - 1], { Y, YX, ed: true, pX: E.B ? E.sw : 0, Xloop: !!E.B, shallow: !!e2.rise, VM, VX, SM, SX });
   };
   const make = (i) => {
     btRole = i;
@@ -1850,7 +1860,7 @@ const SHB = new Float32Array((nShark + 1) * 8); let nBT = 0; // (nBT: how many a
 // developer mode, F: a blacktip called up to circle you at the surface (20 m round, its centre 24 m ahead, so it passes
 // 4 m in front of you), wherever you are. F again: the same, rising and sinking as the 3rd does round the lagoon;
 // again: gone (C sends it away too). on: 0 off, 1 at the surface all the way round, 2 rising and diving
-const SFC = { on: 0, x: 0, z: 0, a: 0, L: 3.8, ph: 0 };
+const SFC = { on: 0, x: 0, z: 0, a: 0, L: 3.8 * BIV.shark.size * bivDraw('shark'), ph: 0 };
 function callSurf() {
   SFC.on = (SFC.on + 1) % 3; SFC.a = 0; wkReset();
   if (SFC.on === 1) { const h = hypot(F[FX], F[FZ]) || 1; SFC.x = F[CX] + F[FX] / h * 24; SFC.z = F[CZ] + F[FZ] / h * 24; SFC.a = 20 * Math.atan2(F[CZ] - SFC.z, F[CX] - SFC.x); }
@@ -1977,6 +1987,7 @@ function deepUB() {
   const D = RULES.dragonfish, L = RULES.lanternfish, o = RLO;
   UB[o] = D.chance ?? 0.4; UB[o + 1] = D.floor ?? 154; UB[o + 2] = D.height ?? 2.5; UB[o + 3] = D.radius ?? 9;
   UB[o + 4] = D.speed ?? 0.12; UB[o + 5] = L.chance ?? 0.45; UB[o + 6] = L.depth ?? 150; UB[o + 7] = L.clear ?? 10;
+  UB[o + 12] = D.size ?? 1; UB[o + 13] = L.size ?? 1; UB[o + 14] = RULES.sardines.size ?? 1; // (their average sizes, from the Behaviours)
   UB[o + 8] = min(24, L.count ?? 24); UB[o + 9] = (L.radius || [2.5, 7.5])[0]; UB[o + 10] = (L.radius || [2.5, 7.5])[1] - (L.radius || [2.5, 7.5])[0]; UB[o + 11] = L.speed ?? 0.15;
 }
 function jellies() {
@@ -2130,7 +2141,8 @@ function dlpPod() {
       su = rr(-5, 5); sw = rr(-2.5, 2.5); if ((su * su) / 25 + (sw * sw) / 6.25 > 1) continue;
       if (DOL.every((d) => d.calf || hypot(d.su - su, d.sw - sw) > 1.8)) break;
     }
-    DOL.push({ calf, cs: i % 2 ? 1 : -1, mom: calf ? (rnd() * (NDL - NCALF)) | 0 : -1, L: calf ? rr(0.85, 1) : rr(1.8, 2.1), seed: rnd(), su, sw, sy: rr(-0.7, 0.7), wph: rr(0, TAU),
+    DOL.push({ calf, cs: i % 2 ? 1 : -1, mom: calf ? (rnd() * (NDL - NCALF)) | 0 : -1, L: (calf ? rr(0.85, 1) : 1.95 * bivDraw('dolphin')) * BIV.dolphin.size * (RULES.dolphins.size ?? 1), seed: rnd(), // (an adult 1.95 m, 11% either way at the default)
+      su, sw, sy: rr(-0.7, 0.7), wph: rr(0, TAU),
       x: 0, y: -3, z: 0, hx: 1, hz: 0, v: 1.5, vy: 0, turn: 0, pit: 0, kv: 0, ph: rr(0, TAU), br: 0, bs: -1, prep: 0, prepT: 0,
       J: null, jt: 0, jx: 0, jy: 0, jz: 0, jhx: 1, jhz: 0, jNext: 0, att: 0, at: 0, aim: 0, ang: 0, rr: 16 });
   }

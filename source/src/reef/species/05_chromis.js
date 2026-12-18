@@ -32,7 +32,9 @@
 // the edges; clear bluish fins with a greenish dorsal; big dark eye in a pale ring. Strong shimmer (shifts with the angle).
 fn rfChromisBody(q: vec2f, sd: f32, n: f32) -> vec3f {
   var alb = mix(vec3f(.5, .8, 1.), vec3f(.18, .761, .494), ss(-.08, .05, q.y));        // sky blue below, green above
-  alb = mix(alb, vec3f(.2, .6, 1.), ss(.12, .19, q.y + .03 * sin(q.x * 9.)) * .6);     // blue along the back
+  // blue along the back (each fish's own, rfPN: its edge higher or lower, its wave shifted)
+  let bb = .01 * rfPN(sd, 1.);
+  alb = mix(alb, vec3f(.2, .6, 1.), ss(.12 + bb, .19 + bb, q.y + .03 * sin(q.x * 9. + 1.5 * rfPN(sd, 2.))) * .6);
   alb = mix(alb, vec3f(.25, .55, 1.), ss(.3, .45, q.x) * .55);                          // bluish head
   // scale rows catch the light: brighter edges
   let su = q * vec2f(70., 52.); let row = floor(su.y); let sx = su.x + row * .5;
@@ -67,7 +69,7 @@ fn rf_chromisBA(part: i32, q: vec2f, sd: f32, fw: f32) -> RfMat {
   var m = rf_chromis(part, q, sd, fw);
   if (part == 0) {
     m.alb = mix(m.alb, m.alb * vec3f(.8, .95, 1.1), .5);
-    let sp = length((q - vec2f(.2248, -.0813)) * vec2f(1.8, 1.));   // (at the pectoral fin's base, moved with it)
+    let sp = length((q - vec2f(.2248, -.0813)) * vec2f(1.8, 1.)) / max(.3, 1. + .15 * rfPN(sd, 4.));   // (at the pectoral fin's base, moved with it; its size each fish's own)
     m.alb = mix(m.alb, vec3f(.02, .03, .05), ss(.022, .014, sp));
     m.sv *= 1. - ss(.022, .014, sp);
   }

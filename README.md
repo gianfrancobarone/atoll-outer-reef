@@ -249,6 +249,13 @@ on Ultra detail only; in the studio they are always on.
 
 ### Later
 
+- **Mods without rebuilding**: the game reads the studio's work itself at load, so anyone can share an edited reef or
+  fish: a `mods/` folder next to `index.html` with `behaviours.json` (the studio's download as it is) and one file
+  per edited fish (`mods/fish/<id>.json`: shape, look, size and vary as data, the colour shader as text, compiled at
+  load); no folder or no file: the defaults; a file from another version: skipped, with a note. A folder can only be
+  read on the website or a local server, so also a "Load mods" in the menu to pick or drop the files when opened
+  from disk (kept in the browser until cleared). The fish editor's export becomes such a file, and in Chrome the
+  studio can save straight into the folder.
 - **Fish sizes as in real schools**: today every size is drawn evenly over its range (reef fish within ±20% of the
   species' middle size, each group ±12%; the game's schools ±20%; blacktips 3.4-4.2 m), so a fish at either end is as
   common as an average one. Instead: within a group, a normal spread round the group's size, narrow (about 7%) and cut
@@ -340,30 +347,55 @@ Some easy first tweaks:
 
 ## Changelog
 
-### v1.3 (in progress, the `v1.3` branch)
+### v1.3
 
 Since v1.2 (commit `705c04f`):
 
 - **The studio** (`studio.html`, with the game in the middle and four tabs round it):
   - **Fish editor:** every reef fish species and every big creature (blacktip and grey reef shark, dragonfish, blue
-    marlin, humpback, spinner dolphin, manta ray), shaped in side, top and front views with handles wherever a part
-    shows, their colours, look and shader live. Every mouth is editable, read by both the shader and the mesh (the reef
-    fish's lips can be raised in the mesh too). A reference photo can sit behind each view to draw over. Export gives the
-    changes as a file to bring into the source.
+    marlin, humpback, spinner dolphin, manta ray) and, new, the **sardine** of the sardine ball, shaped in side, top and
+    front views with handles wherever a part shows, their colours, look and shader live. Every mouth is editable, read
+    by both the shader and the mesh; the reef fish also have their gill covers (one shared edge), the eye's dome and
+    pupil, and **painted strokes** (soft or sharp, any opacity) as their own look group. A reference photo can sit
+    behind each view to draw over. Export gives the changes as a file to bring into the source.
   - **Fish viewer:** any species alone or as a school, tried live.
   - **Sound editor:** the game's sounds tuned by ear.
   - **Behaviours:** the paths and settings of every swimmer (reef fish schools, blacktips, mantas, the grey reef shark,
     and the rules of the whales, marlin, sardines, dolphins and deep fish): waypoints from above, depths from the side,
-    a second path with a chance to switch to it, clones of reef fish schools; downloaded as a file for the source.
+    a second path with a chance to switch to it, clones of reef fish schools, a speed of its own at any waypoint and,
+    for blacktips, a chance to sprint there. Bends too tight for the swimmer show orange or red, with the line it will
+    really swim. Downloaded as a file for the source; a saved download no longer brings back values the game has since
+    changed.
 - **Reef fish species on Ultra:** the old reef fish replaced by ten species, each with its own shape, colours and
   swimming: tang, yellow tang, anthias, fusilier, chromis, goatfish, scad, naso, barracuda and, new, the **bigeye
-  trevally**, milling in the two big schools off the reef edge.
+  trevally**, milling in the two big schools off the reef edge. Most reshaped and recoloured in the fish editor, as are
+  the manta (black and white, a shorter tail) and the humpback.
+- **Swimming like real animals:**
+  - every edited path is eased to the tightest turn the animal can make at its speed (about a body length at least),
+    and the change between two loops is blended: no more turning on the spot;
+  - the blacktips' figure-eights redrawn so their loops meet running together; they slow into bends too tight for
+    their pace;
+  - the big fish's tails work harder as they speed up (wider strokes) and glide as they slow;
+  - a fast predator scatters the reef fish from further off.
+- **The reef:**
+  - on High and Ultra, corals, sponges and big rocks fade between their detail levels instead of switching, small
+    rocks grow in far off (91-130 m) and rubble is drawn further;
+  - the inner reef lighter to draw: corals and sponges, and the carpets of small soft corals, at 30% of before
+    (`?corals=` and `?carpets=` in the address, 0 to 1, to try more or fewer);
+  - the lagoon's coral heads no longer all alike: knolls, mushrooms with broken coral at their feet, one table-topped
+    near the surface; the lagoon's water clearer and bluer.
+- **Sharper and steadier:** on High and Ultra, when frames are slow, the resolution drops first and the draw distance
+  only a little, so nothing grows in close; plants grow in gradually; schools no longer vanish when their middle
+  leaves the view; fish no longer vanish or open up when the camera is close.
+- **The feel of moving:** mouse turns glide to a stop and swimming glides on after you let go (developer mode: K and R
+  for the turn and swim inertia and speed, + and - to set them).
 - **Blacktips** follow fixed paths, read as data: three reef circles that take their figure-eight now and then (a
   chance of 0.3 a lap), the lagoon ring, and the lagoon ring the other way, rising to the surface.
 - **The night sky** (developer mode, key 8: full moon or starry) and the **pinnacle** (a test, scene 7).
 - **The dive stays on screen** when the mouse is let go (another app, a screenshot): a click takes it back, Esc opens
   the menu.
 - **The time of day** lasts the visit only: a night tried once no longer stays.
+- Known issue: just under the surface, its underside can shimmer while the view turns (issue #1).
 
 ### v1.2
 

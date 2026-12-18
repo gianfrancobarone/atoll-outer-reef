@@ -42,8 +42,12 @@ fn rf_goatfish(part: i32, q: vec2f, sd: f32, fw: f32) -> RfMat {
   if (part == 0) {
     var alb = mix(vec3f(.95, .88, .88), vec3f(1., .84, .18), ss(.028, .085, q.y));       // pink-white, yellow-olive back
     alb = mix(alb, vec3f(.97, .95, .93), ss(-.02, -.06, q.y));                          // white belly
-    let ys = mix(.02, .018, sat((.38 - q.x) / .7));                                     // the stripe: eye to tail, mid-body
-    let st = ss(.016, .009, abs(q.y - ys - .006 * sin(q.x * 6.)));
+    // (each fish's stripe its own, rfPN: higher or lower (about 0.5% of its length), wider or narrower (about 15%),
+    // more or less wavy, and now and then (one fish in 12) fading over a stretch; more with vary)
+    let ys = mix(.02, .018, sat((.38 - q.x) / .7)) + .005 * rfPN(sd, 1.);                // the stripe: eye to tail, mid-body
+    let sw = max(.3, 1. + .15 * rfPN(sd, 2.)); let wa = .006 * max(0., 1. + .6 * rfPN(sd, 3.));
+    var st = ss(.016 * sw, .009 * sw, abs(q.y - ys - wa * sin(q.x * 6. + rfPN(sd, 4.))));
+    if (hs(sd * 9.1) < .08 * rfPV) { st *= 1. - .7 * ss(.07, .02, abs(q.x - (-.2 + .4 * hs(sd * 5.3)))); }
     alb = mix(alb, vec3f(1., .85, .05), st * ss(.4, .36, q.x));
     alb = mix(alb, vec3f(1., .85, .1), ss(-.28, -.31, q.x));                            // tail base yellow
     // big scales in rows (offset every other row): darker outlines on the yellow back, light silvery outlines from the

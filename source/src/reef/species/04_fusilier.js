@@ -31,7 +31,8 @@ REEF_SPECIES.push({
 fn rf_fusilier(part: i32, q: vec2f, sd: f32, fw: f32) -> RfMat {
   var m: RfMat; m.al = 1.; m.spec = 1.4; m.lift = 1.1;
   // the yellow saddle: above a line from the dorsal front (x .2, y .14) down to the tail base (x -.26, y .015)
-  let yl = mix(.015, .14, sat((q.x + .26) / .46)) + .012 * sin(q.x * 40. + sd * 7.);
+  // (each fish's own, rfPN: the line a little higher or lower, steeper or flatter, its wave stronger or weaker)
+  let yl = mix(.015 + .005 * rfPN(sd, 1.), .14 + .008 * rfPN(sd, 2.), sat((q.x + .26) / .46)) + .012 * max(.2, 1. + .3 * rfPN(sd, 3.)) * sin(q.x * 40. + sd * 7.);
   let yel = ss(yl - .012, yl + .008, q.y) * ss(.24, .16, q.x);
   if (part == 0) {
     var alb = mix(vec3f(.88, .87, .96), vec3f(.12, .45, 1.), ss(-.05, .02, q.y));   // white-lilac below, blue above

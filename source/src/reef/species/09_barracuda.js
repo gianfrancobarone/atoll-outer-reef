@@ -81,11 +81,12 @@ fn rf_barracuda(part: i32, q: vec2f, sd: f32, fw: f32) -> RfMat {
     // markings (the photos): dark chevron blotches along the upper flank only, from behind the head to the tail base,
     // irregular in size and spacing; a thin lateral line; a scatter of black spots on the rear lower flank
     let ch = q.x + max(q.y - .008, 0.) * .45;
-    let u = (ch + .3) / .58 * 19.; let iu = floor(u);
+    // (each fish's own, rfPN: a few more or fewer blotches, shifted along, reaching a little higher or lower)
+    let u = (ch + .3) / .58 * 19. * max(.5, 1. + .06 * rfPN(sd, 1.)) + .5 * rfPN(sd, 2.); let iu = floor(u);
     let jit = fract(sin(iu * 7.13 + sd * 5.) * 43758.5);
     let span = ss(.29, .25, q.x) * ss(-.29, -.25, q.x);
     let bw = .16 + .14 * jit;
-    let up = ss(bw + .06, bw, abs(fract(u) - .5)) * ss(.008, .02, q.y) * ss(.06, .045, q.y) * (.65 + .35 * jit);
+    let up = ss(bw + .06, bw, abs(fract(u) - .5)) * ss(.008, .02, q.y) * ss(.06 + .006 * rfPN(sd, 3.), .045 + .006 * rfPN(sd, 3.), q.y) * (.65 + .35 * jit);
     var spots = 0.;
     for (var k = 0; k < 9; k++) {
       let kk = f32(k); let px = -.26 + fract(sin(kk * 3.7 + sd * 2.1) * 9137.3) * .3; let py = -.004 - fract(sin(kk * 5.3 + sd * 7.7) * 3917.1) * .03;

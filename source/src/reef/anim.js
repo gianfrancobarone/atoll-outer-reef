@@ -74,12 +74,14 @@ const REEF = (() => {
     const fq = (self.location?.search || '').match(/[?&]fish=([0-9.]+)/), ff = fq ? Math.min(1, Math.max(0, +fq[1])) : 1;
     const cnt = clamp(Math.round((o.count || Math.round(R(B.group[0], B.group[1]))) * ff), 1, MAX - fish.length - 1), sz0 = o.size || B.size, avg = (sz0[0] + sz0[1]) / 2, sz = [avg * .8, avg * 1.2];   // +-20% around the average
     const gw = R(.8, 1.2), gs = R(.88, 1.12);                 // the group's own pace and size
+    // (each fish's size: normal round the group's, spread 11% x the species' vary x ?vary=, times the species' size)
+    const IV = REEF_SPECIES[si].indiv, sdv = .11 * IV.vary * REEF_VARQ;
     const VAR = REEF_SPECIES.map((S, k) => [S, k]).filter(([S]) => S.variantOf === REEF_SPECIES[si].id);   // e.g. anthias males
     for (let i = 0; i < cnt; i++) {
       // its own loop: centre offset, radius, pace, height, sideways offset, bobbing (as the old reef fish)
       const lr = g.r * R(.55, 1.15), sp = B.cruise * gw * R(.75, 1.2);
       let fsi = si; { let used = 0; for (const [S, k] of VAR) { used += Math.max(1, Math.round(cnt * S.share)); if (i < used) { fsi = k; break; } } }   // the first fish are the variants (e.g. 1 anthias male per ~7 females)
-      const f = { g, si: fsi, L: R(sz[0], sz[1]) * gs, mark: random() < REEF.markRate, seed: random(), lc: [R(-.8, .8), R(-.8, .8)], lr, lw: g.dir * sp / lr, th: random() * TAU,
+      const f = { g, si: fsi, L: avg * IV.size * Math.max(.1, 1 + sdv * rfGaussJS(random(), random())) * gs, mark: random() < REEF.markRate, seed: random(), lc: [R(-.8, .8), R(-.8, .8)], lr, lw: g.dir * sp / lr, th: random() * TAU,
         ly: R(-.5, .7), bob: R(.15, .4), bph: random() * TAU, side: R(-.9, .9), sideW: R(.2, .5),
         p: [0, 0, 0], v: [0, 0, 0], yaw: 0, pitch: 0, roll: 0, ph: random() * TAU, pph: random() * TAU, amp: .1, bend: 0, pamp: .5, pfold: 0, erect: 1, peck: 0,
         mode: 'loop', spot: null, until: 0, nextPeck: R(2, 20), peckT: 0, flee: 0, fv: [0, 0, 0], fl: null, flT: 0, tfl: null, block: 0, yr: 0, sp: 0, at: false };
@@ -356,7 +358,7 @@ const REEF = (() => {
     if (at.length) return at;
     return oldRules.filter(r => r.kind === kind && !(r.small && R >= 8) && !(r.big && R < 8));
   };
-  let oldTmp = new Float32Array(0), pitchTmp = new Float32Array(0); const oldSegs = [], pitchY = new Map();
+  let oldTmp = new Float32Array(0), pitchTmp = new Float32Array(0), vkTmp = new Float32Array(0); const oldSegs = [], pitchY = new Map();
   // Every session is a little different (decided once, before the fish are first drawn): each old school / group keeps a
   // random share of its fish (big schools 70-100%, small groups 55-100%) and gets its own size (+-12% on top of the
   // +-20% per fish), and about 2 fish in 100 carry a rare mark (scar, stain, torn fin).
@@ -599,10 +601,13 @@ const REEF = (() => {
     if (oldTmp.length < count * 8) oldTmp = new Float32Array(count * 8 + 800);
     if (pitchTmp.length < count * 4) { pitchTmp = new Float32Array(count * 4 + 400); REEF.oldPitch = new Float32Array(count * 4 + 400); }
     pitchTmp.fill(0, 0, count * 4); if (pitchY.size > 20000) pitchY.clear();
+    if (vkTmp.length < count) vkTmp = new Float32Array(count + 400);
     const B = new Map(); profBudget = 2;
     sortDt = clamp(time - sortT, 0, .25); sortT = time;     // for the hiding levels (rise back over time)
     for (let i = 0; i < count; i++) {
       const o = i * 8, kind = Math.min(8, Math.floor(arr[o + 7] * 6));
+      // (how much its fish differ from their kind: its school's (Behaviours: Fish differ), by its home point)
+      const SV = REEF.schOf ? REEF.schOf(arr[o], arr[o + 2]) : null; vkTmp[i] = SV && SV.vary != null ? SV.vary : 1;
       let sp = -1;
       if (kind < 6) {
         const G = groupOf(arr[o], arr[o + 2], arr[o + 3]);
@@ -620,7 +625,11 @@ const REEF = (() => {
           for (const q of G.rules) if (q.share < 1 && q.th != null && hv <= q.th) { r = q; break; }
           if (hsh(arr[o + 4]) > G.keep * r.keep) continue;
           sp = r.sp;
-          arr[o + 6] = Math.abs(arr[o + 6]) * G.size * (hsh(arr[o + 4] + 3.7) < REEF.markRate ? -1 : 1);
+          // its size: the school's (and its average, Behaviours), the species' own (fish editor), and its own, a normal
+          // draw round that, spread the school's st. dev. (0.11) x the species' vary x ?vary=, from its seed
+          const IV = REEF_SPECIES[sp].indiv, sdv = (SV && SV.sdev != null ? SV.sdev : .11) * IV.vary * REEF_VARQ;
+          const gz = rfGaussJS(hsh(arr[o + 4] + 5.3), hsh(arr[o + 4] + 6.9));
+          arr[o + 6] = Math.abs(arr[o + 6]) * G.size * IV.size * (SV && SV.size != null ? SV.size : 1) * Math.max(.1, 1 + sdv * gz) * (hsh(arr[o + 4] + 3.7) < REEF.markRate ? -1 : 1);
           arr[o + 7] += 10 * (sp + 1);                                   // the species travels to the shader in b.w
           if (REEF_SPECIES[sp].oldY != null && !REEF_SPECIES[sp].origMotion) arr[o + 1] = REEF_SPECIES[sp].oldY;   // a species' own depth for its schools
         }
@@ -766,7 +775,7 @@ const REEF = (() => {
     oldSegs.length = 0; let w = 0;
     for (const k of [...B.keys()].sort((a, b) => a - b)) {
       const L = B.get(k), o = w;
-      for (const i of L) { arr.set(oldTmp.subarray(i * 8, i * 8 + 8), w * 8); REEF.oldPitch.set(pitchTmp.subarray(i * 4, i * 4 + 4), w * 4); w++; }
+      for (const i of L) { arr.set(oldTmp.subarray(i * 8, i * 8 + 8), w * 8); REEF.oldPitch.set(pitchTmp.subarray(i * 4, i * 4 + 4), w * 4); REEF.oldPitch[w * 4 + 2] += 10 * Math.round(clamp(vkTmp[i], 0, 9.9) * 10); w++; }
       oldSegs.push({ sp: k < 0 ? -1 : Math.floor(k / 3), lod: k < 0 ? 0 : k % 3, o, n: L.length });
     }
     REEF.oldN = w; return oldSegs;

@@ -40,6 +40,17 @@ fn rfBar(q: vec2f, x0: f32, y0: f32, x1: f32, y1: f32, w: f32, sd: f32) -> f32 {
   let ww = w * (1. + .25 * sin(q.y * 23. + sd * 29.));
   return ss(ww, ww * .35, abs(q.x - xc)) * ss(-.06, .1, u) * ss(1.1, .92, u);
 }
+// (each fish's bars its own, rfPN: the same six, but each moved along the body (about 0.8% of its length for one fish
+// in three), its width (about 15%) and slant its own, and now and then (about one bar in 25) broken across; more
+// with vary. The eye bar only wider or narrower)
+fn rfBarV(q: vec2f, x0: f32, y0: f32, x1: f32, y1: f32, w: f32, sd: f32, k: f32, mv: f32) -> f32 {
+  let dx = mv * .008 * rfPN(sd, k); let tl = mv * .006 * rfPN(sd, k + .4);
+  let ww = w * max(.3, 1. + .15 * rfPN(sd, k + .8));
+  var b = rfBar(q, x0 + dx - tl, y0, x1 + dx + tl, y1, ww, sd);
+  let u = (q.y - y0) / (y1 - y0); let gc = .25 + .5 * hs(sd * 7.7 + k); let gh = .04 + .06 * hs(sd * 3.1 + k);
+  if (hs(sd * 11.3 + k * 1.7) < .04 * rfPV) { b *= ss(gh * .6, gh, abs(u - gc)); }
+  return b;
+}
 fn rf_convictTang(part: i32, q: vec2f, sd: f32, fw: f32) -> RfMat {
   var m: RfMat; m.al = 1.; m.spec = 1.;
   if (part == 0) {
@@ -47,11 +58,11 @@ fn rf_convictTang(part: i32, q: vec2f, sd: f32, fw: f32) -> RfMat {
     alb = mix(alb, vec3f(.96, .96, .93), ss(-.07, -.19, q.y));
     alb *= .95 + .1 * sd;
     let j = (fract(sd * vec4f(7.3, 13.1, 19.7, 29.3)) - .5) * .012;
-    var bar = rfBar(q, .3166, .1572, .3646, -.1223, .019, sd);
-    bar = max(bar, rfBar(q, .238 + j.x, .2166, .2057 + j.x, -.1066, .022, sd + .3));
-    bar = max(bar, rfBar(q, .0677 + j.y, .2358, .0328 + j.y, -.1834, .024, sd + .5));
-    bar = max(bar, rfBar(q, -.1114 + j.z, .1991, -.0939 + j.z, -.1677, .023, sd + .7));
-    bar = max(bar, rfBar(q, -.2336 + j.w, .1083, -.2162 + j.w, -.1415, .02, sd + .9));
+    var bar = rfBarV(q, .3166, .1572, .3646, -.1223, .019, sd, 1., 0.);
+    bar = max(bar, rfBarV(q, .238 + j.x, .2166, .2057 + j.x, -.1066, .022, sd + .3, 2., 1.));
+    bar = max(bar, rfBarV(q, .0677 + j.y, .2358, .0328 + j.y, -.1834, .024, sd + .5, 3., 1.));
+    bar = max(bar, rfBarV(q, -.1114 + j.z, .1991, -.0939 + j.z, -.1677, .023, sd + .7, 4., 1.));
+    bar = max(bar, rfBarV(q, -.2336 + j.w, .1083, -.2162 + j.w, -.1415, .02, sd + .9, 5., 1.));
     bar = max(bar, ss(.014, .008, length(q - vec2f(-.3306, -.0052))));
     bar = max(bar, ss(.014, .008, length(q - vec2f(-.3358, -.0699))));
     bar *= .92;

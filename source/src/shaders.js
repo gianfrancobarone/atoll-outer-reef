@@ -282,6 +282,28 @@ const BIGS = [
                                                                     // round the atoll near the bottom (its route: greyPath
                                                                     // in main.js; depth and approach here unused)
 ];
+// ---- individuals: no two of a kind quite alike, as the reef fish (reef/wgsl.js). VARQ: ?vary= in the address (0 all
+// alike, 1 the default, up to 10). In the studio off (every one the creature as edited) until the fish editor's
+// Variation is ticked. BIV: each creature's own, from the fish editor (Individuals): size (x its default length) and
+// vary (x the default variation: 11% in size, either way, and a little in girth and colour)
+const VARQ = (() => { const v = parseFloat(new URLSearchParams(location.search).get('vary')); return isFinite(v) ? Math.min(10, Math.max(0, v)) : 1; })();
+let BIG_VAR = self.STUDIO ? 0 : VARQ;
+const BIV = { shark: { size: 1, vary: 1 }, grey: { size: 1, vary: 1 }, marlin: { size: 1, vary: 1 }, humpback: { size: 1, vary: 1 }, dolphin: { size: 1, vary: 1 }, manta: { size: 1, vary: 1 }, dragonfish: { size: 1, vary: 1 }, sardine: { size: 1, vary: 1 }, lantern: { size: 1, vary: 1 } };
+const BIVK = Object.keys(BIV), BVR = Math.random();
+// a normal draw round 0 (sd 1), cut at 2.2 either way
+const gaussJS = () => { const u = Math.random() || 1e-9, v = Math.random(); return Math.max(-2.2, Math.min(2.2, Math.sqrt(-2 * Math.log(u)) * Math.cos(6.2831853 * v))); };
+// how much one kind differs, and a new one's size: its creature's size times a draw round 1 (11% at the default)
+const bivK = (k) => BIG_VAR * BIV[k].vary;
+const bivDraw = (k) => Math.max(0.1, 1 + 0.11 * bivK(k) * gaussJS()), bivSize = (k) => BIV[k].size * bivDraw(k);
+// (each manta's own draw, MDR: its size is MANTA_C's, times the Behaviours' (MTB size), its creature's and this)
+// (the big swimmers' own: BIVB their creature in BIV by kind; BSD the seed of each one's looks, BFS a follower's (the
+// calf's) size, drawn with each pass, main.js startPass)
+const BIVB = { 0: 'humpback', 1: 'marlin', 4: 'grey' }, BSD = BIGS.map(() => Math.random()), BFS = BIGS.map((b) => bivSize(BIVB[b[1]]));
+const MDR = MANTA_C.map(() => bivDraw('manta')), mantaSz = (i) => MANTA_C[i][6] * ((MTB[i] && MTB[i].size) || 1) * BIV.manta.size * MDR[i];
+// (the shaders' copy, in the order of BIV: BIV how much each differs, BIS its size; BVR new each visit, so the same
+// seeds make other faces. The studio swaps the line when they change: bivFix)
+const bivWGSL = () => `var<private> BIV: array<f32, 9> = array<f32, 9>(${BIVK.map((k) => bivK(k).toFixed(3)).join(', ')}); var<private> BIS: array<f32, 9> = array<f32, 9>(${BIVK.map((k) => BIV[k].size.toFixed(3)).join(', ')}); const BVR: f32 = ${BVR.toFixed(4)};`;
+const BIV_LINE0 = bivWGSL(), bivFix = (code) => code.split(BIV_LINE0).join(bivWGSL());
 // the clouds stand in one arc of the horizon, 90 to 180 degrees wide, somewhere else on every visit
 const CLOUDW = (0.25 + Math.random() * 0.25).toFixed(4), CLOUDC = Math.random().toFixed(4);
 const S_G = /*wgsl*/`
@@ -289,7 +311,7 @@ const S_G = /*wgsl*/`
 // sc0: the sardine school's centre and radius (0: none), sc1: its seed; dv0, dv1: a lanternfish shoal and a dragonfish
 // called up in developer mode (w > 0: there); mt: where the hunting marlin is and was 0.6, 1.2 ... 3 s ago (w: how
 // hard the sardines still shy from that spot)
-struct G { vp: mat4x4f, sm: mat4x4f, cam: vec4f, right: vec4f, up: vec4f, fwd: vec4f, sun: vec4f, res: vec4f, mis: vec4f, tp: vec4f, td: vec4f, bg: array<vec4f, ${BIGS.length * 3}>, sc0: vec4f, sc1: vec4f, dv0: vec4f, dv1: vec4f, mt: array<vec4f, 6>, wk: array<vec4f, 49>, sp: array<vec4f, 192>, bt: array<vec4f, 12>, rl: array<vec4f, 3> }; // (sp: the live splashes, splash.js)
+struct G { vp: mat4x4f, sm: mat4x4f, cam: vec4f, right: vec4f, up: vec4f, fwd: vec4f, sun: vec4f, res: vec4f, mis: vec4f, tp: vec4f, td: vec4f, bg: array<vec4f, ${BIGS.length * 3}>, sc0: vec4f, sc1: vec4f, dv0: vec4f, dv1: vec4f, mt: array<vec4f, 6>, wk: array<vec4f, 49>, sp: array<vec4f, 192>, bt: array<vec4f, 12>, rl: array<vec4f, 4> }; // (sp: the live splashes, splash.js)
 // the lagoon's water (z = 0; the open ocean's at z = 1 in sg(), PCOL, KDZ). SIG: how fast the view is hazed, per
 // colour; WCOL: the haze's colour. Clearer and bluer than it was (.058, .0235, .0195 and .16, .58, .90: a milky teal-
 // green veil even at 10-15 m): half of a thing's blue is now replaced by haze at ~50 m (was ~35), its green at ~37 m
@@ -425,6 +447,21 @@ fn fogIn(ro: vec3f, rd: vec3f, d0: f32, z: f32, sun: vec3f) -> vec3f {
 
 const S_B = S_G + /*wgsl*/`
 @group(0) @binding(0) var<uniform> g: G;
+${BIV_LINE0}
+// one of a kind: a normal draw (cut at 2.2) from its seed; its depth and width (4% and 3.5% at v = 1); its colours
+// (brightness 6%, colour strength 10%)
+fn bvG(s0: f32) -> f32 {
+  let s = s0 + BVR * 17.31;
+  let a = max(fract(sin(s * 127.1 + 311.7) * 43758.5453), 1e-4); let b = fract(sin(s * 269.5 + 183.3) * 43758.5453);
+  return clamp(sqrt(-2. * log(a)) * cos(6.2831853 * b), -2.2, 2.2);
+}
+fn bvM(sd: f32, v: f32) -> vec2f { return max(vec2f(.5), 1. + v * vec2f(.04 * bvG(sd * 1.7 + .11), .035 * bvG(sd * 2.3 + .57))); }
+fn bvAlb(a: vec3f, sd: f32, v: f32) -> vec3f {
+  if (v <= 0.) { return a; }
+  let y = dot(a, vec3f(.3, .59, .11));
+  let c = mix(vec3f(y), a, max(0., 1. + v * .1 * bvG(sd * 3.1 + .29))) * max(.2, 1. + v * .06 * bvG(sd * 4.7 + .83));
+  return max(c, vec3f(0.));
+}
 @group(0) @binding(1) var sR: sampler;
 @group(0) @binding(2) var sC: sampler;
 @group(0) @binding(3) var sS: sampler_comparison;
@@ -972,6 +1009,7 @@ fn sardAlb(op: vec3f, sd: f32) -> vec3f {
   else if (k == 8) { alb = vec3f(.03, .035, .05); }
   alb *= .82 + .36 * hs(i.sd + .29);
   if (k == 7) { alb = sardAlb(i.op, i.sd); } // (the sardine: its own colours)
+  if (k == 7 || k == 8) { alb = bvAlb(alb, i.sd, BIV[select(8, 7, k == 7)]); } // (and each a little different: bvAlb)
   // (the eye: where the old fish has it; the sardine's where its editor put it, SDE: x, y, size)
   let ep = select(vec3f(.34, .035, 1.), SDE, k == 7);
   let ey = length(i.op.xy - ep.xy) / ep.z; let eye = ss(.038, .03, ey);
@@ -1035,8 +1073,10 @@ fn skin(p: vec3f, n: vec3f, V: vec3f, z: f32, sky: f32, E: vec3f, sd: f32) -> ve
   l.x += tail * sin(t * .8 + l.z * 2.) * .12;
   let sl = (.576 * pow(au, .6) * sin(fp) - .43 * pow(au, 1.6) * cos(fp)) * sign(u);
   let ln = normalize(vec3f(i.n.x - sl * i.n.y, i.n.y + sl * i.n.x, i.n.z));
-  let w = P + (S * l.x + Up * l.y + T * l.z) * sz;
-  o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = S * ln.x + Up * ln.y + T * ln.z; o.op = i.p; o.sd = i.b.w;
+  // one of a kind (bvM): a little thicker or thinner, its wings a little wider or narrower; o.sd: its own markings
+  let bm = bvM(i.b.w, BIV[5]); let lb = vec3f(l.x * bm.y, l.y * bm.x, l.z); let lnb = vec3f(ln.x / bm.y, ln.y / bm.x, ln.z);
+  let w = P + (S * lb.x + Up * lb.y + T * lb.z) * sz;
+  o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = S * lnb.x + Up * lnb.y + T * lnb.z; o.op = i.p; o.sd = fract(i.b.w + BVR);
   o.lt = 1.; o.kn = 0.;
   return o;
 }
@@ -1059,6 +1099,7 @@ fn skin(p: vec3f, n: vec3f, V: vec3f, z: f32, sky: f32, E: vec3f, sd: f32) -> ve
   let mdy = abs(i.op.y - MNM.y);
   alb = mix(alb, min(alb * 1.5 + .05, vec3f(1.)), ss(.02, .01, mdy) * ss(.002, .006, mdy) * mfr * MNM.w);
   alb = mix(alb, vec3f(.01, .012, .015), ss(.006, .0025, mdy) * mfr);
+  alb = bvAlb(alb, i.sd, BIV[5]); // (one of a kind: its own colours)
   let E = sunE(i.wp.y, z) * shadow4(i.wp + n * .3);
   let ndv = sat(dot(n, V));
   let ir = .5 + .5 * cos(TAU * (vec3f(0., .33, .67) + ndv * 1.1 + tx.a * 1.5 + .55));
@@ -1164,6 +1205,9 @@ fn place(o: ptr<function, BO>, P: vec3f, T: vec3f, l: vec3f, ln: vec3f, p: vec3f
   // reef shark its girth (the grey reef shark is the blacktip's body made stockier: 20%, 10% either way)
   let pe = unpackPh(C.y); let ph = pe.x; // (and pe.y: how hard it is working its tail)
   var l = p; var ln = n.xyz;
+  // one of a kind (bvM): a little deeper or slimmer, wider or narrower, by its own seed (C.z: new each pass)
+  let bk = select(select(1, 2, kind == 1), 3, kind == 0); let bm = bvM(C.z, BIV[bk]);
+  l = vec3f(l.x, l.y * bm.x, l.z * bm.y); ln = vec3f(ln.x, ln.y / bm.x, ln.z / bm.y);
   // the grey reef shark's eye bulges from the skin, a low dome over it (0.0024 high at its middle), not painted on flat
   if (kind == 4 && part == 4 && abs(p.z) > .01) { let ed = length(vec2f(p.x - SHE.x, p.y - SHE.y)) / (.0072 * SHE.z); let eu = sat(1. - ed * ed); l += n.xyz * .0024 * SHE.z * eu * eu; }
   // and the marlin's: a wider dome over its elliptical eye (marlinEye)
@@ -1191,11 +1235,13 @@ fn place(o: ptr<function, BO>, P: vec3f, T: vec3f, l: vec3f, ln: vec3f, p: vec3f
   // tail's phase, the path's bend
   // (a.w: the length, plus 100 times which one it is: only those in view are in the buffer, so the instance number
   // no longer says)
-  let id = floor(i.a.w / 100.); let P = i.a.xyz; let L = i.a.w - id * 100.; let t = g.cam.w; let sd = fract(id * .618 + .31);
+  let id = floor(i.a.w / 100.); let P = i.a.xyz; let L = i.a.w - id * 100.; let t = g.cam.w; let sd = fract(id * .618 + .31 + BVR);
   if (distance(P, g.cam.xyz) > 200.) { o.cp = vec4f(0., 0., 2., 1.); return o; }
   let T = vec3f(cos(i.b.y) * cos(i.b.x), sin(i.b.y), cos(i.b.y) * sin(i.b.x));
   let part = i32(i.n.w * 4. + .5);
   var l = i.p; var ln = i.n.xyz;
+  // one of a kind (bvM): its own depth and width
+  let bm = bvM(sd, BIV[0]); l = vec3f(l.x, l.y * bm.x, l.z * bm.y); ln = vec3f(ln.x, ln.y / bm.x, ln.z / bm.y);
   if (part == 4) { _ = jaw(&l, &ln, i.p, i.n.xyz, mouthOpen(t, sd)); }
   if (part == 0) { throatJaw(&l, &ln, i.p, mouthOpen(t, sd)); }
   let pe = unpackPh(i.b.z); bend(&l, &ln, pe.x, 2, pe.y); // (its tail's phase, and how hard it is working it)
@@ -1221,16 +1267,19 @@ fn place(o: ptr<function, BO>, P: vec3f, T: vec3f, l: vec3f, ln: vec3f, p: vec3f
     C = vec3f(cx.x, 0., cx.y);
     if (ah31(c * 2.3 + 17.) > g.rl[0].x || sandH(cx) > -g.rl[0].y) { o.cp = vec4f(0., 0., 2., 1.); return o; }
   }
-  let t = g.cam.w; let sz = .45 + .25 * hc.y; let dir = select(-1., 1., hc.z > .5);
+  // (its length: 0.575 m times its size (fish editor, BIS) and the Behaviours' (g.rl[3].x), 11% either way at the
+  // default; it was 0.45-0.7)
+  let t = g.cam.w; let sz = .575 * BIS[6] * g.rl[3].x * max(.1, 1. + .11 * BIV[6] * bvG(hc.y * 5.1 + 1.3)); let dir = select(-1., 1., hc.z > .5);
   // .12 m/s round its loop (the called one turns on the spot, nearly still)
   let ta = t * g.rl[1].x / R * dir + hc.x * TAU;
   var P = C + vec3f(R * cos(ta), sin(t * .1 + hc.y * 9.) * .6, R * sin(ta));
   if (!called) { P.y = sandH(P.xz) + g.rl[0].z + sin(t * .1 + hc.y * 9.) * .6; } // (2-3 m above the floor beneath it)
   let T = normalize(vec3f(-sin(ta), .0, cos(ta))) * dir;
   var l = p; var ln = n.xyz;
+  let bm = bvM(hc.z, BIV[6]); l = vec3f(l.x, l.y * bm.x, l.z * bm.y); ln = vec3f(ln.x, ln.y / bm.x, ln.z / bm.y);
   bend(&l, &ln, t * 2.2 + hc.z * 20., 3, 1.);
   place(&o, P, T, l, ln, p, sz);
-  o.kn = vec2f(30. + f32(i32(n.w * 4. + .5)), hc.z); o.lt = sz;
+  o.kn = vec2f(30. + f32(i32(n.w * 4. + .5)), fract(hc.z + BVR)); o.lt = sz;
   return o;
 }
 // a raised contour across a distance d from its line: (the groove's shade, the ridge's light) for a contour w wide
@@ -1502,6 +1551,8 @@ fn eyeBump(n: vec3f, wpx: vec3f, wpy: vec3f, ehx: f32, ehy: f32, esc: f32) -> ve
     // white core, glassy fangs, nearly clear fins over pale rays, the pink-red lure at the end of its pale barbel
     let dg = drgSkin(o, on, part, sd); alb = dg.alb; gloss = dg.gloss; emi = dg.emi; sv = dg.sv; met = dg.met; fa = dg.fa; lt = 1.;
   }
+  // one of a kind: its own colours (bvAlb; BIV: 0 blacktip, 1 grey reef shark, 2 marlin, 3 humpback, 6 dragonfish)
+  alb = bvAlb(alb, sd, BIV[select(select(select(6, 2, kind == 1), 3, kind == 0), select(0, 1, gry), kind == 2)]);
   // (the humpback's look, from the fish editor: its gloss, sheen and colour strength)
   if (kind == 0) { let lka = vec4f(0.44, 0.22, 0.46, 0.); let lkb = vec4f(1, 0.49, 0., 0.); gloss = sat(gloss * lka.x); sv = sv * lka.y; met = met * lka.z; let lu = dot(alb, vec3f(.3, .59, .11)); alb = max(mix(vec3f(lu), alb, lkb.y) * lkb.x, vec3f(0.)); }
   let E = sunE(i.wp.y, z) * min(lt + .3, 1.);
@@ -1597,7 +1648,10 @@ fn sardAt(h: vec3f, t: f32, R: f32) -> vec3f {
   // they roll as they mill, and as one turns its flank to the light it flashes
   let rl = .55 * sin(t * 1.7 + f * .7) + .25 * sin(t * .6 + h.y * 30.);
   let S2 = S * cos(rl) + Up * sin(rl); Up = Up * cos(rl) - S * sin(rl); S = S2;
-  var l = p * (.25 + .07 * h.z); // (its own mesh, meshSardine: its shape from the fish editor)
+  // (its own mesh, meshSardine: its shape from the fish editor; its length 0.285 times its size (fish editor, BIS) and
+  // the Behaviours' (g.rl[3].z), 11% either way at the default, and its own depth and width (bvM))
+  var l = p * (.285 * BIS[7] * g.rl[3].z * max(.1, 1. + .11 * BIV[7] * bvG(h.z * 7.3 + .4)));
+  let bm = bvM(h.x * 3.3, BIV[7]); l = vec3f(l.x, l.y * bm.x, l.z * bm.y);
   l.z += sin(t * 16. + f * 1.7 + l.x * 20.) * .25 * (.06 - l.x);
   let w = P + T * l.x + Up * l.y + S * l.z;
   o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = T * n.x + Up * n.y + S * n.z; o.op = p; o.sd = h.x;
@@ -1634,7 +1688,10 @@ fn sardAt(h: vec3f, t: f32, R: f32) -> vec3f {
   let P = C + vec3f(R * cos(ta), (hj.y - .5) * 4. + sin(t * .3 + hj.x * 9.) * .6, R * .7 * sin(ta));
   let T = normalize(vec3f(-R * sin(ta), .1 * cos(t * .3 + hj.x * 9.), R * .7 * cos(ta))) * dir;
   let S = normalize(cross(vec3f(0., 1., 0.), T)); let Up = cross(T, S);
-  var l = p * .2; l.z += sin(t * 10. + j * 3. + l.x * 30.) * .2 * (.05 - l.x);
+  // (its length: 0.2 times its size (fish editor, BIS) and the Behaviours' (g.rl[3].y), 11% either way at the default)
+  var l = p * (.2 * BIS[8] * g.rl[3].y * max(.1, 1. + .11 * BIV[8] * bvG(hj.x * 5.3 + .7)));
+  let bm = bvM(hj.x * 2.9, BIV[8]); l = vec3f(l.x, l.y * bm.x, l.z * bm.y);
+  l.z += sin(t * 10. + j * 3. + l.x * 30.) * .2 * (.05 - l.x);
   let w = P + T * l.x + Up * l.y + S * l.z;
   o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = T * n.x + Up * n.y + S * n.z; o.op = p; o.sd = hj.x;
   o.lt = 1.; o.kn = 8.;

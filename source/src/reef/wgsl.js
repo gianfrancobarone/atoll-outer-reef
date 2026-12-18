@@ -25,7 +25,8 @@ struct RfO {
   @location(4) lt: f32,
   @location(5) @interpolate(flat) pt: f32,
   @location(6) fw: f32,
-  @location(7) @interpolate(flat) sc: f32,     // rare mark: 0 none, 1 healed bite, 2 scratches, 3 dark stain, 4 pale patch, 5 torn fin
+  @location(7) @interpolate(flat) sc: f32,
+  @location(8) @interpolate(flat) vk: f32,      // how much this fish differs from its kind (its school's, Behaviours; 1 the default)     // rare mark: 0 none, 1 healed bite, 2 scratches, 3 dark stain, 4 pale patch, 5 torn fin
 };
 var<private> rfEr: f32;        // distance from the eye centre / eye radius (for rfEye)
 var<private> rfTailC: vec2f;
@@ -143,7 +144,42 @@ fn rfRay(part: i32, q: vec2f) -> f32 {
 }
 // the shared fish animation: part decode, pectoral hinge, fin motion, body wave and turn bend (model space)
 struct RfV { l: vec3f, n: vec3f, part: i32, fw: f32 };
-fn rfAnim(p: vec3f, nn: vec4f, sp: i32, ph: f32, amp: f32, bend: f32, pph: f32, pamp: f32, pfold: f32, erect: f32, sd: f32) -> RfV {
+// ---- Each fish a little different from the others of its kind, as real ones are (RF_VAR: on in the game; in the
+// studio only with Variation ticked, so what is edited is the species' own shape). From the fish's own seed, a few
+// factors drawn from a narrow normal distribution round 1 (most fish near the middle, few clearly off it, none past
+// 2.2 spreads): its body deeper or slimmer, wider or narrower, its head and its tail end a little longer or shorter,
+// its fins a little bigger or smaller; and its colours a little brighter or duller, stronger or paler, the hue turned
+// a touch (rfIndAlb). Its pattern stays where it is on its body (drawn from the rest shape, op)
+fn rfGauss(s: f32) -> f32 { let u1 = max(hs(s), 1e-4); return clamp(sqrt(-2. * log(u1)) * cos(TAU * hs(s + .517)), -2.2, 2.2); }
+struct RfInd { dep: f32, wid: f32, head: f32, tail: f32, fin: f32 };
+// (and its pattern: the same kind of marks as its species, the same number, but each fish's a little moved, wider or
+// narrower, slanted, now and then broken. rfPV: how much, this fish's (RF_VAR x its school's x its species' vary; set
+// by fsReef before its colours); rfPN(sd, k): a normal draw for this fish, key k, times rfPV (0 when it is off))
+var<private> rfPV: f32 = 0.;
+fn rfPN(sd: f32, k: f32) -> f32 { return rfGauss(fract(sd) * 113.7 + k * 3.17) * rfPV; }
+// (vk: how much, its school's (Behaviours: Fish differ; 1 the default, 0 all alike, more than 1 beyond nature, to see
+// it); RF_VAR: the whole game's, from the address (?vary=). Large amounts are kept from turning a fish inside out)
+fn rfInd(sd: f32, vk: f32, sp: i32) -> RfInd {
+  var t8 = RF_SW8; let s = fract(sd) * 113.7; var r: RfInd; let k = RF_VAR * vk * t8[sp].y;
+  r.dep = max(.3, 1. + k * .045 * rfGauss(s + 1.3));   // body depth: about 4.5% either way for one fish in three
+  r.wid = max(.3, 1. + k * .04 * rfGauss(s + 2.9));    // body width
+  r.head = max(.4, 1. + k * .03 * rfGauss(s + 4.1));   // the head's length
+  r.tail = max(.4, 1. + k * .03 * rfGauss(s + 5.7));   // the tail end's
+  r.fin = max(.2, 1. + k * .07 * rfGauss(s + 7.3));    // the fins' size
+  return r;
+}
+fn rfIndAlb(a: vec3f, sd: f32, part: i32, vk: f32, sp: i32) -> vec3f {
+  var t8 = RF_SW8; let k = RF_VAR * vk * t8[sp].y;
+  if (k <= 0. || part == 6) { return a; }   // (the eye as it is)
+  let s = sd * 113.7;
+  let br = max(.2, 1. + k * .06 * rfGauss(s + 11.3));  // brighter or duller
+  let sa = max(0., 1. + k * .1 * rfGauss(s + 12.7));   // stronger or paler
+  let an = k * .025 * TAU * rfGauss(s + 14.1); // the hue turned round the grey axis
+  let lu = dot(a, vec3f(.3, .59, .11)); var c = mix(vec3f(lu), a, sa);
+  let ax = vec3f(.57735); c = c * cos(an) + cross(ax, c) * sin(an) + ax * dot(ax, c) * (1. - cos(an));
+  return max(c * br, vec3f(0.));
+}
+fn rfAnim(p: vec3f, nn: vec4f, sp: i32, ph: f32, amp: f32, bend: f32, pph: f32, pamp: f32, pfold: f32, erect: f32, sd: f32, vk: f32) -> RfV {
   var tPA = RF_PA; var tPB = RF_PB; var tS1 = RF_SW1; var tS2 = RF_SW2;
   let s1 = tS1[sp]; let s2 = tS2[sp];
   let au = nn.w;
@@ -154,6 +190,18 @@ fn rfAnim(p: vec3f, nn: vec4f, sp: i32, ph: f32, amp: f32, bend: f32, pph: f32, 
   fw = sat(fw);
   let t = g.cam.w;
   var l = p; var n = nn.xyz;
+  // (each fish its own build, rfInd: the fins grown or shrunk from where they join the body (fw: 0 there, 1 at the
+  // edge), then the whole fish stretched: depth, width, head and tail end; the normal follows the stretch)
+  if (RF_VAR * vk > 0.) {
+    let I = rfInd(sd, vk, sp); let fs = 1. + (I.fin - 1.) * fw;
+    if (part == 1 || part == 2) { l.y *= 1. + (I.fin - 1.) * fw * .5; }
+    if (part == 3) { var tT = RF_TAIL; let tc = tT[sp]; l.x = tc.x + (l.x - tc.x) * fs; l.y = tc.y + (l.y - tc.y) * fs; }
+    if (part == 4) { let A = tPA[sp] * vec3f(1., 1., select(-1., 1., l.z > 0.)); l = A + (l - A) * fs; }
+    if (part == 5) { l.y *= 1. + (I.fin - 1.) * fw * .5; l.z *= 1. + (I.fin - 1.) * fw * .5; }
+    let hx = select(I.tail, I.head, l.x > 0.);
+    l = vec3f(l.x * hx, l.y * I.dep, l.z * I.wid);
+    n = normalize(vec3f(n.x / hx, n.y / I.dep, n.z / I.wid));
+  }
   // pectoral fins: rowing on their root hinge (out and back, the outer part lagging); folded flat for bursts
   if (part == 4) {
     let sdz = select(-1., 1., l.z > 0.);
@@ -242,7 +290,7 @@ fn rfScar(k: i32, part: i32, q: vec2f, sd: f32, m0: RfMat) -> RfMat {
   let L = abs(a.w);                                   // negative length = this fish carries a rare mark
   if (L <= 0. || distance(a.xyz, g.cam.xyz) > 110.) { o.cp = vec4f(0., 0., 2., 1.); return o; }
   let sp = min(i32(floor(b.w)), RF_N - 1);
-  let v = rfAnim(p, nn, sp, c.x, c.y, c.z, c.w, d.x, d.y, d.z, b.w);
+  let v = rfAnim(p, nn, sp, c.x, c.y, c.z, c.w, d.x, d.y, d.z, b.w, 1.);
   let T = vec3f(cos(b.y) * cos(b.x), sin(b.y), cos(b.y) * sin(b.x));
   var S = normalize(cross(vec3f(0., 1., 0.), T));
   var Up = cross(T, S);
@@ -252,7 +300,7 @@ fn rfScar(k: i32, part: i32, q: vec2f, sd: f32, m0: RfMat) -> RfMat {
   o.wp = wpos;
   o.n = T * v.n.x + Up * v.n.y + S * v.n.z;
   o.op = p; o.sd = b.w; o.lt = shadow1(wpos); o.pt = f32(v.part) + d.w * .5; o.fw = v.fw;
-  o.sc = select(0., 1. + floor(fract(fract(b.w) * 7.31) * 4.999), a.w < 0.);
+  o.sc = select(0., 1. + floor(fract(fract(b.w) * 7.31) * 4.999), a.w < 0.); o.vk = 1.;
   return o;
 }
 // The game's old reef fish (Wd.fish: home point + radius, seed, loop speed, size, kind) drawn as a species: the same
@@ -267,7 +315,10 @@ fn rfScar(k: i32, part: i32, q: vec2f, sd: f32, m0: RfMat) -> RfMat {
   // school path (its full position is a.xyz, its heading y / pitch x, its speed w m/s: no loop, no school offsets)
   // on a path (a school edited in the studio, or a species' patrol): pt4 = pitch, heading, flag (> .5), speed; for an
   // edited school the flag is 4 + how fast it turns (rad/s, + as the loop angle grows), else 1 (no turn given)
-  let pt = pt4.x; let onPath = pt4.z > .5; let pTurn = select(0., pt4.z - 4., pt4.z > 2.5);
+  // (pt4.z also carries how much the fish differs from its kind, its school's: 10 x tenths of it on top of the flag,
+  // which is under 10; REEF.oldSort)
+  let vq = floor(pt4.z / 10.); let vk = vq / 10.; let pz = pt4.z - vq * 10.;
+  let pt = pt4.x; let onPath = pz > .5; let pTurn = select(0., pz - 4., pz > 2.5);
   // REEF.oldSort adds 10 x (species + 1) + 1000 x (studio motion switches) to b.w, and lifts a.y over the rock: undo
   let dis = i32(floor(b0.w / 1000.));                          // bits: 1 rise and fall, 2 height drift, 4 rolling, 8 body tilt, 16 sway, 32 darts, 64 speed limit, 128 predators
   let w0 = b0.w - f32(dis) * 1000.;
@@ -337,7 +388,7 @@ fn rfScar(k: i32, part: i32, q: vec2f, sd: f32, m0: RfMat) -> RfMat {
   // the school's spread: looser (RF_SW4.w, convict tangs 1.3); coral-head clouds' small groups tighter (RF_SW5.x)
   let spr = select(select(tS4[sp].w, 1., tS4[sp].w <= 0.), tS5[sp].x, a.w < 8. && tS5[sp].x > 0.);
   let off = offO + select(1., 0., onPath || orig) * (S0 * ((h.y - .5) * 5. * mix(.45, 1., sm) * spr + sway) + vec3f(0., 1., 0.) * ((h.z - .5) * 3.2 * spr + cos(t * .25 + s * 31.) * .1 * kD) * mix(.45, 1., sm)) * select(1., .1, b.w * 6. >= 6.);
-  let L = abs(b.z) * (.8 + .4 * h.z) * tS2[sp].w;   // negative size (set by REEF.oldSort) = a rare mark        // each fish: the school's size +-20%
+  let L = abs(b.z) * tS2[sp].w;   // negative size (set by REEF.oldSort) = a rare mark; each fish's own size drawn there (normal, round its school's)
   // predators passing (REEF.setPreds: up to 8, the nearest to the camera, in vertex buffer 2 with stride 0, so every fish
   // reads the same 8): xyz, w = fear radius (sharks and marlin; w < 0: a mild one, mantas and whales, that fish only
   // make way for). Inside the radius each fish is pushed away (more the closer, mostly sideways: schools part and close
@@ -465,7 +516,7 @@ fn rfScar(k: i32, part: i32, q: vec2f, sd: f32, m0: RfMat) -> RfMat {
   let pph = t * TAU * (1.4 + v * 4.5) + s * 30.;
   let bend = clamp(-select(b.y * osp, pTurn, onPath) * .22 + dbend, -.7, .7);   // (into its turn: the loop's, or the path's)
   let sd = f32(sp) + fract(s * 7.13) * .999;
-  let w = rfAnim(p, nn, sp, ph, amp2, bend, pph, pamp, 0., 1., sd);
+  let w = rfAnim(p, nn, sp, ph, amp2, bend, pph, pamp, 0., 1., sd, vk);
   // never closer to the surface than the species' minimum depth (RF_SW4.x, default 0.4 m), whatever the loop, the
   // school's spread or a dart: a soft ceiling on the fish's centre, so it levels off instead of hitting a flat line
   var c = P + off + dart + flee;
@@ -476,7 +527,7 @@ fn rfScar(k: i32, part: i32, q: vec2f, sd: f32, m0: RfMat) -> RfMat {
   o.cp = g.vp * vec4f(wpos, 1.);
   o.wp = wpos;
   o.n = T * w.n.x + Up * w.n.y + S * w.n.z;
-  o.op = p; o.sd = sd; o.lt = shadow1(wpos); o.pt = f32(w.part); o.fw = w.fw;
+  o.op = p; o.sd = sd; o.lt = shadow1(wpos); o.pt = f32(w.part); o.fw = w.fw; o.vk = vk;
   o.sc = select(0., 1. + floor(fract(s * 7.31) * 4.999), b.z < 0.);
   return o;
 }
@@ -545,9 +596,11 @@ fn rfLook(sp: i32, part: i32, m0: RfMat) -> RfMat {
   if (sp == RF_EDSP) { e = rfEdV(6).xyz; tc = rfEdV(7).xy; pc = rfEdV(7).zw; } // (the studio's editor: the edited fish's eye and fin roots, live)
   rfEr = length(q - e.xy) / e.z; rfTailC = tc; rfPecC = pc;
   rfSk = 0.;
+  { var t8 = RF_SW8; rfPV = RF_VAR * i.vk * t8[sp].y; }   // (how much its pattern is its own: rfPN)
   var m = rfMat(sp, part, q, sd, i.fw);
   if (i.sc > .5) { m = rfScar(i32(i.sc + .5), part, q, sd, m); }
   m = rfLook(sp, part, m);
+  m.alb = rfIndAlb(m.alb, sd, part, i.vk, sp); // (each fish its own colours a little: rfIndAlb)
   let alb = m.alb;
   let E = sunE(i.wp.y, z) * i.lt;
   let ndl = dot(n, L);
@@ -574,6 +627,17 @@ fn rfLook(sp: i32, part: i32, m0: RfMat) -> RfMat {
 `;
 // ed (the studio's creature editor): the species being edited, its look, eye, fin roots and colours read live from the
 // editor's values (rfEd, binding 13: declared by the studio page); otherwise -1 and nothing read
+// REEF_VAR: how much each fish differs from its kind (rfInd), for the whole game: 1, or ?vary= in the address (0: all
+// alike; 2, 3...: more, beyond nature, to see it), times each school's own (Behaviours: Fish differ). In the studio 0
+// until Variation is ticked (the fish editor), so what is edited there is the species' own shape and colours
+// Each species' individuals (the fish editor): its size, times what it was (1: as it is; the old size is the fixed
+// reference), and how much its fish differ from one another, in shape, colours and size (1 the default, 0 all alike).
+// RF_SW8.y carries the vary to the shader; the size is applied where each fish's size is drawn (reef/anim.js)
+for (const S of REEF_SPECIES) S.indiv = { size: 1, vary: 1, ...(S.indiv || {}) };
+// (a normal draw, mean 0, spread 1, cut off at 2.2 spreads, from two numbers 0-1)
+const rfGaussJS = (u1, u2) => Math.max(-2.2, Math.min(2.2, Math.sqrt(-2 * Math.log(Math.max(u1, 1e-4))) * Math.cos(2 * Math.PI * u2)));
+const REEF_VARQ = (() => { const m = (self.location?.search || '').match(/[?&]vary=([0-9.]+)/); return m ? Math.min(10, Math.max(0, +m[1])) : 1; })();
+let REEF_VAR = self.STUDIO ? 0 : REEF_VARQ;
 function reefWGSL(ed = -1) {
   const S = REEF_SPECIES, N = S.length, f = v => (+v).toFixed(5);
   const arr = (ty, list) => `array<${ty}, ${N}>(${list.join(', ')})`;
@@ -590,12 +654,13 @@ function reefWGSL(ed = -1) {
   w += `const RF_SW5 = ${arr('vec4f', S.map(s => v4([s.spreadSmall ?? 0, s.picks ? s.picks.bl : 0, s.picks ? s.picks.every : 1, s.hide ?? 0])))};\n`;
   w += `const RF_SW6 = ${arr('vec4f', S.map(s => v4([s.riseScale ?? 1, s.flash ? s.flash.every : 0, s.flash ? s.flash.ang : 0, s.reefBand ? 1 : 0])))};\n`;
   w += `const RF_SW7 = ${arr('vec4f', S.map(s => v4([s.origMotion ? 1 : 0, s.origMotion ? s.origMotion.speed ?? 1 : 1, s.origMotion ? s.origMotion.bob ?? 1 : 1, s.origMotion ? s.origMotion.bobSpeed ?? 1 : 1])))};\n`;
-  w += `const RF_SW8 = ${arr('vec4f', S.map(s => v4([s.origMotion ? s.origMotion.fishBob ?? 1 : 1, 0, 0, 0])))};\n`;
+  w += `const RF_SW8 = ${arr('vec4f', S.map(s => v4([s.origMotion ? s.origMotion.fishBob ?? 1 : 1, s.indiv ? s.indiv.vary : 1, 0, 0])))};\n`;
   w += `const RF_SW2 = ${arr('vec4f', S.map(s => v4([s.swim.ripple, s.swim.fold, s.swim.style, s.oldScale ?? 1])))};\n`;
   // look adjustments (fish editor): body / fins / eye / strokes, 2 vec4 each: (mirror x, mirror +, metal +, highlight x),
   // (sheen x, light through x, brightness x, saturation x); the strokes' are the body's until set
   const LK = g => { const o = { mir: 1, mirAdd: 0, metal: 0, spec: 1, sheen: 1, through: 1, bright: 1, sat: 1, ...(g || {}) }; return [v4([o.mir, o.mirAdd, o.metal, o.spec]), v4([o.sheen, o.through, o.bright, o.sat])]; };
   w += `const RF_LOOK = array<vec4f, ${N * 8}>(${S.map(s => { const L = s.look || {}; return [L.body, L.fins, L.eye, L.strokes || L.body].map(LK).flat(); }).flat().join(', ')});\n`;
+  w += `const RF_VAR: f32 = ${(+REEF_VAR || 0).toFixed(3)};\n`; // (each fish a little different: rfInd, rfIndAlb)
   w += `const RF_EDSP: i32 = ${ed};\nfn rfEdV(k: i32) -> vec4f { ${ed >= 0 ? 'return rfEd[k];' : 'return vec4f(0.);'} }\n`;
   w += REEF_CORE_WGSL + '\n';
   for (const s of S) w += s.wgsl + '\n';

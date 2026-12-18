@@ -40,13 +40,13 @@ fn rf_scad(part: i32, q: vec2f, sd: f32, fw: f32) -> RfMat {
   var m: RfMat; m.al = 1.; m.spec = 1.2; m.lift = .3;
   if (part == 0) {
     // the line between the dark back and the silver side runs from above the eye along the upper third to the tail base
-    let bk = mix(.012, .075, sat((q.x + .3) / .5)) - .03 * ss(.25, .45, q.x) + .004 * sin(q.x * 30. + sd * 6.);
+    let bk = mix(.012, .075, sat((q.x + .3) / .5)) - .03 * ss(.25, .45, q.x) + .004 * sin(q.x * 30. + sd * 6.) + .004 * rfPN(sd, 1.); // (each fish's own: rfPN)
     let back = ss(bk - .02, bk + .025, q.y);
     var alb = mix(vec3f(.78, .8, .82), vec3f(1), back);                     // silver / dark blue-green back
     alb = mix(alb, vec3f(.32, .34, .16), back * ss(bk + .08, bk + .02, q.y) * .7);     // olive-gold sheen at the edge of the back
     // the yellow stripe just under the back line, from the gill cover to the tail base
-    let ys = bk - .022;
-    let ystr = (.25 + .6 * fract(sd * 5.37)) * ss(.012, .005, abs(q.y - ys)) * ss(.25, .2, q.x) * ss(-.31, -.27, q.x);
+    let ys = bk - .022 + .003 * rfPN(sd, 2.); let yw = max(.3, 1. + .15 * rfPN(sd, 3.));
+    let ystr = (.25 + .6 * fract(sd * 5.37)) * ss(.012 * yw, .005 * yw, abs(q.y - ys)) * ss(.25, .2, q.x) * ss(-.31, -.27, q.x);
     alb = mix(alb, vec3f(1., .78, .1), ystr);
     // scutes: a row of small bony plates along the straight rear part of the lateral line
     let sx = fract(q.x * 70.);

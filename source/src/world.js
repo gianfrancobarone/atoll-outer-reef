@@ -482,7 +482,7 @@ function makeWorld(D, T, flyPts, POSES) {
   const schR = [];
   SCH.forEach((s, j) => { const ss = ((s[7] || 0) + rr(0.2, 0.8)) / 6, n = Math.round((SCHB[j] && SCHB[j].count != null ? SCHB[j].count : s[4]) * FISH_F); schR.push([fish.length / 8, n]); for (let i = 0; i < n; i++) fish.push(s[0], s[1], s[2], s[3], rnd(), s[6] * 1.9 / s[3] * (s[8] || 1), s[5], ss); });
   const mantas = [];
-  for (const m of MANTAS) mantas.push(...m);
+  for (const m of MANTAS) { const i = MANTA_C.indexOf(m); mantas.push(...m.slice(0, 6), mantaSz(i), m[7]); } // (its size: mantaSz, shaders.js)
 
   // --- drifting particles
   const snow = new Float32Array(9000 * 4);

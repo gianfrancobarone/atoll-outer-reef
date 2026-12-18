@@ -53,11 +53,12 @@ fn rf_trevally(part: i32, q: vec2f, sd: f32, fw: f32) -> RfMat {
     var alb = mix(vec3f(.965, .961, .957), vec3f(.3, .37, .42), back);                     // silver / steel blue-grey back
     // scutes: strong bony plates along the straight rear of the lateral line, dark
     let sx = fract(q.x * 60.);
-    let scu = ss(.012, .006, abs(q.y - .0)) * ss(-.07, -.12, q.x) * ss(-.315, -.29, q.x);
+    // (each fish's own, rfPN: its scutes starting a little forward or back, its lateral line's arch higher or lower)
+    let scu = ss(.012, .006, abs(q.y - .0)) * ss(-.07 + .012 * rfPN(sd, 2.), -.12 + .012 * rfPN(sd, 2.), q.x) * ss(-.315, -.29, q.x);
     let plate = ss(.42, .28, abs(sx - .5));
     alb = mix(alb, vec3f(.12, .13, .14), scu * (.45 + .4 * plate));
     // the curved lateral line over the front half
-    let ll = .045 * ss(-.1, .25, q.x) * ss(.36, .2, q.x);
+    let ll = .045 * max(.3, 1. + .12 * rfPN(sd, 1.)) * ss(-.1, .25, q.x) * ss(.36, .2, q.x);
     alb *= 1. - .18 * ss(.004, .0015, abs(q.y - ll)) * ss(-.12, -.07, q.x) * ss(.3, .25, q.x);
     // small scales: faint darker rims on the back and upper flank, almost none on the silver
     let arcs = rfScaleArcs(q, vec2f(120., 95.)) * ss(.27, .22, q.x) * ss(-.3, -.26, q.x) * (1. - scu);
