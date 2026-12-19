@@ -54,10 +54,11 @@ fn rf_anthias(part: i32, q: vec2f, sd: f32, fw: f32) -> RfMat {
     var alb = mix(vec3f(1., .62, .08), vec3f(1., .48, .05), net * .9);
     alb = mix(alb, vec3f(1., .8, .1), ss(.25, .38, q.x));                 // yellow head
     alb = mix(alb, vec3f(1., .8, .15), ss(-.04, -.09, q.y) * .5);         // paler throat and belly
-    // violet line: eye to pectoral base
-    let a = vec2f(.4096, -.0132); let b = vec2f(.2666, -.0578); let t = sat(dot(q - a, b - a) / dot(b - a, b - a));
-    let dl = length(q - a - (b - a) * t);
-    alb = mix(alb, vec3f(.7, .3, 1.), ss(.007, .003, dl) * ss(1.05, .9, t));
+    // violet line: eye to pectoral base (each fish's own, rfPN: where it ends (about 0.6% of its length), its width
+    // (about 15%), how far back it reaches; more with vary)
+    let a = vec2f(.4096, -.0132); let b = vec2f(.2666, -.0578) + vec2f(.006 * rfPN(sd, 1.), .006 * rfPN(sd, 2.)); let t = sat(dot(q - a, b - a) / dot(b - a, b - a));
+    let dl = length(q - a - (b - a) * t) / max(.3, 1. + .15 * rfPN(sd, 3.));
+    alb = mix(alb, vec3f(.7, .3, 1.), ss(.007, .003, dl) * ss(1.05, .9 - .08 * abs(rfPN(sd, 4.)), t));
     // violet arc over the TOP of the eye only (front to back across the upper rim), thinning and fading at both ends;
     // the lower rim stays orange-gold
     let ev = (q - vec2f(.4222, .0154)) / .0286;
@@ -120,8 +121,9 @@ fn rf_anthiasM(part: i32, q: vec2f, sd: f32, fw: f32) -> RfMat {
     var alb = mix(vec3f(.753, .38, .796), vec3f(.38, .208, .514), ss(.0, .15, q.y));
     alb = mix(alb, vec3f(1., .42, .18), dot1 * .7);
     alb = mix(alb, vec3f(1., .55, .45), ss(.3, .42, q.x));               // orange-pink head
-    let a = vec2f(.4096, -.0132); let b = vec2f(.2666, -.0578); let t = sat(dot(q - a, b - a) / dot(b - a, b - a));
-    alb = mix(alb, vec3f(1., .3, .08), ss(.009, .004, length(q - a - (b - a) * t)) * ss(1.05, .9, t));
+    // (the stripe from the eye each fish's own, as the female's line, rfPN)
+    let a = vec2f(.4096, -.0132); let b = vec2f(.2666, -.0578) + vec2f(.006 * rfPN(sd, 1.), .006 * rfPN(sd, 2.)); let t = sat(dot(q - a, b - a) / dot(b - a, b - a));
+    alb = mix(alb, vec3f(1., .3, .08), ss(.009, .004, length(q - a - (b - a) * t) / max(.3, 1. + .15 * rfPN(sd, 3.))) * ss(1.05, .9 - .08 * abs(rfPN(sd, 4.)), t));
     alb *= .93 + .14 * sd;
     let gl = rfGill(q, vec2f(.3106, .0625), vec2f(.2773, -.009), vec2f(.3408, -.0852));   // the gill cover's edge (a faint darker line)
     alb *= 1. - .22 * ss(.006, .0015, abs(gl.x)) * gl.y;

@@ -74,12 +74,14 @@ const REEF = (() => {
     const fq = (self.location?.search || '').match(/[?&]fish=([0-9.]+)/), ff = fq ? Math.min(1, Math.max(0, +fq[1])) : 1;
     const cnt = clamp(Math.round((o.count || Math.round(R(B.group[0], B.group[1]))) * ff), 1, MAX - fish.length - 1), sz0 = o.size || B.size, avg = (sz0[0] + sz0[1]) / 2, sz = [avg * .8, avg * 1.2];   // +-20% around the average
     const gw = R(.8, 1.2), gs = R(.88, 1.12);                 // the group's own pace and size
+    // (each fish's size: normal round the group's, spread 11% x the species' vary x ?vary=, times the species' size)
+    const IV = REEF_SPECIES[si].indiv, sdv = .11 * IV.vary * REEF_VARQ;
     const VAR = REEF_SPECIES.map((S, k) => [S, k]).filter(([S]) => S.variantOf === REEF_SPECIES[si].id);   // e.g. anthias males
     for (let i = 0; i < cnt; i++) {
       // its own loop: centre offset, radius, pace, height, sideways offset, bobbing (as the old reef fish)
       const lr = g.r * R(.55, 1.15), sp = B.cruise * gw * R(.75, 1.2);
       let fsi = si; { let used = 0; for (const [S, k] of VAR) { used += Math.max(1, Math.round(cnt * S.share)); if (i < used) { fsi = k; break; } } }   // the first fish are the variants (e.g. 1 anthias male per ~7 females)
-      const f = { g, si: fsi, L: R(sz[0], sz[1]) * gs, mark: random() < REEF.markRate, seed: random(), lc: [R(-.8, .8), R(-.8, .8)], lr, lw: g.dir * sp / lr, th: random() * TAU,
+      const f = { g, si: fsi, L: avg * IV.size * Math.max(.1, 1 + sdv * rfGaussJS(random(), random())) * gs, mark: random() < REEF.markRate, seed: random(), lc: [R(-.8, .8), R(-.8, .8)], lr, lw: g.dir * sp / lr, th: random() * TAU,
         ly: R(-.5, .7), bob: R(.15, .4), bph: random() * TAU, side: R(-.9, .9), sideW: R(.2, .5),
         p: [0, 0, 0], v: [0, 0, 0], yaw: 0, pitch: 0, roll: 0, ph: random() * TAU, pph: random() * TAU, amp: .1, bend: 0, pamp: .5, pfold: 0, erect: 1, peck: 0,
         mode: 'loop', spot: null, until: 0, nextPeck: R(2, 20), peckT: 0, flee: 0, fv: [0, 0, 0], fl: null, flT: 0, tfl: null, block: 0, yr: 0, sp: 0, at: false };
@@ -278,17 +280,163 @@ const REEF = (() => {
   // a mild one: mantas, whales). The 8 nearest to the camera go to the GPU (REEF.preds, vertex buffer 2, stride 0) for
   // the game's schools; REEF groups bolt (scare) when a strong one comes within its radius, at most once a second each.
   // REEF.testPred (studio): a fake blacktip crossing a school: { x, y, z, dx, dz, t0, len, r }.
-  const preds = new Float32Array(32), predLast = new Map(), hideLvl = new Map(); let predStrong = [], sortDt = 0, sortT = 0;
-  function setPreds(L) {
-    const C = CAM || [0, 0, 0], P = [];
-    for (let i = 0; i + 3 < L.length; i += 4) if (L[i + 3] !== 0 && isFinite(L[i])) P.push([L[i], L[i + 1], L[i + 2], L[i + 3]]);
+  const preds = new Float32Array(32), predLast = new Map(), hideLvl = new Map(); let predStrong = [], sortDt = 0, sortT = 0, predT = 0;
+  // Fleeing (the game's schools on Ultra, REEF.oldSort). The danger is a box round each shark or marlin, turned with it
+  // (its heading and climb): its body (length, fin span, height) 30% bigger on each axis, longer ahead of its head by
+  // the way it covers in 1 s and a little wider with speed (dBox). A fish it takes in is alerted for ALERT s (again from
+  // each time it is taken in): its box is then 50% bigger for it. The fish swims, it never turns on the spot: its
+  // flight is a velocity along the way it heads, and that heading turns at most TURN rad/s (U-turns, arcs), starting
+  // from the way it was swimming. Fleeing: after a moment (0.1-0.4 s) a burst (its speed building up over ~0.3 s and
+  // dying away: 18 body lengths in all, 1.2-6 m), heading away from the predator, mostly sideways to its course and a
+  // little down (the school parts round it); while the (alerted) box still holds it, it keeps swimming away (SUST body
+  // lengths a second at least, up to MAXOFF m from its place). Then it stays off until its alert is over and no box 1.5
+  // times its own holds it (unless that one is past it and going away); waits 1-3 s; and swims back to its place
+  // (RET body lengths a second at most, slowing as it gets there; turning at most TURN_R rad/s), pausing whenever one
+  // comes that near again, and fleeing again (from where it is) when one takes it in. The startle wave: a fish next to
+  // one that has just bolted (within 1.2 m + 6 body lengths) bolts too, 0.1-0.25 s later, mostly its way, while it is
+  // inside a predator's box twice as big. Its offset, the way it faces (its swimming and its flight together) and how
+  // hard it beats its tail go to vsReefOld in fl4 (REEF.oldPitch [4-7]). Hiders (coral-head clouds) mostly dive
+  // instead: their flight x (1 - hide). Studio switch 128 = off. You (scuba): a diver's box; kicking hard you scare
+  // them as a shark does, swimming calmly they only move out of your way (MILD: a small slow move, a short alert).
+  const FL = new Map(), FT = .5, TURN = 3, TURN_R = 1.5, ALERT = 10, SUST = 5, RET = 2.5, MAXOFF = 14, MILD = .3; let flPrev = [], flNow = [], flGrid = new Map();
+  const flCell = (x, z) => Math.round(x / 2) * 4099 + Math.round(z / 2);
+  const flVel = (t) => t <= 0 ? 0 : t / (FT * FT) * Math.exp(-t / FT);     // (the burst's speed, x its distance: 0 to a peak at FT s)
+  // a predator's danger box, k times as big: how far outside it the point is (0: inside), and the point in its frame
+  function dBox(p, x, y, z, k) {
+    const v = hypot(p[4], p[5], p[6]), B = p[7];
+    let fx, fy, fz; if (v > .1) { fx = p[4] / v; fy = p[5] / v; fz = p[6] / v; } else if (B[4]) { [fx, fy, fz] = B[4]; } else { fx = 1; fy = 0; fz = 0; }   // (still: the way it faces, when given)
+    const hl = hypot(fx, fz) || 1, sx = -fz / hl, sz = fx / hl;   // (its side: level; its up: the height off its line)
+    const dx = x - p[0], dy = y - p[1], dz = z - p[2], a = dx * fx + dy * fy + dz * fz, sd = dx * sx + dz * sz, up = dy - a * fy;
+    const hL = B[0] * .5 * 1.3 * k, hS = (B[1] * .5 * 1.3 + .15 * v) * k, hH = B[2] * .5 * 1.3 * k, ahead = hL + v * 1. * k;
+    const oa = a > ahead ? a - ahead : a < -hL ? -hL - a : 0, os = Math.max(0, Math.abs(sd) - hS), ou = Math.max(0, Math.abs(up) - hH);
+    return [hypot(oa, os, ou), a];
+  }
+  // (bold: the species' boldness, 0 (the default) to 1: how much less it reacts. To you x (1 - bold); to a predator
+  // fully up to 0.5, then less, down to 0.2 at 1. A reaction under 5% is none; under 90% has no sharp turn and starts no
+  // startle wave)
+  const boldK = (p, bold) => p[7][6] ? (1 - bold) * (p[7][3] ? MILD : 1) : 1 - clamp((bold - .5) * 1.6, 0, .8);
+  function flight(i, key, x, y, z, hx, hz, hsp, L, hide, bold = 0) {
+    const q = i * 4; fleTmp[q] = fleTmp[q + 1] = fleTmp[q + 2] = fleTmp[q + 3] = 0;
+    if ((REEF.motionOff & 128) || hide >= .97) { FL.delete(key); return; }
+    let st = FL.get(key);
+    // (the danger where it is now: where it has fled to; its box 50% bigger while it is alerted)
+    const ex = x + (st ? st.ox : 0), ey = y + (st ? st.oy : 0), ez = z + (st ? st.oz : 0), kA = st && time < st.alert ? 1.5 : 1;
+    let best = null, warn = false, wave = null;
+    for (const p of predStrong) {
+      if (hypot(ex - p[0], ez - p[2]) > p[7][0] * 3.5 + hypot(p[4], p[6]) * 3 + 8) continue;   // (far off: none of its boxes)
+      // (a mild one (you, swimming calmly): only its own box, and no startle wave; a strong one first)
+      const mild = !!p[7][3], bk = boldK(p, bold); if (bk < .05) continue;
+      const d1 = dBox(p, ex, ey, ez, mild ? 1 : kA); if (d1[0] <= 0) { if (!best || boldK(best, bold) < bk) best = p; if (!mild) warn = true; continue; }
+      if (mild) continue;
+      const dW = dBox(p, ex, ey, ez, 1.5 * kA); if (dW[0] <= 0 && !(dW[1] < 0 && hypot(p[4], p[6]) > .2)) warn = true;   // (behind it and it is going away: safe)
+      if (!wave && dBox(p, ex, ey, ez, 2)[0] <= 0) wave = p;
+    }
+    const away = (p) => {
+      // away from it, mostly sideways to its course: the fountain
+      let dx = ex - p[0], dz = ez - p[2]; const dl = hypot(dx, dz) || 1; dx /= dl; dz /= dl;
+      const vl = hypot(p[4], p[6]);
+      if (vl < .1) return [dx, dz];
+      const vx = p[4] / vl, vz = p[6] / vl, dv = dx * vx + dz * vz; let nx = dx - dv * vx, nz = dz - dv * vz; const nl = hypot(nx, nz);
+      if (nl < .05) { const sg = fh(key + .3) < .5 ? 1 : -1; nx = -vz * sg; nz = vx * sg; } else { nx /= nl; nz /= nl; }
+      const ux = nx * .75 + dx * .45, uz = nz * .75 + dz * .45, ul = hypot(ux, uz) || 1; return [ux / ul, uz / ul];
+    };
+    const D = clamp(18 * L, 1.2, 6) * (1 - hide) * (.8 + .4 * fh(key + .9)); if (D < .2) { FL.delete(key); return; }
+    // (taken in, or again: alerted ALERT s, a new burst after its moment. mk: how scared, 1 a shark, MILD you swimming
+    // calmly: a small, slow move out of your way, a short alert, no startle wave; the most scared it has been holds while
+    // its alert lasts)
+    const flee = (u, delay, mk) => {
+      if (!st) { st = { ox: 0, oy: 0, oz: 0, fd: Math.atan2(hz, hx), tl: time, tw: 0, wait: 1 + 2 * fh(key + .6), mk: 0 }; FL.set(key, st); }
+      st.mk = time < (st.alert || 0) ? Math.max(st.mk, mk) : mk;
+      if (st.ph !== 0) { st.ph = 0; st.t0 = time + delay; }   // (from the way it heads now)
+      else if (time > st.t0 + 1.5) st.t0 = time;   // (a new burst, at once)
+      st.alert = Math.max(st.alert || 0, time + ALERT * (mk < .9 ? .3 : 1)); st.ux = u[0]; st.uz = u[1];
+    };
+    if (best) { const mk = boldK(best, bold); flee(away(best), st ? .05 : (mk < 1 ? .2 + .4 * fh(key + .1) : .1 + .3 * fh(key + .1)), mk); }
+    else if (!st && wave && flGrid.size && boldK(wave, bold) >= .9) {
+      // the startle wave: a neighbour that has bolted (at least 0.1 s ago)
+      const rr = 1.2 + 6 * L, c0 = Math.round(x / 2), c1 = Math.round(z / 2); let nb = null, nd = rr;
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+        const Lc = flGrid.get((c0 + a) * 4099 + c1 + b); if (!Lc) continue;
+        for (const f of Lc) { const d = hypot(f[0] - x, f[1] - y, f[2] - z); if (d < nd && time > f[3] + .1) { nd = d; nb = f; } }
+      }
+      if (nb) { const w = away(wave), ux = nb[4] * .6 + w[0] * .4, uz = nb[5] * .6 + w[1] * .4, ul = hypot(ux, uz) || 1; flee([ux / ul, uz / ul], .05 + .1 * fh(key + .2), boldK(wave, bold)); st.alert = time + ALERT * .5; }
+    }
+    if (!st) return;
+    // Its swimming, while it flees and comes back: its own heading (st.fd) and speed (st.v), as a swimmer: the heading
+    // turns at most TURN rad/s fleeing (TURN_R otherwise), the speed gains at most 10 m/s a second and loses at most 3;
+    // what it adds to its school's motion (its loop or path, hx hz x hsp) moves its offset. It starts as its school
+    // swims (nothing added), and it is let go when it is back in its place swimming as its school does: so it never
+    // jumps or turns on the spot. Phases: 0 fleeing or staying off, 1 waiting, 2 swimming back; stepped on from when
+    // it was last seen (0.05 s steps), so a fish off screen goes on too.
+    let dtAll = Math.min(time - st.tl, 20); st.tl = time;
+    const hL = Math.atan2(hz, hx), bodyL = Math.max(L, .05);
+    if (st.v === undefined) st.v = hsp;
+    while (dtAll > 1e-4) {
+      const dt = Math.min(dtAll, .05); dtAll -= dt;
+      let wx = hx * hsp, wz = hz * hsp, vy = 0;                     // (the velocity it wants: by default its school's)
+      if (st.ph === 0) {
+        const tb = time - dtAll - st.t0;
+        if (tb >= 0) {
+          let sp = D * st.mk * flVel(tb);
+          if (best && hypot(st.ox, st.oz) < MAXOFF) sp = Math.max(sp, SUST * st.mk * bodyL * Math.min(1, tb / .3));   // (still in its box: keeps going)
+          if (sp > .02) { const S = hsp + sp; wx = st.ux * S; wz = st.uz * S; vy = -.18 * sp; }
+          if (!warn && time > st.alert && tb > 1.5) { st.ph = 1; st.tw = 0; }
+        }
+      } else if (st.ph === 1) {
+        if (!warn) st.tw += dt;
+        if (st.tw >= st.wait) { st.ph = 2; st.tr = 0; }
+      } else if (!warn) {
+        // swimming back: its school's motion and its way back to its place together (speeding up over its first
+        // second, slowing as it gets there); in the last metre or so (5 body lengths) its place also draws it in
+        // straight (a little sliding, not seen), so it slots back in lined up with its school
+        const ol = hypot(st.ox, st.oz);
+        st.tr += dt;
+        const vr = Math.min(RET * bodyL, .45 * ol + .04) * Math.min(1, .2 + st.tr);
+        if (ol > 1e-3) { wx += -st.ox / ol * vr; wz += -st.oz / ol * vr; }
+        vy = -st.oy * .5;
+        const R1 = Math.max(1, 5 * bodyL); if (ol < R1) { const k = Math.exp(-dt / 1.5 * (1 - ol / R1)); st.ox *= k; st.oz *= k; }
+      }
+      // turn toward that, and speed up or slow down to it, as a swimmer
+      const want = Math.atan2(wz, wx), Sw = hypot(wx, wz);
+      let da = want - st.fd; da -= Math.round(da / (2 * Math.PI)) * 2 * Math.PI;
+      const tr = (st.ph === 0 && st.mk >= .9 ? TURN : TURN_R) * dt; st.fd += clamp(da, -tr, tr); st.fd -= Math.round(st.fd / (2 * Math.PI)) * 2 * Math.PI;
+      st.v += clamp(Sw - st.v, -3 * dt, 10 * dt);
+      st.ox += (Math.cos(st.fd) * st.v - hx * hsp) * dt; st.oz += (Math.sin(st.fd) * st.v - hz * hsp) * dt; st.oy = clamp(st.oy + vy * dt, -2, 2);
+    }
+    if (st.ph === 2) {
+      let da = hL - st.fd; da -= Math.round(da / (2 * Math.PI)) * 2 * Math.PI;
+      if (hypot(st.ox, st.oz) < .05 && Math.abs(st.oy) < .05 && Math.abs(da) < .04 && Math.abs(st.v - hsp) < .04) { FL.delete(key); return; }
+    }
+    fleTmp[q] = st.ox; fleTmp[q + 1] = st.oy; fleTmp[q + 2] = st.oz;
+    // the way it faces: its own heading, sent as its turn from the way its school swims, kept continuous (never
+    // flipping from +180 to -180 degrees: within +-3.9 rad); and how hard it beats its tail: its speed over its
+    // school's. turn + 8 x (100 + 101 x round(100 x tail)): (100: its heading decides it all)
+    let rel = st.fd - hL, r0 = st.rl || 0; rel = r0 + (rel - r0 - Math.round((rel - r0) / (2 * Math.PI)) * 2 * Math.PI);
+    if (Math.abs(rel) > 3.9) rel -= Math.sign(rel) * 2 * Math.PI;
+    st.rl = rel;
+    const tail = clamp((st.v - hsp) / (1.2 * hsp + .1), 0, 1) + clamp(Math.abs(rel) * .3, 0, .4);
+    fleTmp[q + 3] = rel + 8 * (100 + 101 * Math.round(clamp(tail, 0, 1) * 100));
+    if (st.ph === 0 && st.mk >= .9 && time - st.t0 < 1.2 && time >= st.t0) flNow.push([x + st.ox, y + st.oy, z + st.oz, st.t0, st.ux, st.uz]);
+  }
+  function setPreds(L, X) {
+    // (X: each strong one's body, in order: [length, fin span, height]; the test blacktip 3.8 m)
+    const C = CAM || [0, 0, 0], P = []; let xi = 0;
+    for (let i = 0; i + 3 < L.length; i += 4) { const sx = L[i + 3] > 0 ? (X && X[xi++]) || [3.8, 1.9, 1.15] : null; if (L[i + 3] !== 0 && isFinite(L[i])) P.push([L[i], L[i + 1], L[i + 2], L[i + 3], 0, 0, 0, sx]); }
     const T = REEF.testPred;
     if (T && T.t0 === undefined) T.t0 = time;
-    if (T) { const u = (time - T.t0) / T.len; if (u >= 0 && u <= 1) P.push([T.x + T.dx * (u - .5), T.y, T.z + T.dz * (u - .5), T.r]); else if (u > 1) REEF.testPred = null; }
+    if (T) { const u = (time - T.t0) / T.len; if (u >= 0 && u <= 1) P.push([T.x + T.dx * (u - .5), T.y, T.z + T.dz * (u - .5), T.r, 0, 0, 0, [3.8, 1.9, 1.15]]); else if (u > 1) REEF.testPred = null; }
     P.sort((p, q) => hypot(p[0] - C[0], p[2] - C[2]) - hypot(q[0] - C[0], q[2] - C[2]));
+    // (each strong one's velocity, p[4] p[5]: from the nearest of them last frame, for the fleeing fish (flight))
+    const st0 = predStrong, dtP = Math.max(1e-3, time - predT); predT = time;
+    // (p[4-6]: its velocity, from the nearest of them last frame, smoothed; p[7]: its body)
     predStrong = (REEF.motionOff & 128) ? [] : P.filter(p => p[3] > 0);
+    for (const p of predStrong) {
+      let b = null, bd = 3; for (const q of st0) { const d = hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); if (d < bd) { bd = d; b = q; } }
+      for (let k = 0; k < 3; k++) { const v = b ? (p[k] - b[k]) / dtP : 0; p[4 + k] = b ? b[4 + k] + (v - b[4 + k]) * .2 : 0; }
+      if (p[7] && p[7][5]) for (let k = 0; k < 3; k++) p[4 + k] = p[7][5][k];   // (its own velocity, when given: you)
+    }
     preds.fill(0);
-    for (let k = 0; k < Math.min(8, P.length); k++) preds.set(P[k], k * 4);
+    for (let k = 0; k < Math.min(8, P.length); k++) preds.set(P[k].slice(0, 4), k * 4); // (the GPU: place and fear radius only)
     REEF.predN = Math.min(8, P.length);
     if (REEF.motionOff & 128) { preds.fill(0); return; }
     for (const p of P) {
@@ -351,12 +499,12 @@ const REEF = (() => {
   REEF_SPECIES.forEach((S, k) => (S.old || []).forEach(o => oldRules.push({ sp: k, share: S.share ?? 1, keep: S.oldKeep ?? 1, ...(typeof o === 'number' ? { kind: o } : o) })));
   const oldMap = Array(9).fill(-1); oldRules.forEach(r => r.kind != null && r.share >= 1 && !r.small && !r.big && (oldMap[r.kind] = r.sp));
   const rulesFor = (x, z, R, kind) => {
-    const al = REEF.alias && REEF.alias.get(x * 7919 + z); if (al) { x = al[0]; z = al[1]; }   // (a copy: the species of the school it copies)
+    const al = REEF.alias && REEF.alias.get(x * 7919 + z); if (al) { x = al[0]; z = al[1]; if (al[2] != null) R = al[2]; }   // (a copy: the species of the school it copies; a moved school: its own)
     const at = oldRules.filter(r => r.at && Math.abs(r.at[0] - x) < .6 && Math.abs(r.at[1] - z) < .6);
     if (at.length) return at;
     return oldRules.filter(r => r.kind === kind && !(r.small && R >= 8) && !(r.big && R < 8));
   };
-  let oldTmp = new Float32Array(0), pitchTmp = new Float32Array(0); const oldSegs = [], pitchY = new Map();
+  let oldTmp = new Float32Array(0), pitchTmp = new Float32Array(0), vkTmp = new Float32Array(0), gzTmp = new Float32Array(0), fleTmp = new Float32Array(0); const oldSegs = [], pitchY = new Map();
   // Every session is a little different (decided once, before the fish are first drawn): each old school / group keeps a
   // random share of its fish (big schools 70-100%, small groups 55-100%) and gets its own size (+-12% on top of the
   // +-20% per fish), and about 2 fish in 100 carry a rare mark (scar, stain, torn fin).
@@ -372,8 +520,8 @@ const REEF = (() => {
   // its loop and across its width (+-2.5 m) at 48 places round the loop, widened and eased so it never rises faster
   // than ~8 degrees. Each fish is lifted just enough to pass over it (its anchor height, a.y, is raised per frame).
   const NP = 48; let profBudget = 0;
-  function buildProfile(G, ax, ay, az, R, Sp, size) {
-    const sm = Math.min(1, R / 9), band = 2.5 * sprOf(Sp, R) * (.45 + .55 * sm) + .3, F = new Float32Array(NP), K = new Float32Array(NP);
+  function buildProfile(G, ax, ay, az, R, Sp, size, gS = 1) {
+    const sm = Math.min(1, R / 9), band = 2.5 * sprOf(Sp, R) * gS * (.45 + .55 * sm) + .3, F = new Float32Array(NP), K = new Float32Array(NP);
     // the loop goes round the shallows instead of over them: at each angle, the radius nearest to the school's own where
     // the water (all across the school's width) is deep enough: minimum depth + 2.2 m for the school to spread in. Where
     // there is none (between 0.5 and 1.4 x the radius) the loop stays and the lift / ceiling squeeze the fish instead.
@@ -597,12 +745,24 @@ const REEF = (() => {
   }
   function oldSort(arr, count) {
     if (oldTmp.length < count * 8) oldTmp = new Float32Array(count * 8 + 800);
-    if (pitchTmp.length < count * 4) { pitchTmp = new Float32Array(count * 4 + 400); REEF.oldPitch = new Float32Array(count * 4 + 400); }
-    pitchTmp.fill(0, 0, count * 4); if (pitchY.size > 20000) pitchY.clear();
+    if (pitchTmp.length < count * 4) { pitchTmp = new Float32Array(count * 4 + 400); fleTmp = new Float32Array(count * 4 + 400); REEF.oldPitch = new Float32Array(count * 8 + 800); }
+    pitchTmp.fill(0, 0, count * 4); fleTmp.fill(0, 0, count * 4); if (pitchY.size > 20000) pitchY.clear();
+    if (vkTmp.length < count) { vkTmp = new Float32Array(count + 400); gzTmp = new Float32Array((count + 400) * 2); }
     const B = new Map(); profBudget = 2;
     sortDt = clamp(time - sortT, 0, .25); sortT = time;     // for the hiding levels (rise back over time)
+    // (the startle wave: where the fish that bolted last time are, in 2 m cells; and those that flee no more forgotten)
+    flPrev = flNow; flNow = []; flGrid = new Map();
+    for (const f of flPrev) { const c = flCell(f[0], f[2]); let Lc = flGrid.get(c); if (!Lc) flGrid.set(c, (Lc = [])); Lc.push(f); }
+    if (FL.size > 6000) FL.clear();
     for (let i = 0; i < count; i++) {
       const o = i * 8, kind = Math.min(8, Math.floor(arr[o + 7] * 6));
+      // (how much its fish differ from their kind: its school's (Behaviours: Fish differ), by its home point)
+      const SV = REEF.schOf ? REEF.schOf(arr[o], arr[o + 2]) : null; vkTmp[i] = SV && SV.vary != null ? SV.vary : 1;
+      // (a grazing school's own spread and raiding pulses, and its rising and falling, for vsReefOld: in pt4.y and pt4.w
+      // of a fish not on a path (0: as the species): spread x100 + 1000 x pulse x100; 1 + height (cm) + 1e5 x rises x10)
+      const gS = SV && SV.spr != null ? SV.spr : 1, gP = SV && SV.pulse != null ? SV.pulse : 1, gB = SV && SV.bob;
+      gzTmp[i * 2] = gS !== 1 || gP !== 1 ? Math.round(clamp(gS, 0, 9.99) * 100) + 1000 * Math.round(clamp(gP, 0, 9.99) * 100) : 0;
+      gzTmp[i * 2 + 1] = gB ? 1 + Math.round(clamp(gB[0], 0, 99) * 100) + 1e5 * Math.round(clamp(gB[1] ?? 1, 0, 9.9) * 10) : 0;
       let sp = -1;
       if (kind < 6) {
         const G = groupOf(arr[o], arr[o + 2], arr[o + 3]);
@@ -618,11 +778,15 @@ const REEF = (() => {
           // which species (variants with a share first), this session's share of the group, its size, a rare mark
           const hv = hsh(arr[o + 4] + 9.1); let r = G.rules[G.rules.length - 1];
           for (const q of G.rules) if (q.share < 1 && q.th != null && hv <= q.th) { r = q; break; }
-          if (hsh(arr[o + 4]) > G.keep * r.keep) continue;
+          if (!REEF_SPECIES[r.sp].keepAll && hsh(arr[o + 4]) > G.keep * r.keep) continue;   // (keepAll: a species' own few, every one kept)
           sp = r.sp;
-          arr[o + 6] = Math.abs(arr[o + 6]) * G.size * (hsh(arr[o + 4] + 3.7) < REEF.markRate ? -1 : 1);
+          // its size: the school's (and its average, Behaviours), the species' own (fish editor), and its own, a normal
+          // draw round that, spread the school's st. dev. (0.11) x the species' vary x ?vary=, from its seed
+          const IV = REEF_SPECIES[sp].indiv, sdv = (SV && SV.sdev != null ? SV.sdev : .11) * IV.vary * REEF_VARQ;
+          const gz = rfGaussJS(hsh(arr[o + 4] + 5.3), hsh(arr[o + 4] + 6.9));
+          arr[o + 6] = Math.abs(arr[o + 6]) * G.size * IV.size * (SV && SV.size != null ? SV.size : 1) * Math.max(.1, 1 + sdv * gz) * (hsh(arr[o + 4] + 3.7) < REEF.markRate ? -1 : 1);
           arr[o + 7] += 10 * (sp + 1);                                   // the species travels to the shader in b.w
-          if (REEF_SPECIES[sp].oldY != null && !REEF_SPECIES[sp].origMotion) arr[o + 1] = REEF_SPECIES[sp].oldY;   // a species' own depth for its schools
+          if (REEF_SPECIES[sp].oldY != null && !REEF_SPECIES[sp].origMotion && !(SV && SV.ownY)) arr[o + 1] = REEF_SPECIES[sp].oldY; // (a grazing school with its own depth keeps it)   // a species' own depth for its schools
         }
       }
       // a school edited in the studio (SCHB, main.js): its fish where its path has them now, as a species on a path
@@ -635,6 +799,7 @@ const REEF = (() => {
           // how fast it turns (its heading 0.2 s on, rad/s): the body bends into the path's turns (4 + it, in the flag)
           const h1 = REEF.edFish(ES, arr[o + 4], time + .2)[4]; let dh = h1 - q[4]; dh -= Math.round(dh / (2 * Math.PI)) * 2 * Math.PI;
           pitchTmp[i * 4] = q[3]; pitchTmp[i * 4 + 1] = q[4]; pitchTmp[i * 4 + 2] = 4 + clamp(dh / .2, -1.4, 1.4); pitchTmp[i * 4 + 3] = q[5]; arr[o + 7] += 1000 * (REEF.motionOff | 0);
+          flight(i, arr[o + 4], q[0], q[1], q[2], Math.cos(q[4]), Math.sin(q[4]), q[5], Math.abs(arr[o + 6]), 0, REEF_SPECIES[sp].bold || 0);   // (on a path no coral to dive into: even hiders flee)
         }
         else { arr[o + 3] = -2 + q[3]; arr[o + 5] = q[4]; }
         const dd = hypot(q[0] - CAM[0], q[1] - CAM[1], q[2] - CAM[2]) - 1, k = sp < 0 ? -1 : sp * 3 + (dd < 8 ? 0 : dd < 30 ? 1 : 2);
@@ -646,6 +811,9 @@ const REEF = (() => {
         const R = arr[o + 3], ta = time * arr[o + 5] * (REEF_SPECIES[sp].origMotion.speed ?? 1) + (arr[o + 7] - 10 * (sp + 1)) * 6.3 + (fh(arr[o + 4]) - .5) * (26 / R);
         const dd = hypot(arr[o] + R * cos(ta) - CAM[0], arr[o + 1] - CAM[1], arr[o + 2] + R * .6 * sin(ta) - CAM[2]) - 2.5;
         arr[o + 7] += 1000 * (REEF.motionOff | 0);
+        // (fleeing too: where it is on its loop, near enough, and the way it swims)
+        { const sg = Math.sign(arr[o + 5]) || 1; let tx = -sin(ta) * sg, tz = .6 * cos(ta) * sg; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
+          flight(i, arr[o + 4], arr[o] + R * cos(ta), arr[o + 1], arr[o + 2] + R * .6 * sin(ta), tx, tz, Math.abs(arr[o + 5]) * R * (REEF_SPECIES[sp].origMotion.speed ?? 1) * .82, Math.abs(arr[o + 6]), 0, REEF_SPECIES[sp].bold || 0); }
         const k = sp * 3 + (dd < 8 ? 0 : dd < 30 ? 1 : 2); let L = B.get(k); if (!L) B.set(k, (L = [])); L.push(i);
         continue;
       }
@@ -658,6 +826,7 @@ const REEF = (() => {
           const dx = p1[0] - p0[0], dy = p1[1] - p0[1], dz = p1[2] - p0[2], hl = hypot(dx, dz);
           arr[o] = p0[0]; arr[o + 1] = p0[1]; arr[o + 2] = p0[2];
           pitchTmp[i * 4] = clamp(Math.atan2(dy, Math.max(hl, .01)), -.5, .5); pitchTmp[i * 4 + 1] = Math.atan2(dz, dx); pitchTmp[i * 4 + 2] = 1; pitchTmp[i * 4 + 3] = hypot(dx, dy, dz) / .15;
+          flight(i, s, p0[0], p0[1], p0[2], dx / Math.max(hl, 1e-3), dz / Math.max(hl, 1e-3), hypot(dx, dy, dz) / .15, Math.abs(arr[o + 6]), 0, REEF_SPECIES[sp].bold || 0);
           arr[o + 7] += 1000 * (REEF.motionOff | 0);
           const dd = hypot(p0[0] - CAM[0], p0[1] - CAM[1], p0[2] - CAM[2]) - 1, k = sp * 3 + (dd < 8 ? 0 : dd < 30 ? 1 : 2);
           let L = B.get(k); if (!L) B.set(k, (L = [])); L.push(i);
@@ -666,13 +835,13 @@ const REEF = (() => {
       }
       let d;
       { const R = arr[o + 3], s = arr[o + 4], bw = arr[o + 7] - 10 * (sp + 1), wv = sp >= 0 ? bw : arr[o + 7];
-        const osp = sp >= 0 ? oldOsp(REEF_SPECIES[sp], arr[o + 5], R, arr[o + 6]) : 1, PU = sp >= 0 ? REEF_SPECIES[sp].pulse : null;
+        const osp = sp >= 0 ? oldOsp(REEF_SPECIES[sp], arr[o + 5], R, arr[o + 6]) : 1, PU0 = sp >= 0 ? REEF_SPECIES[sp].pulse : null, PU = PU0 && gP !== 1 ? { ...PU0, amp: PU0.amp * gP } : PU0; // (x the school's own, gz.pulse)
         const ta = time * arr[o + 5] * osp + wv * 6.3 + (fh(s) - .5) * (26 / R)
           + (PU ? arr[o + 5] * osp * PU.amp * PU.period / TAU * sin(TAU * time / PU.period + R * 1.7 + (fh(s) - .5) * 1.2) : 0);   // raiding pulses (as vsReefOld)
         let G = null;
         if (sp >= 0) {
           G = groupOf(arr[o], arr[o + 2], R);
-          if (!G.prof && profBudget > 0) { profBudget--; buildProfile(G, arr[o], arr[o + 1], arr[o + 2], R, REEF_SPECIES[sp], arr[o + 6]); }
+          if (!G.prof && profBudget > 0) { profBudget--; buildProfile(G, arr[o], arr[o + 1], arr[o + 2], R, REEF_SPECIES[sp], arr[o + 6], gS); }
           if (G.prof && !G.hug && REEF_SPECIES[sp].reefBand && profBudget > 0) { profBudget--; buildHugMap(G, arr[o], arr[o + 1], arr[o + 2], R); }
           if (G.prof) {
             // round the shallows: move this fish's loop centre so it swims on the bent loop (radius x G.rk at its angle)
@@ -684,8 +853,8 @@ const REEF = (() => {
         d = hypot(arr[o] + R * cos(ta) - CAM[0], arr[o + 1] - CAM[1], arr[o + 2] + R * .6 * sin(ta) - CAM[2]) - 2.5;
         if (sp >= 0) {
           if (G.prof) {
-            const sm = Math.min(1, R / 9), ph0 = wv * 17, Av = (REEF.motionOff & 1) ? 0 : Math.min(2.2 * sm, .136 * R) * (sp >= 0 ? REEF_SPECIES[sp].riseScale ?? 1 : 1);   // as vsReefOld
-            const yv = Av * (.7 * sin(ta + ph0) + .3 * sin(.61 * ta + ph0 * 2.3)), up = (fh(s + .71) - .5) * 3.2 * sprOf(REEF_SPECIES[sp], R) * (.45 + .55 * sm);
+            const sm = Math.min(1, R / 9), ph0 = wv * 17, Av = (REEF.motionOff & 1) ? 0 : gB ? gB[0] : Math.min(2.2 * sm, .136 * R) * (sp >= 0 ? REEF_SPECIES[sp].riseScale ?? 1 : 1);   // as vsReefOld (gB: the school's own height and rises per lap)
+            const bn = gB ? gB[1] ?? 1 : 1, yv = Av * (.7 * sin(bn * ta + ph0) + .3 * sin(.61 * bn * ta + ph0 * 2.3)), up = (fh(s + .71) - .5) * 3.2 * sprOf(REEF_SPECIES[sp], R) * gS * (.45 + .55 * sm);
             const u = (((ta / TAU) % 1) + 1) % 1 * NP, i0 = Math.floor(u) % NP, f = u - Math.floor(u);
             const floor = G.prof[i0] * (1 - f) + G.prof[(i0 + 1) % NP] * f;
             const L = Math.abs(arr[o + 6]) * 1.2 * (REEF_SPECIES[sp].oldScale ?? 1);
@@ -693,8 +862,10 @@ const REEF = (() => {
             // Where the band is wide enough, the whole school shifts up or down to fit; where the water is shallower
             // than the school is tall, the school flattens (its fish keep their order top to bottom) instead of all of
             // them being pushed up against the surface. The shader also caps each fish at the minimum depth.
-            const base = arr[o + 1], spr = Av + 1.6 * sprOf(REEF_SPECIES[sp], R) * (.45 + .55 * sm) + .15, yN = base + yv + up;
-            const SPc = REEF_SPECIES[sp], BAND = SPc.reefBand && !(REEF.motionOff & 256) ? (R >= 8 && SPc.reefBandBig ? SPc.reefBandBig : SPc.reefBand) : null;
+            const base = arr[o + 1], spr = Av + 1.6 * sprOf(REEF_SPECIES[sp], R) * gS * (.45 + .55 * sm) + .15, yN = base + yv + up;
+            const SPc = REEF_SPECIES[sp], BAND0 = SPc.reefBand && !(REEF.motionOff & 256) ? (R >= 8 && SPc.reefBandBig ? SPc.reefBandBig : SPc.reefBand) : null;
+            // (a grazing school's own height over the coral: its band moved up or down, gz.band, never under 5 cm)
+            const gBd = SV && SV.band ? SV.band : 0, BAND = BAND0 && gBd ? [Math.max(.05, BAND0[0] + gBd), Math.max(.15, BAND0[1] + gBd)] : BAND0;
             // reef-huggers keep between reefBand[0] and reefBand[1] m over the rock below (a cloud draped over the coral)
             const floorC = G.profC[i0] * (1 - f) + G.profC[(i0 + 1) % NP] * f;
             // (lo: clear of the highest rock across the school's width; hi for reef-huggers: reefBand[1] over the floor
@@ -706,7 +877,7 @@ const REEF = (() => {
               // each fish over the floor right under it (and 0.8 m ahead): its place in the school's height (low fish
               // low, high fish high) spread between reefBand[0] and reefBand[1] over that floor, under the ceiling
               const sgn = Math.sign(arr[o + 5]) || 1; let tx = -sin(ta) * sgn, tz = .6 * cos(ta) * sgn; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
-              const side = (fh(s + .37) - .5) * 5 * sprOf(SPc, R) * (.45 + .55 * sm);
+              const side = (fh(s + .37) - .5) * 5 * sprOf(SPc, R) * gS * (.45 + .55 * sm);
               const fx = arr[o] + R * cos(ta) + tz * side, fz = arr[o + 2] + R * .6 * sin(ta) - tx * side;
               // Vertical motion is swum, not carried: a fish climbs or sinks only by swimming along a slope, its body
               // pitched to that slope (pitch = the real path angle: atan(vertical speed / swimming speed)), at most
@@ -724,14 +895,22 @@ const REEF = (() => {
               // hiding (coral-head clouds): a shark or marlin near makes the fish dive into the coral at once; it rises
               // back slowly once the danger has passed (level kept per fish)
               let lv = 0;
-              if (SPc.hide && !(REEF.motionOff & 128)) {
+              const hideK = (SPc.hide || 0) * (SV && SV.hide != null ? SV.hide : 1); // (x the school's own, gz.hide)
+              if (hideK && !(REEF.motionOff & 128)) {
                 let th = 0;
-                for (const p of predStrong) { const d = hypot(fx - p[0], y - p[1], fz - p[2]); th = Math.max(th, clamp((1 - d / (p[3] * 1.15)) * 1.8, 0, 1)); }
+                // (when a predator's danger box (dBox, as for fleeing) takes it in: all the way down; its box 1.5 times
+                // as big: most of the way; you swimming calmly (mild): half way, and up again sooner)
+                for (const p of predStrong) {
+                  if (hypot(fx - p[0], fz - p[2]) > p[7][0] * 3.5 + hypot(p[4], p[6]) * 3 + 8) continue;
+                  const mild = !!p[7][3];
+                  if (dBox(p, fx, y, fz, 1)[0] <= 0) th = Math.max(th, mild ? .5 : 1);
+                  else if (!mild && dBox(p, fx, y, fz, 1.5)[0] <= 0) th = Math.max(th, .7);
+                }
                 // (kept with the time it was last seen: off screen the fish goes on calming down, ~5 s)
                 const key = G.key + ':' + s, hv = hideLvl.get(key), prev = hv ? Math.max(0, hv[0] - (time - hv[1] - sortDt) / 5) : 0;
                 lv = Math.max(th, prev - sortDt / 5);
                 if (lv > .001) hideLvl.set(key, [lv, time]); else hideLvl.delete(key);
-                const hl = lv * lv * (3 - 2 * lv) * SPc.hide;
+                const hl = lv * lv * (3 - 2 * lv) * Math.min(1, hideK);
                 y += (ff + .1 + L * .2 - y) * hl;
               }
               // follow that target height as a swimmer: speed toward it (time constant ~1 s) within the limits, eased
@@ -756,6 +935,10 @@ const REEF = (() => {
             else y = hi < lo ? hi : lo + (yN - (base - spr)) / (2 * spr) * (hi - lo);
             arr[o + 1] = y - yv - up;
           }
+          // fleeing: where it is now (as the shader puts it, near enough) and the way it swims
+          { const SPc = REEF_SPECIES[sp], sm = Math.min(1, R / 9), sgn = Math.sign(arr[o + 5]) || 1; let tx = -sin(ta) * sgn, tz = .6 * cos(ta) * sgn; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
+            const side = (fh(s + .37) - .5) * 5 * sprOf(SPc, R) * gS * (.45 + .55 * sm), hk = SPc.reefBand ? Math.min(1, (SPc.hide || 0) * (SV && SV.hide != null ? SV.hide : 1)) : 0;
+            flight(i, s, arr[o] + R * cos(ta) + tz * side, arr[o + 1], arr[o + 2] + R * .6 * sin(ta) - tx * side, tx, tz, Math.abs(arr[o + 5]) * R * osp * .82, Math.abs(arr[o + 6]), hk, SPc.bold || 0); }
         }
         if (sp >= 0) arr[o + 7] += 1000 * (REEF.motionOff | 0);
       }
@@ -766,11 +949,11 @@ const REEF = (() => {
     oldSegs.length = 0; let w = 0;
     for (const k of [...B.keys()].sort((a, b) => a - b)) {
       const L = B.get(k), o = w;
-      for (const i of L) { arr.set(oldTmp.subarray(i * 8, i * 8 + 8), w * 8); REEF.oldPitch.set(pitchTmp.subarray(i * 4, i * 4 + 4), w * 4); w++; }
+      for (const i of L) { arr.set(oldTmp.subarray(i * 8, i * 8 + 8), w * 8); REEF.oldPitch.set(pitchTmp.subarray(i * 4, i * 4 + 4), w * 8); REEF.oldPitch.set(fleTmp.subarray(i * 4, i * 4 + 4), w * 8 + 4); REEF.oldPitch[w * 8 + 2] += 10 * Math.round(clamp(vkTmp[i], 0, 9.9) * 10); if (pitchTmp[i * 4 + 2] < .5) { REEF.oldPitch[w * 8 + 1] = gzTmp[i * 2]; REEF.oldPitch[w * 8 + 3] = gzTmp[i * 2 + 1]; } w++; }
       oldSegs.push({ sp: k < 0 ? -1 : Math.floor(k / 3), lod: k < 0 ? 0 : k % 3, o, n: L.length });
     }
     REEF.oldN = w; return oldSegs;
   }
-  return { MAX, markRate: .02, motionOff: 0, oldPitch: new Float32Array(4), cullFish, schoolNow, inst, preds, setPreds, testPred: null, predN: 0, oldSort, oldGroups: oldGroup, setOld, oldSegs, oldMap, fish, groups, segs, env, addGroup, removeGroup, addObstacles, obstacles: () => OB.length / 4, solid, clear() { fish.length = 0; groups.length = 0; }, scare, setMode, update, floorAt, species: SPI, inspect: null, n: 0 };
+  return { MAX, markRate: .02, motionOff: 0, oldPitch: new Float32Array(8), cullFish, schoolNow, inst, preds, setPreds, testPred: null, predN: 0, oldSort, oldGroups: oldGroup, setOld, oldSegs, oldMap, fish, groups, segs, env, addGroup, removeGroup, addObstacles, obstacles: () => OB.length / 4, solid, clear() { fish.length = 0; groups.length = 0; }, scare, setMode, update, floorAt, species: SPI, inspect: null, n: 0 };
 })();
 /* ==== END REEF FISH: BEHAVIOUR (JS) ==== */

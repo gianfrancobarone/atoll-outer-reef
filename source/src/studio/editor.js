@@ -12,6 +12,7 @@
   <button class="b" data-v="side">Side</button><button class="b" data-v="other">Other side</button><button class="b" data-v="above">Above</button><button class="b" data-v="below">Below</button><button class="b" data-v="head">Head-on</button><button class="b" data-v="tail">Behind</button><button class="b" data-v="q34">3/4</button>
   <label style="display:flex;gap:3px;align-items:center"><input type="checkbox" id="fe-swim" checked>Swim</label>
   <label style="display:flex;gap:3px;align-items:center"><input type="checkbox" id="fe-turn">Turntable</label>
+  <label style="display:flex;gap:3px;align-items:center" title="Each fish a little different, as in the game (body, fins, colours); off: the species' own shape, as edited"><input type="checkbox" id="fe-var">Variation</label>
   <label style="display:flex;gap:3px;align-items:center" title="Left-drag moves the views instead of rotating / editing (or hold Space over the outline views; right-drag always moves)"><input type="checkbox" id="fe-pan">&#9995; Pan</label>
   <button class="b" id="fe-fit" title="Back to the fish and fit the side, front and top views">Fit all</button>
 </div>
@@ -89,7 +90,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   // ---------------- the species and their edits ----------------
   const SP = REEF_SPECIES;
   const clone = (o) => JSON.parse(JSON.stringify(o, (k, v) => (k === '_f' ? undefined : v)));
-  const ORIG = SP.map((s) => ({ geo: clone(s.geo), swim: clone(s.swim), look: clone(s.look || {}), wgsl: s.wgsl }));
+  const ORIG = SP.map((s) => ({ geo: clone(s.geo), swim: clone(s.swim), look: clone(s.look || {}), indiv: clone(s.indiv || { size: 1, vary: 1 }), bold: s.bold || 0, wgsl: s.wgsl }));
   let sel = 0, cols = [], compiling = false, again = false;
   // what is being edited: a reef species (sel), or a big creature (mode 'big': BC, one of BIGS below, its spec and its
   // part of the big creatures' shader)
@@ -102,7 +103,12 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   const LOOKG = ['body', 'fins', 'eye', 'strokes'];
   const LOOKK = [['mir', 'Mirror x', 0, 3, 1], ['mirAdd', 'Mirror +', -1, 1, 0], ['metal', 'Metal gain +', 0, 3, 0], ['spec', 'Highlight x', 0, 4, 1],
     ['sheen', 'Sheen x', 0, 4, 1], ['through', 'Light through x', 0, 3, 1], ['bright', 'Brightness x', 0, 3, 1], ['sat', 'Saturation x', 0, 3, 1]];
-  const lookOf = (s) => { const L = s.look || (s.look = {}); LOOKG.forEach((g) => { L[g] = L[g] || (g === 'strokes' ? { ...L.body } : {}); LOOKK.forEach(([k, , , , d]) => (L[g][k] ??= d)); }); return L; };
+  // the Filth sliders (reef/wgsl.js, rfFilth): [key, label, min, max, step]; their defaults RF_FILTH_D
+  const FILK = [['amount', 'Amount', 0, 2, .01], ['type', 'Map', 0, 4, .01], ['scale', 'Scale x', .2, 4, .01], ['edges', 'Wavy edges', 0, 2, .01],
+    ['relief', 'Relief (bumps)', 0, 2, .01], ['tone', 'Grime .. wear', -1, 1, .01], ['fins', 'On the fins', 0, 1.5, .01]];
+  const FILT = ['blotches', 'speckles', 'chaotic spots', 'scratches', 'all four'];
+  const filName = (v) => { const a = Math.floor(v + 1e-4), f = v - a; return f < .02 || a >= 4 ? FILT[Math.min(4, a)] : `${FILT[a]} / ${FILT[a + 1]}`; };
+  const lookOf = (s) => { const L = s.look || (s.look = {}); LOOKG.forEach((g) => { L[g] = L[g] || (g === 'strokes' ? { ...L.body } : {}); LOOKK.forEach(([k, , , , d]) => (L[g][k] ??= d)); }); L.filth = L.filth || {}; for (const k in RF_FILTH_D) L.filth[k] ??= RF_FILTH_D[k]; return L; }; // (the same filth object kept: the sliders write into it)
   // the colours of a species shader: every vec3f(...) made of plain numbers (not in module-level consts)
   const NUM = '(-?\\d*\\.?\\d+(?:e-?\\d+)?)';
   const PART = ['body', 'dorsal fin', 'anal fin', 'tail', 'pectoral', 'pelvic', 'eye'];
@@ -125,12 +131,14 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   // the species shader with the current colours written in (what the export gives) / read live from the editor's values
   const baked = () => { const s = srcW(); let o = '', p = 0; cols.forEach((c) => { o += s.slice(p, c.s) + lit(c.v); p = c.e; }); return o + s.slice(p); };
   const live = () => { const s = srcW(); let o = '', p = 0; cols.forEach((c, k) => { o += s.slice(p, c.s) + (k < 144 ? `rfEd[${16 + k}].xyz` : lit(c.v)); p = c.e; }); return o + s.slice(p); };
-  // the live values (binding 13): look [0..5], the eye [6], tail and pectoral roots [7], the colours [16..]
+  // the live values (binding 13): look [0..5], the eye [6], tail and pectoral roots [7], the strokes' look [8, 9], the
+  // filth [10, 11], the colours [16..]
   const ED = new Float32Array(160 * 4);
   function pushED() {
     if (BC) { const L = BC.look; ED.set([L.gloss, L.sheen, L.metal, 0, L.bright, L.sat, 0, 0], 0); cols.forEach((c, k) => k < 144 && ED.set([...c.v, 0], (16 + k) * 4)); if (BC.eye) ED.set([...BC.eye.val(BC.spec), 0], 6 * 4); Q.writeBuffer(EDB, 0, ED); return; }
     const L = lookOf(SP[sel]);
     LOOKG.forEach((g, gi) => { const o = L[g]; ED.set([o.mir, o.mirAdd, o.metal, o.spec, o.sheen, o.through, o.bright, o.sat], (gi < 3 ? gi : gi + 1) * 8); }); // (the strokes': rfEd[8], [9])
+    { const F = L.filth; ED.set([F.amount, F.type, F.scale, F.edges, F.relief, F.tone, F.fins, 0], 10 * 4); } // (the filth: rfEd[10], [11])
     cols.forEach((c, k) => k < 144 && ED.set([...c.v, 0], (16 + k) * 4));
     const g = SP[sel].geo; delete g._f;
     if (g.eye) ED.set([g.eye.x, g.eye.y, g.eye.r, 0], 6 * 4);
@@ -178,7 +186,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   // a creature with a shader of its own (the dolphin): only its module again, its pipeline swapped in
   async function compileOwn(C, bake) {
     const lv = bake ? null : live(), cur = !bake;
-    let code = rep1(C.own.code(), C.W0, cur ? lv : C.W);
+    let code = rep1(bivFix(C.own.code()), C.W0, cur ? lv : C.W);
     if (C.consts) code = rep1(code, C.consts(C.orig), C.consts(C.spec));
     code = eyeIn(C, code, cur);
     if (cur || lookOn(C)) code = rep1(code, C.own.lookAt, C.own.look(cur ? 'rfEd[0]' : `vec4f(${C.look.gloss}, ${C.look.sheen}, ${C.look.metal}, 0.)`, cur ? 'rfEd[1]' : `vec4f(${C.look.bright}, ${C.look.sat}, 0., 0.)`));
@@ -191,7 +199,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   async function compileBig(bake = false) {
     if (BC && BC.own) return compileOwn(BC, bake);
     const lv = bake ? null : live(), eA = '  let E = sunE(i.wp.y, z) * min(lt + .3, 1.);';
-    let code = W_ANIM, looks = '';
+    let code = bivFix(W_ANIM), looks = ''; // (bivFix: the individuals' line as it is now, shaders.js)
     for (const C of BIGS) {
       if (C.own) continue;
       const cur = C === BC && !bake;
@@ -218,6 +226,9 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   }
   // leaving a creature for another: its colours written into its shader text, and its pipelines compiled with them
   // fixed (they no longer read the live values, which the next one takes over)
+  // (Variation: each reef fish a little different, as in the game, or every one the species' own shape: the reef
+  // shader again either way)
+  setTimeout(() => { const cb = $('fe-var'); if (cb) cb.onchange = () => { REEF_VAR = cb.checked ? REEF_VARQ : 0; BIG_VAR = cb.checked ? VARQ : 0; if (BC) { compileReefPlain(); compileBig(); } else compile(); say(cb.checked ? 'Variation: each fish a little different, as in the game.' : 'Variation off: the species\' own shape and colours.'); }; });
   async function compileReefPlain() {
     const m = device.createShaderModule({ code: reefCode(reefWGSL(-1)) });
     try { const [a, b] = await Promise.all([device.createRenderPipelineAsync(pDesc(m, 'vsReef', [vbSolid, ibRF])), device.createRenderPipelineAsync(pDesc(m, 'vsReefOld', [vbSolid, ibAnim, ibRFP, ibRFT]))]); pReef = a; pReefOld = b; } catch (x) { console.warn(x); }
@@ -1382,8 +1393,25 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     if (BC) {
       const S = BC.spec;
       for (const k of BC.numKeys) { if (typeof S[k] === 'number') b.append(numRow(k, () => S[k], (x) => { S[k] = x; afterShape(true); })); else numInputs(b, { [k]: S[k] }, '', () => afterShape(true)); }
+      // (its individuals, BIV in shaders.js: its size, times its default length, and how much they differ in size, girth and
+      // colours (1 the default, 0 all alike); the dragonfish's and the sardines' sizes show at once, the others' on the
+      // next one that comes, or the next visit)
+      for (const [key, who, m] of BIVED[BC.id] || []) {
+        const I = BIV[key], hI = document.createElement('h4'); hI.textContent = 'Individuals' + (who ? ': ' + who : ''); b.append(hI);
+        const now = key === 'dragonfish' || key === 'sardine', lab = () => `Size (x) = about ${m < 1 ? Math.round(m * I.size * 100) + ' cm' : +(m * I.size).toFixed(1) + ' m'}${now ? '' : ' (on the next one)'}`;
+        const rS = numRow(lab(), () => I.size, (x) => { I.size = Math.min(4, Math.max(0.05, x)); rS.firstChild.textContent = lab(); if (now) compileBig(); }); b.append(rS);
+        b.append(numRow('Vary (x): 0 all alike, 1 default', () => I.vary, (x) => { I.vary = Math.min(10, Math.max(0, x)); compileBig(); }));
+      }
       return;
     }
+    // (its individuals: its size, times what it was (cm: its typical length), and how much its fish differ in shape,
+    // colours and size (1 the default, 0 all alike); the size shows on the reef at once, the vary when recompiled)
+    { const S = SP[sel], hI = document.createElement('h4'), bz = S.beh && S.beh.size ? (S.beh.size[0] + S.beh.size[1]) / 2 : null; hI.textContent = 'Individuals'; b.append(hI);
+      const lab = () => `Size (x)${bz ? ' = about ' + Math.round(bz * S.indiv.size * 100) + ' cm' : ''}`;
+      const rS = numRow(lab(), () => S.indiv.size, (x) => { S.indiv.size = Math.min(4, Math.max(0.05, x)); rS.firstChild.textContent = lab(); }); b.append(rS);
+      b.append(numRow('Vary (x): 0 all alike, 1 default', () => S.indiv.vary, (x) => { S.indiv.vary = Math.min(10, Math.max(0, x)); compile(); }));
+      // (how bold: 0 flees everything (the default), 1 hardly reacts at all; to you fully, to sharks only past 0.5)
+      b.append(numRow('Boldness (0 skittish, 1 hardly reacts)', () => S.bold || 0, (x) => { S.bold = +Math.min(1, Math.max(0, x)).toFixed(2); })); }
     numInputs(b, SP[sel].geo, '', () => afterShape(true));
     const h2 = document.createElement('h4'); h2.textContent = 'Swimming'; b.append(h2);
     numInputs(b, SP[sel].swim, 'swim', () => compile());
@@ -1432,6 +1460,19 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
         r.append(name, i, o); b.append(r);
       });
     });
+    { // the filth: the wear and dirt over its colours (rfFilth)
+      const h = document.createElement('h4'); h.textContent = 'Filth (wear and dirt over the colours)'; b.append(h);
+      const F = L.filth;
+      FILK.forEach(([k, name, a, z, st]) => {
+        const r = document.createElement('label'), i = document.createElement('input'), o = document.createElement('output'), nm = document.createElement('span');
+        const show = (v) => { o.textContent = (+v).toFixed(2); nm.textContent = k === 'type' ? `Map: ${filName(+v)}` : name; };
+        i.type = 'range'; i.min = a; i.max = z; i.step = st; i.value = F[k]; show(F[k]);
+        i.oninput = () => { F[k] = +i.value; show(i.value); pushED(); };
+        i.ondblclick = () => { i.value = RF_FILTH_D[k]; i.oninput(); };
+        r.append(nm, i, o); b.append(r);
+      });
+      const p = document.createElement('p'); p.className = 'n'; p.textContent = 'Map: 0 blotches, 1 speckles, 2 chaotic spots, 3 scratches, 4 all four (in between: the two blended). Wavy edges: how ragged the patches are; relief: how bumpy the skin. Grime .. wear: darker dirt (-1) or paler worn patches (+1). Each fish gets its own pattern, each side its own; with Variation its amount differs too.'; b.append(p);
+    }
     const p = document.createElement('p'); p.textContent = 'Double-click a slider to reset it. Mirror = the silver reflection, metal gain = brighter than a plain mirror, highlight = sun glints, sheen = the soft shine of the scales, light through = fins glowing against the light.'; b.append(p);
   }
   let codeStale = true;
@@ -1447,9 +1488,13 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     if (v && typeof v === 'object') return '{ ' + Object.keys(v).filter(k => k !== '_f').map(k => `${k}: ${js(v[k], ind)}`).join(', ') + ' }';
     return JSON.stringify(v);
   };
+  // (the fish editor's creatures and their individuals in BIV: [key, who (when one entry has two), default length (m)])
+  const BIVED = { blacktip: [['shark', 'blacktip', 3.8], ['grey', 'grey reef shark', 5.5]], dragonfish: [['dragonfish', '', 0.575]], marlin: [['marlin', '', 3.4]],
+    humpback: [['humpback', '', 13]], dolphin: [['dolphin', '', 1.95]], manta: [['manta', '', 3.8]], sardine: [['sardine', '', 0.285]] };
   function exportText() {
     if (BC) {
       const C = BC, S = C.spec, out = [`// ${C.name}: changes from the fish editor.`];
+      for (const [key] of BIVED[C.id] || []) if (BIV[key].size !== 1 || BIV[key].vary !== 1) out.push(`// its individuals (size: x its default length; vary: 0 all alike, 1 the default). In source/src/shaders.js, const BIV: ${key}: ${js(BIV[key])},`);
       const ch = Object.keys(S).filter((k) => JSON.stringify(S[k]) !== JSON.stringify(C.orig[k]));
       out.push(ch.length ? `// shape changed: ${ch.join(', ')}. In ${C.specFile}: ${C.specName}${C.specNote ? ' (' + C.specNote + ')' : ''}\nconst ${C.specName} = {\n${Object.keys(S).map((k) => `  ${k}: ${C.specKey ? C.specKey(k) || js(S[k]) : js(S[k])},`).join('\n')}\n};` : '// shape: unchanged');
       out.push(lookOn(C) ? (C.own ? `// look: in ${C.cutFile}, fsDolphin, replace "${C.own.lookAt.trim()}" with:\n${lookText(C)}` : C.lookAt ? `// look: add to ${C.lookFn || 'fsManta'} in source/src/shaders.js, just after "${C.lookAt.trim()}":\n${lookText(C)}` : `// look: add to fsBig in source/src/shaders.js, just before "let E = sunE(i.wp.y, z) * min(lt + .3, 1.);":\n${lookText(C)}`) : '// look: unchanged');
@@ -1462,9 +1507,12 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     const g = clone(s.geo), go = o.geo, nrm = (k, v) => JSON.stringify(['top', 'bot', 'wid'].includes(k) && Array.isArray(v) ? v.slice().sort((a, b) => a[0] - b[0]) : v), ch = Object.keys({ ...g, ...go }).filter(k => nrm(k, g[k]) !== nrm(k, go[k]));
     out.push(ch.length ? `// geometry changed: ${ch.join(', ')}\ngeo: {\n${Object.keys(g).map(k => `  ${k}: ${js(g[k])},`).join('\n')}\n},` : '// geometry: unchanged');
     if (JSON.stringify(s.swim) !== JSON.stringify(o.swim)) out.push(`swim: ${js(s.swim)},`);
+    if ((s.bold || 0) !== o.bold) out.push(`// how bold (0 flees everything, 1 hardly reacts: to you fully, to sharks past 0.5)\nbold: ${s.bold || 0},`);
+    if (JSON.stringify(s.indiv) !== JSON.stringify(o.indiv)) out.push(`// its individuals: size (x the old), vary (0 all alike, 1 the default)\nindiv: ${js(s.indiv)},`);
     const L = lookOf(s), lk = {};
     LOOKG.forEach(gn => { if (gn !== 'strokes') LOOKK.forEach(([k, , , , d]) => { if (Math.abs(L[gn][k] - d) > 1e-4) (lk[gn] = lk[gn] || {})[k] = L[gn][k]; }); });
     if (LOOKK.some(([k]) => Math.abs(L.strokes[k] - L.body[k]) > 1e-4)) lk.strokes = { ...L.strokes }; // (the strokes' look, whole, when it is not the body's)
+    { const fl = {}; FILK.forEach(([k]) => { if (Math.abs(L.filth[k] - RF_FILTH_D[k]) > 1e-4) fl[k] = L.filth[k]; }); if (Object.keys(fl).length) lk.filth = fl; } // (the filth: what differs from RF_FILTH_D)
     out.push(Object.keys(lk).length ? `// look (needs RF_LOOK, in the integration since the editor)\nlook: ${js(lk)},` : '// look: unchanged');
     const w = baked();
     out.push(w !== o.wgsl ? `// ---- shader (the entry's wgsl, whole) ----\n${w}` : '// shader: unchanged');

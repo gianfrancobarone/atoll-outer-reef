@@ -69,7 +69,8 @@ fn rf_sleekUnicorn(part: i32, q: vec2f, sd: f32, fw: f32) -> RfMat {
     // colour change: pale blue all over / the display pattern
     alb = mix(alb, mix(vec3f(.62, .8, .98), vec3f(.85, .93, 1.), ss(0., -.1, q.y)), blue * .85);
     var dp = mix(vec3f(.86, .87, .72), vec3f(.12, .14, .17), max(ss(.0, .06, q.y), ss(.25, .32, q.x)));   // dark head and back
-    let bars = max(ss(.008, .002, abs(q.x - .215)), max(ss(.007, .002, abs(q.x - .18)), ss(.006, .002, abs(q.x - .148)))) * ss(-.07, -.03, q.y) * ss(.11, .07, q.y);
+    // (the display bars each fish's own, rfPN: each a little forward or back)
+    let bars = max(ss(.008, .002, abs(q.x - .215 - .005 * rfPN(sd, 1.))), max(ss(.007, .002, abs(q.x - .18 - .005 * rfPN(sd, 2.))), ss(.006, .002, abs(q.x - .148 - .005 * rfPN(sd, 3.))))) * ss(-.07, -.03, q.y) * ss(.11 + .006 * rfPN(sd, 4.), .07, q.y);
     dp = mix(dp, vec3f(.92, .94, .95), bars);                                               // white bars behind the head
     dp = mix(dp, vec3f(.92, .9, .78), ss(1., .6, length((q - vec2f(.03, -.03)) / vec2f(.08, .055))));   // pale flank patch
     dp = mix(dp, vec3f(.95), ss(.01, .003, abs(length((q - vec2f(.36, .055)) / vec2f(.03, .025)) - 1.)));   // pale ring round the eye

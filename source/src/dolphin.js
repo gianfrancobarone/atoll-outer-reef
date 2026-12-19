@@ -310,6 +310,8 @@ fn dlpFlap(l: ptr<function, vec3f>, ln: ptr<function, vec3f>, aux: f32, lift: f3
   let part = i32(nn.w * 4. + .5);
   let ph = c.x; let amp = c.y; let kv = c.z; let kh = c.w;
   var l = p; var ln = nn.xyz;
+  // one of a kind (bvM, shaders.js): a little deeper or slimmer, wider or narrower, by its own seed
+  let bm = bvM(fract(Ls * 1000.), BIV[4]); l = vec3f(l.x, l.y * bm.x, l.z * bm.y); ln = vec3f(ln.x, ln.y / bm.x, ln.z / bm.y);
   // flippers: a slow paddle with the stroke, held out when turning, tucked flat against the body when gliding / in the air
   let glide = ss(.35, .05, amp);
   let lift = (.06 * sin(ph * .5 + 1.) - .28 * glide + .1) + .55 * kh * sign(p.z) + .25 * kv;
@@ -451,6 +453,7 @@ fn dlpSkin(o: vec3f, on: vec3f, part: i32, sd: f32) -> DlpMat {
   let on = normalize(i.on);
   let pt = i32(i.pt + .5);
   let mat = dlpSkin(o, on, pt, i.sd);
+  let malb = bvAlb(mat.alb, i.sd, BIV[4]); // (one of a kind: its own colours, bvAlb in shaders.js)
   let L = g.sun.xyz;
   // above the surface (leaps): full sunlight, sky light and sky reflections instead of the water's
   let air = i.wp.y > 0.;
@@ -465,15 +468,15 @@ fn dlpSkin(o: vec3f, on: vec3f, part: i32, sd: f32) -> DlpMat {
   // so a grey flank under water reads lighter than the water behind it, as in the photos
   let skyN = sky(normalize(vec3f(n.x, abs(n.y) * .6 + .4, n.z)));
   let wl = select(fogIn(i.wp, n, 40., z, L) * (.65 + .35 * skyo), skyN * mix(.25, .55, n.y * .5 + .5), air);
-  var c = mat.alb * (1. - F) * (E * sat(ndl) * (.3 + ca * .7) + (amb(i.wp, fillN, skyo, z) * .8 + side(i.wp, n, 1., z) * .4) * select(1., .25, air) + wl * 1.6);
+  var c = malb * (1. - F) * (E * sat(ndl) * (.3 + ca * .7) + (amb(i.wp, fillN, skyo, z) * .8 + side(i.wp, n, 1., z) * .4) * select(1., .25, air) + wl * 1.6);
   var env = amb(i.wp, R, skyo, z) * 1.2 + fogIn(i.wp, R, 40., z, L) * 1.2 + sunE(i.wp.y, z) * ss(-.1, .85, R.y) * .9;
   if (air) { env = select(mix(vec3f(.01, .094, .26), sky(normalize(vec3f(R.x, 0., R.z))), .85), sky(R), R.y > 0.); }
   c += env * F;
   let rl = sat(dot(R, L)); let lit = step(0., ndl);
   c += E * (pow(rl, mix(30., 260., gloss)) * mix(.8, 6., gloss) * (.04 + F) + pow(rl, 900.) * 30. * F * mat.eye) * lit;
-  c += mat.alb * E * ca * .3 * ss(-.3, .35, on.y) * sat(ndl);
+  c += malb * E * ca * .3 * ss(-.3, .35, on.y) * sat(ndl);
   let TE = torch(i.wp); let TL = tdir(i.wp); let rt = sat(dot(R, TL));
-  c += TE * (mat.alb * sat(dot(n, TL)) + (pow(rt, mix(30., 260., gloss)) * mix(.8, 6., gloss)) * (.04 + F));
+  c += TE * (malb * sat(dot(n, TL)) + (pow(rt, mix(30., 260., gloss)) * mix(.8, 6., gloss)) * (.04 + F));
   // seen from above the water, a dolphin in the air is not fogged by the water
   if (air && g.cam.y > 0.) { return vec4f(fin(c).rgb, 1.); }
   return vec4f(fin(fog(c, i.wp, z)).rgb, 1.);

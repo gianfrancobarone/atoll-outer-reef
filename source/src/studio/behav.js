@@ -95,7 +95,7 @@
     for (const k in D.grb) delete D.grb[k]; Object.assign(D.grb, clone((o.g || {})[0] || {}));
     for (const n of RN) { const T = D.rules[n]; for (const k in T) delete T[k]; Object.assign(T, clone((o.r || {})[n] || {})); }
     ((o.r || {}).bigs || []).forEach((row, i) => { if (BIGS[i]) row.forEach((v, c) => (BIGS[i][c] = v)); });
-    if (counts().join() !== c0) D.rebuild(); D.set(); D.mantasSet();
+    schMigrate(S); D.rebuild(); D.set(); D.mantasSet(); // (old saves: their mode, world.js; the fish where their schools are now)
     if (xs) { schoolsMenu(); fishMenu(); }
     if (JSON.stringify(D.btb) !== b0) for (let i = 0; i < 5; i++) D.btRemake(i);
   };
@@ -105,7 +105,8 @@
   const got = (k = sel) => (kOf(k) === 'r' ? TAB.r[rOf(k)] || {} : TAB[kOf(k)][iOf(k)] || {});
   // the grey reef shark's loop to start from: round the atoll by the reef's edge (170 m from its centre), 3 m over the bottom
   const greyDefault = () => { const P = []; for (let k = 0; k < 24; k++) { const a = k / 24 * Math.PI * 2, x = 170 * Math.cos(a), z = 170 * Math.sin(a); P.push([r2(x), r2(Math.min(-4, floorAt(x, z) + 3)), r2(z)]); } return P; };
-  const isGraze = (k = sel) => kOf(k) === 's' && typeOf(iOf(k)) !== 'school';
+  // (a school swimming its own way, round its spot (graze mode), not its path: schMode, world.js)
+  const isGraze = (k = sel) => kOf(k) === 's' && schMode(got(k)) === 'graze';
   const btOf = (i) => D.BT().find((b) => b.role === i);
   const r2 = (v) => +(+v).toFixed(2);
   // a blacktip's path this visit as waypoints (a dozen along it), or, if no room was found for it, a circle to start from
@@ -165,11 +166,13 @@
     for (const p of A) for (const q of B) { const d = (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2; if (d < bd) { bd = d; a = p; c = q; } }
     return a ? { a, c, gap: Math.sqrt(bd) } : { a: [0, 0, 0], c: [0, 0, 0], gap: 1e9 };
   };
-  const grazeOf = (j) => { const b = ent('s:' + j), s = S[j]; if (!b.graze) b.graze = [r2(s[0]), r2(s[1]), r2(s[2]), r2(s[3])]; return b.graze; };
+  const grazeOf = (j) => { const b = ent('s:' + j), s = S[j], q = spOf(j); if (!b.graze) b.graze = [r2(s[0]), r2(q && q.oldY != null && !q.origMotion ? q.oldY : s[1]), r2(s[2]), r2(s[3])]; return b.graze; };
   const changedLive = () => { if (!sel) return; if (kOf(sel) === 's') D.set(); else if (kOf(sel) === 'm') D.mantasSet(); };
+  // (rebuild: the school's fish made again, at its spot: a moment after the last change, not at every step of a slider)
+  let rbT = 0;
   function changed(rebuild) {
     for (const t of 'sbm') { const T = TAB[t]; for (const k in T) if (!Object.keys(T[k]).length) delete T[k]; }
-    if (sel && kOf(sel) === 's') { if (rebuild) D.rebuild(); D.set(); }
+    if (sel && kOf(sel) === 's') { if (rebuild) { clearTimeout(rbT); rbT = setTimeout(() => { D.rebuild(); D.set(); drawAll(); }, 180); } D.set(); }
     else if (sel && kOf(sel) === 'b') D.btRemake(iOf(sel));
     else if (sel && kOf(sel) === 'm') D.mantasSet();
     dirty = JSON.stringify(TAB) !== JSON.stringify(BASE); drawAll(); info();
@@ -263,6 +266,7 @@
       callRow('Call it now');
       h('Its loop'); depthRow(); pathNote();
       h('Swimming'); bigRow(gi, 3, 'Speed (m/s)', 0.3, 4, 0.05);
+      h('Size (each one round it: 11% either way)'); bigRow(gi, 0, 'Average length (m; on its next pass)', 2, 9, 0.05);
       h('Between passes'); bigRow(gi, 9, 'Pause, least (s)', 0, 300, 1); bigRow(gi, 10, 'Pause, most (s)', 0, 600, 1);
     } else if (kOf(k) === 'r') {
       const n = rOf(k);
@@ -270,6 +274,8 @@
         const bi = BI[n];
         p(n === 'whale' ? 'The humpback cow and her calf live out over deep water (the floor 100 m down or more). Now and then, while you are out there, she comes by: a long straight pass that starts some 150 m away, goes by you and on as far again; her calf keeps at her side. They pass near wherever you are, so these are her rules, not a path.' : 'The blue marlin lives out over deep water. Now and then, while you are out there, it comes by: a long straight pass that starts some 150 m away and goes by you (it also hunts the sardines). These are its rules, not a path.');
         callRow('Call it now');
+        h('Size (each one round it: 11% either way)'); bigRow(bi, 0, `Average length (m; on its next pass${n === 'whale' ? ', a lone adult 8% longer' : ''})`, n === 'whale' ? 5 : 1, n === 'whale' ? 25 : 6, 0.05);
+        if (n === 'whale' && CALF >= 0) bigRow(CALF, 0, 'Her calf\'s length (m)', 1, 10, 0.05);
         h('The pass'); bigRow(bi, 3, 'Speed (m/s)', 0.3, 8, 0.05); bigRow(bi, 4, 'Half its length (m)', 40, 400, 5);
         bigRow(bi, 5, 'Depth (m)', 2, 60, 0.5, -1); bigRow(bi, 6, 'Depth swing (m)', 0, 15, 0.1);
         h('How near it comes'); bigRow(bi, 7, 'Nearest, least (m)', 0, 120, 1); bigRow(bi, 8, 'Nearest, most (m)', 0, 160, 1);
@@ -280,6 +286,7 @@
         p('A sardine school turns up now and then while you are out over deep water, drifting in towards you from farther out to sea. These are its rules (where one is now: the views below). On High and Low it has as many fish as that detail level allows unless set here.');
         callRow('A school now');
         h('The school'); b.append(row('Fish', () => R.count ?? D.nsard, (v) => set('count', Math.max(100, Math.round(v))), 500, 40000, 100, false));
+        b.append(row('Average size (x; each fish round it, 11% either way)', () => R.size ?? 1, (v) => set('size', r2(v)), 0.2, 4, 0.01));
         b.append(row('Radius (m)', () => R.radius ?? 7, (v) => set('radius', r2(v)), 2, 25, 0.1)); b.append(row('Depth (m)', () => R.depth ?? 18, (v) => set('depth', r2(v)), 3, 60, 0.5));
         h('Rising and falling'); b.append(row('Height (m)', () => (R.bob || [0, 20])[0], (v) => { R.bob = [r2(v), (R.bob || [0, 20])[1]]; changed(); }, 0, 10, 0.1));
         b.append(row('Seconds per rise and fall', () => (R.bob || [0, 20])[1], (v) => { R.bob = [(R.bob || [0, 20])[0], Math.max(1, r2(v))]; changed(); }, 2, 120, 1));
@@ -292,6 +299,7 @@
           callRow('One in front of you');
           h('Where'); b.append(row('Chance a square has one', () => R.chance ?? 0.4, (v) => set('chance', r2(v)), 0, 1, 0.01)); b.append(row('Only where the floor is deeper than (m)', () => R.floor ?? 154, (v) => set('floor', r2(v)), 100, 400, 1));
           b.append(row('Height over the floor (m)', () => R.height ?? 2.5, (v) => set('height', r2(v)), 0.5, 20, 0.1));
+          h('Size'); b.append(row('Average size (x; each one round it, 11% either way)', () => R.size ?? 1, (v) => set('size', r2(v)), 0.2, 4, 0.01));
           h('Swimming'); b.append(row('Loop radius (m)', () => R.radius ?? 9, (v) => set('radius', r2(v)), 1, 30, 0.1)); b.append(row('Speed (m/s)', () => R.speed ?? 0.12, (v) => set('speed', r2(v)), 0.02, 1, 0.01));
         } else if (n === 'lanternfish') {
           p('Lanternfish hang in shoals in the dark water below the reef: the water round you is cut into 40 m cells, and a cell may hold a shoal, each fish on a small loop of its own. They come and go with where you are: these are their rules. They show at once.');
@@ -301,6 +309,7 @@
           h('A shoal'); b.append(row('Fish in it (up to 24)', () => R.count ?? 24, (v) => set('count', Math.max(1, Math.min(24, Math.round(v)))), 1, 24, 1));
           b.append(row('Loops, least radius (m)', () => pair('radius', 0, [2.5, 7.5]), (v) => setPair('radius', 0, r2(v), [2.5, 7.5]), 0.3, 20, 0.1)); b.append(row('Loops, most radius (m)', () => pair('radius', 1, [2.5, 7.5]), (v) => setPair('radius', 1, r2(v), [2.5, 7.5]), 0.3, 30, 0.1));
           b.append(row('Speed (rad/s round the loop)', () => R.speed ?? 0.15, (v) => set('speed', r2(v)), 0.02, 1, 0.01));
+          b.append(row('Average size (x; each fish round it, 11% either way)', () => R.size ?? 1, (v) => set('size', r2(v)), 0.2, 4, 0.01));
         } else {
           p('Crystal jellies (High detail only) drift in the upper water, never near rock or sand: the water round you is cut into 30 m columns, and a column may hold a group: one, two or three, or now and then a swarm. They come and go with where you are: these are their rules. They show at once.');
           callRow('Some in front of you');
@@ -318,6 +327,7 @@
         b.append(row('Dolphins, least', () => pair('pod', 0, [10, 16]), (v) => rp('pod', 0, Math.max(1, v), [10, 16]), 1, 40, 1, false)); b.append(row('Dolphins, most', () => pair('pod', 1, [10, 16]), (v) => rp('pod', 1, Math.max(1, v), [10, 16]), 1, 40, 1, false));
         b.append(row('Calves, least', () => pair('calves', 0, [2, 2]), (v) => rp('calves', 0, v, [2, 2]), 0, 10, 1, false)); b.append(row('Calves, most', () => pair('calves', 1, [2, 2]), (v) => rp('calves', 1, v, [2, 2]), 0, 10, 1, false));
         p(pod[0] ? `Now: ${pod[0]} dolphins, ${pod[1]} of them calves (picked again from the ranges when they change).` : 'The pod is there on High detail only.');
+        b.append(row('Average size (x; each one round it, 11% either way; when the pod is picked again)', () => R.size ?? 1, (v) => set('size', r2(v)), 0.2, 4, 0.01));
         h('The patrol'); b.append(row('Ring: beyond the reef edge (m)', () => R.ring ?? 50, (v) => set('ring', r2(v)), 0, 200, 1));
         b.append(row('Depth (m)', () => R.depth ?? 2.8, (v) => set('depth', r2(v)), 1, 20, 0.1)); b.append(row('Speed (m/s)', () => R.speed ?? 1.5, (v) => set('speed', r2(v)), 0.5, 6, 0.05));
         h('Between passes'); b.append(row('Least (s)', () => pair('gap', 0, [60, 150]), (v) => setPair('gap', 0, r2(v), [60, 150]), 0, 600, 1)); b.append(row('Most (s)', () => pair('gap', 1, [60, 150]), (v) => setPair('gap', 1, r2(v), [60, 150]), 0, 900, 1));
@@ -327,11 +337,13 @@
       p(`Blacktip ${j + 1}: ${ROLE[j]}. ${j >= 3 ? 'The game has 3 to 5 blacktips: this one only on visits with ' + (j + 1) + ' or more. ' : ''}Its path is the game's own, fixed (the same every visit): it swims round it, each waypoint at its own depth${got(k).path2 ? ', and where it meets its figure-eight (green) it takes it by the chance below' : ''}${got(k).rise ? '; now and then it rises until its fin cuts the surface' : ''}. Its pace still changes a little, and it sprints now and then.`);
       h('Path'); depthRow(); pathNote();
       h('Swimming'); b.append(row('Pace (m/s)', () => got(k).speed ?? df.speed, (v) => { ent(k).speed = r2(v); changed(); }, 0.2, 2.5, 0.05));
+      h('Size'); b.append(row('Average size (x 3.8 m; 11% either way; next visit)', () => got(k).size ?? 1, (v) => { ent(k).size = r2(v); changed(); }, 0.2, 3, 0.01));
     } else if (kOf(k) === 'm') {
       p(`Manta ${j + 1} of the 5 circles the game picks from (1 or 2 each visit). An edited one swims its own loop instead of its circle.`);
       h('Path'); depthRow(); pathNote();
       h('Swimming'); b.append(row('Speed (m/s)', () => got(k).speed ?? df.speed, (v) => { ent(k).speed = r2(v); changed(); }, 0, 4, 0.05));
       bobRows('Rising and falling', 'Rises per lap');
+      h('Size'); b.append(row(`Average size (x ${MANTA_C[j][6]} m across; 11% either way; next visit)`, () => got(k).size ?? 1, (v) => { ent(k).size = r2(v); changed(); }, 0.2, 3, 0.01));
     } else {
       const s = S[j], sp = spOf(j);
       p(`${typeOf(j) === 'school' ? 'A big school: it swims round its path.' : 'A ' + (typeOf(j) === 'clownfish' ? 'clownfish pair at its anemone' : 'cloud over the coral') + ': it grazes round a point.'} ${sp ? `On Ultra these are ${sp.name}; on Low and High the old ${KIND[s[7]]} fish.` : `The old ${KIND[s[7]]} fish, at every detail level.`} School ${j}.`);
@@ -339,18 +351,56 @@
       if (SCHB[j] && SCHB[j].count === 0) p('Hidden: it has no fish (Hide again to bring it back).');
       else b.append(row('Fish in the school', () => (SCHB[j] && SCHB[j].count != null ? SCHB[j].count : s[4]), (v) => { ent(k).count = Math.max(1, Math.round(v)); changed(true); }, 1, Math.max(60, s[4] * 3), 1, false));
       if (isCopy(j)) p(`A copy of ${typeOf(j)} ${(FISH.get(nameOf(k)) || []).indexOf('s:' + srcOf(j)) + 1} (school ${srcOf(j)}): the same fish${spOf(j) ? ' (on Ultra ' + spOf(j).name + ')' : ''}, wherever you put it. Move it: ${isGraze(k) ? 'drag its grazing point' : 'Shift+drag a waypoint to move the whole path'}.`);
-      b.append(row('Spread (x)', () => got(k).spread ?? 1, (v) => { ent(k).spread = v; changed(); }, 0.2, 4, 0.05));
-      h(isGraze(k) ? 'Grazing point' : 'Path');
+      // (how much its fish differ from one another, shape and colours (on Ultra): 1 as in nature, 0 all alike, more
+      // than 1 beyond nature, to see it; times the whole game's, ?vary= in the address)
+      b.append(row('Fish differ (x)', () => got(k).vary ?? 1, (v) => { ent(k).vary = r2(v); changed(); }, 0, 6, 0.05));
+      // (on Ultra: the school's average fish size, times the species' (the fish editor's), and how widely the sizes
+      // spread round it: a normal distribution, its st. dev. as a share of the size, times the species' vary)
+      b.append(row('Average size (x)', () => got(k).size ?? 1, (v) => { ent(k).size = r2(v); changed(); }, 0.1, 4, 0.01));
+      b.append(row('Size spread (st. dev., 0.11 = 11%)', () => got(k).sdev ?? 0.11, (v) => { ent(k).sdev = +v.toFixed(3); changed(); }, 0, 0.5, 0.005));
+      // how it swims: its own way round its spot (Grazing: hugging the coral, hiding, its pulses; on Ultra) or along its
+      // path (Path); both kept, the switch picks one (mode, SCHB in world.js)
+      h('How it swims');
+      { const e = document.createElement('div'); e.className = 'bar'; e.style.padding = '4px 0'; e.style.border = '0';
+        for (const [m, t] of [['graze', 'Grazing'], ['path', 'Path']]) { const bt = document.createElement('button'); bt.className = 'b'; bt.textContent = t; bt.classList.toggle('on', schMode(got(k)) === m); bt.onclick = () => { if (schMode(got(k)) === m) return; ent(k).mode = m; two = false; selW = -1; changed(true); build(); fitTop(); fitDep(); drawAll(); }; e.append(bt); }
+        b.append(e); }
       if (isGraze(k)) {
-        const g = () => got(k).graze || [s[0], s[1], s[2], s[3]];
-        b.append(row('x (m)', () => g()[0], (v) => { grazeOf(j)[0] = r2(v); changed(); }, s[0] - 40, s[0] + 40, 0.1));
-        b.append(row('z (m)', () => g()[2], (v) => { grazeOf(j)[2] = r2(v); changed(); }, s[2] - 40, s[2] + 40, 0.1));
-        b.append(row('Depth (m, average)', () => -g()[1], (v) => { grazeOf(j)[1] = -r2(v); changed(); }, 0.5, 60, 0.1));
-        b.append(row('Round (radius, m)', () => g()[3], (v) => { grazeOf(j)[3] = Math.max(0.2, r2(v)); changed(); }, 0.2, 20, 0.1));
-      } else { depthRow(); pathNote(); }
-      h('Swimming');
-      b.append(row('Speed (m/s)', () => got(k).speed ?? df.speed, (v) => { ent(k).speed = r2(v); changed(); }, 0, 6, 0.05));
-      bobRows('Bobbing up and down', 'Bobs per lap');
+        const q = spOf(j), hug = !!(q && q.reefBand), Z = () => got(k).gz || {}, gz = () => ent(k).gz || (ent(k).gz = {});
+        const g = () => got(k).graze || [s[0], q && q.oldY != null && !q.origMotion ? q.oldY : s[1], s[2], s[3]];
+        p(`Its own way: round and round its spot${hug ? ', over the coral (in its band over it), hiding in it when a shark or marlin comes near' : ''}${q && q.pulse ? ', with its raiding pulses' : ''}. Its path is kept: switch to Path to swim it again. On Low and High (the old fish) only the spot, depth, radius, speed and way round apply.`);
+        h('Its spot');
+        b.append(row('x (m)', () => g()[0], (v) => { grazeOf(j)[0] = r2(v); changed(true); }, s[0] - 40, s[0] + 40, 0.1));
+        b.append(row('z (m)', () => g()[2], (v) => { grazeOf(j)[2] = r2(v); changed(true); }, s[2] - 40, s[2] + 40, 0.1));
+        if (hug) {
+          const B = s[3] >= 8 && q.reefBandBig ? q.reefBandBig : q.reefBand;
+          b.append(row(`Height over the coral (m: + higher, - lower; its band ${B[0]}-${B[1]} m over it)`, () => Z().band ?? 0, (v) => { gz().band = r2(v); changed(); }, -1, 4, 0.05));
+          p('(Over the coral it keeps to its band, whatever the depth; on Low and High: the depth below.)');
+        }
+        b.append(row(hug ? 'Depth on Low and High (m, average)' : 'Depth (m, average)', () => -g()[1], (v) => { grazeOf(j)[1] = -r2(v); changed(true); }, 0.5, 60, 0.1));
+        b.append(row('Round (radius, m)', () => g()[3], (v) => { grazeOf(j)[3] = Math.max(0.2, r2(v)); changed(true); }, 0.2, 20, 0.1));
+        h('Swimming');
+        b.append(row('Speed (x its own)', () => Z().speed ?? 1, (v) => { gz().speed = r2(v); changed(true); }, 0, 4, 0.05));
+        { const e = document.createElement('div'); e.className = 'bar'; e.style.padding = '4px 0'; e.style.border = '0'; const bt = document.createElement('button'); bt.className = 'b';
+          bt.textContent = (Z().dir ?? 1) < 0 ? 'Way round: the other way (back to its own)' : 'Way round: its own (the other way)';
+          bt.onclick = () => { gz().dir = (Z().dir ?? 1) < 0 ? 1 : -1; if (gz().dir === 1) delete gz().dir; changed(true); build(); }; e.append(bt); b.append(e); }
+        b.append(row('Spread (x)', () => Z().spread ?? 1, (v) => { gz().spread = r2(v); changed(); }, 0.2, 4, 0.05));
+        h('Rising and falling');
+        const R0 = g()[3], dH = r2(Math.min(2.2 * Math.min(1, R0 / 9), 0.136 * R0) * (q && q.riseScale != null ? q.riseScale : 1)), bb = () => Z().bob || [dH, 1];
+        b.append(row('Height (m)', () => bb()[0], (v) => { gz().bob = [r2(v), bb()[1]]; changed(); }, 0, 6, 0.05));
+        b.append(row('Rises per lap', () => bb()[1], (v) => { gz().bob = [bb()[0], Math.max(0, +v.toFixed(1))]; changed(); }, 0, 6, 0.1));
+        if (q && q.hide) { h('Hiding'); b.append(row('How readily it hides from sharks (x)', () => Z().hide ?? 1, (v) => { gz().hide = r2(v); changed(); }, 0, 2, 0.05)); }
+        if (q && q.pulse) { h('Raiding pulses'); b.append(row('How strong (x)', () => Z().pulse ?? 1, (v) => { gz().pulse = r2(v); changed(); }, 0, 3, 0.05)); }
+        if (q && q.origMotion) p(`(On Ultra ${q.name} keep the old school's own motion: the spot, depth, radius, speed and way round apply; spread and rising and falling do not.)`);
+        { const e = document.createElement('div'); e.className = 'bar'; e.style.padding = '4px 0'; e.style.border = '0'; const bt = document.createElement('button'); bt.className = 'b'; bt.textContent = 'Grazing as it was';
+          bt.onclick = () => { delete ent(k).graze; delete ent(k).gz; changed(true); build(); drawAll(); }; e.append(bt); b.append(e); }
+      } else {
+        p('It swims its path. Its grazing settings are kept: switch to Grazing to go back to them.');
+        b.append(row('Spread (x)', () => got(k).spread ?? 1, (v) => { ent(k).spread = v; changed(); }, 0.2, 4, 0.05));
+        h('Path'); depthRow(); pathNote();
+        h('Swimming');
+        b.append(row('Speed (m/s)', () => got(k).speed ?? df.speed, (v) => { ent(k).speed = r2(v); changed(); }, 0, 6, 0.05));
+        bobRows('Bobbing up and down', 'Bobs per lap');
+      }
     }
     const kv = document.createElement('div'); kv.className = 'kv'; kv.id = 'bh-info'; b.append(kv);
     info();
@@ -491,7 +541,7 @@
       howToAdd: [
         'How the reef fish schools, the mantas and the blacktip reef sharks of Atoll: Outer reef swim, edited in the studio\'s Behaviours tab. The same at every detail level.',
         'To add it: replace const SCHX = [...] in source/src/world.js with code.SCHX (the copies of schools made with Clone: each the school it copies and its home; they are numbered after all the game\'s own schools, so SCHB\'s numbers for them go on from there), const SCHB = {...} with code.SCHB, and const MTB = {}, BTB = {}; in source/src/shaders.js with code.MTB_BTB. Then run npm run build in source/.',
-        'SCHB, by school number (the order of SCH in makeWorld: its 15 big schools, then the clouds over the coral, then the clownfish): count, path ([x, y, z] waypoints of the closed loop it swims), speed (m/s), spread (x), bob ([height m, bobs per lap]), graze ([x, y, z, radius]). schools: what each numbered school is (for checking only).',
+        'SCHB, by school number (the order of SCH in makeWorld: its 15 big schools, then the clouds over the coral, then the clownfish): count, path ([x, y, z] waypoints of the closed loop it swims), speed (m/s), spread (x), bob ([height m, bobs per lap]), graze ([x, y, z, radius]), mode (\'graze\': its own way round its spot, or \'path\': along its path; both kept), gz (grazing: speed x, dir 1 or -1, spread x, bob [height m, rises per lap], band m over the coral, hide x, pulse x), vary, size, sdev. schools: what each numbered school is (for checking only).',
         'Any path may have a second one, path2 (a closed loop too), and swap: the chance that, each time it comes to where the two meet, it takes the other one (the 1st blacktip\'s figure-eight is kept this way when its path is edited).',
         'MTB, by manta (its place in MANTA_C): path, speed, bob ([height, rises per lap]). BTB, by blacktip (1st: over the reef, 2nd and 3rd: round the lagoon, 4th and 5th: over the reef): path (each waypoint at its own depth), speed (its pace).',
         'In source/src/shaders.js also: const RULES = {...}, GRB = {}; becomes code.RULES_GRB (the rules of the sardines, the dolphins, the dragonfish, the lanternfish and the jellies; the grey reef shark\'s own loop), and the rows of const BIGS (humpback cow, her calf, blue marlin, grey reef shark, in that order) take the numbers of code.BIGS_rows (keep their comments).',
@@ -725,7 +775,7 @@
     changedLive(); drawAll(); drag.moved = true;
   });
   TV.c.addEventListener('pointerup', () => {
-    if (drag && drag.moved) changed();
+    if (drag && drag.moved) changed(isGraze(sel)); // (a grazing school moved: its fish made again at its new spot, once let go)
     else if (drag && drag.h && typeof drag.h.id === 'number') { selW = selW === drag.h.id ? -1 : drag.h.id; build(); drawTop(); }
     drag = null;
   });
@@ -744,7 +794,7 @@
     if (!drag) { const h = nearest(depHandles(), sx, sy, dS); if (h?.id !== hotD?.id) { hotD = h; drawDep(); } return; }
     drag.h.set(...dM(sx, sy)); D.set(); drawAll(); drag.moved = true;
   });
-  DV.c.addEventListener('pointerup', () => { if (drag && drag.moved) { changed(); build(); } drag = null; });
+  DV.c.addEventListener('pointerup', () => { if (drag && drag.moved) { changed(isGraze(sel)); build(); } drag = null; });
   // the bar between the views
   { const gb = $('bh-g'); let st = null; gb.addEventListener('pointerdown', (e) => { st = { x: e.clientX, w: DV.c.parentElement.clientWidth }; gb.setPointerCapture(e.pointerId); }); gb.addEventListener('pointermove', (e) => { if (!st) return; box.style.setProperty('--bhw', Math.max(120, st.w - (e.clientX - st.x)) + 'px'); drawAll(); }); gb.addEventListener('pointerup', () => { st = null; fitDep(); drawAll(); }); }
   // live: the fish dots and the camera move; following
