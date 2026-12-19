@@ -90,7 +90,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   // ---------------- the species and their edits ----------------
   const SP = REEF_SPECIES;
   const clone = (o) => JSON.parse(JSON.stringify(o, (k, v) => (k === '_f' ? undefined : v)));
-  const ORIG = SP.map((s) => ({ geo: clone(s.geo), swim: clone(s.swim), look: clone(s.look || {}), indiv: clone(s.indiv || { size: 1, vary: 1 }), wgsl: s.wgsl }));
+  const ORIG = SP.map((s) => ({ geo: clone(s.geo), swim: clone(s.swim), look: clone(s.look || {}), indiv: clone(s.indiv || { size: 1, vary: 1 }), bold: s.bold || 0, wgsl: s.wgsl }));
   let sel = 0, cols = [], compiling = false, again = false;
   // what is being edited: a reef species (sel), or a big creature (mode 'big': BC, one of BIGS below, its spec and its
   // part of the big creatures' shader)
@@ -1402,7 +1402,9 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     { const S = SP[sel], hI = document.createElement('h4'), bz = S.beh && S.beh.size ? (S.beh.size[0] + S.beh.size[1]) / 2 : null; hI.textContent = 'Individuals'; b.append(hI);
       const lab = () => `Size (x)${bz ? ' = about ' + Math.round(bz * S.indiv.size * 100) + ' cm' : ''}`;
       const rS = numRow(lab(), () => S.indiv.size, (x) => { S.indiv.size = Math.min(4, Math.max(0.05, x)); rS.firstChild.textContent = lab(); }); b.append(rS);
-      b.append(numRow('Vary (x): 0 all alike, 1 default', () => S.indiv.vary, (x) => { S.indiv.vary = Math.min(10, Math.max(0, x)); compile(); })); }
+      b.append(numRow('Vary (x): 0 all alike, 1 default', () => S.indiv.vary, (x) => { S.indiv.vary = Math.min(10, Math.max(0, x)); compile(); }));
+      // (how bold: 0 flees everything (the default), 1 hardly reacts at all; to you fully, to sharks only past 0.5)
+      b.append(numRow('Boldness (0 skittish, 1 hardly reacts)', () => S.bold || 0, (x) => { S.bold = +Math.min(1, Math.max(0, x)).toFixed(2); })); }
     numInputs(b, SP[sel].geo, '', () => afterShape(true));
     const h2 = document.createElement('h4'); h2.textContent = 'Swimming'; b.append(h2);
     numInputs(b, SP[sel].swim, 'swim', () => compile());
@@ -1485,6 +1487,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     const g = clone(s.geo), go = o.geo, nrm = (k, v) => JSON.stringify(['top', 'bot', 'wid'].includes(k) && Array.isArray(v) ? v.slice().sort((a, b) => a[0] - b[0]) : v), ch = Object.keys({ ...g, ...go }).filter(k => nrm(k, g[k]) !== nrm(k, go[k]));
     out.push(ch.length ? `// geometry changed: ${ch.join(', ')}\ngeo: {\n${Object.keys(g).map(k => `  ${k}: ${js(g[k])},`).join('\n')}\n},` : '// geometry: unchanged');
     if (JSON.stringify(s.swim) !== JSON.stringify(o.swim)) out.push(`swim: ${js(s.swim)},`);
+    if ((s.bold || 0) !== o.bold) out.push(`// how bold (0 flees everything, 1 hardly reacts: to you fully, to sharks past 0.5)\nbold: ${s.bold || 0},`);
     if (JSON.stringify(s.indiv) !== JSON.stringify(o.indiv)) out.push(`// its individuals: size (x the old), vary (0 all alike, 1 the default)\nindiv: ${js(s.indiv)},`);
     const L = lookOf(s), lk = {};
     LOOKG.forEach(gn => { if (gn !== 'strokes') LOOKK.forEach(([k, , , , d]) => { if (Math.abs(L[gn][k] - d) > 1e-4) (lk[gn] = lk[gn] || {})[k] = L[gn][k]; }); });

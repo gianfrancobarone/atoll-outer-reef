@@ -117,6 +117,31 @@ function buildTerrain(D) {
 //   cloud's loop round its grazing point too); speed: m/s along it; spread: how loose the school is (1 as it was);
 //   bob: [height (m), bobs per lap]; graze: [x, y, z, radius], a cloud's grazing point (the studio makes its path)
 // The same at every detail level: the old reef fish (Low, High) and the species that take their place (Ultra).
+// mode: 'graze' (its own motion: round its spot, hugging the coral, hiding, ...) or 'path' (it swims its path: path,
+// path2, swap, speed, spread, bob above). Both kept: the Behaviours tab switches between them. In graze mode: graze,
+// the spot [x, y, z, radius] (y: its depth; for the coral-huggers their band over the coral decides), and gz: { speed
+// (x its own), dir (1 or -1: x its own way round), spread (x), bob: [height (m), rises per lap], band (m: higher or
+// lower over the coral), hide (x), pulse (x: the raiding pulses) }, each one left out: as it was. An entry with no mode
+// (saved before there was one): a path makes it 'path', otherwise 'graze' (schMigrate).
+// count, vary, size and sdev: either mode.
+const schMode = (b) => (b && b.mode) || (b && b.path && b.path.length >= 3 ? 'path' : 'graze');
+// (old saves: the mode, and a grazing school's spread, bob and speed carried over from what they were set to as a path)
+function schMigrate(S) {
+  for (const j in SCHB) {
+    const b = SCHB[j], s = S[j]; if (!b || b.mode) continue;
+    b.mode = schMode(b);
+    if (b.mode === 'graze' && !b.gz && (b.spread != null || b.bob || b.speed != null)) {
+      b.gz = {}; if (b.spread != null) b.gz.spread = b.spread; if (b.bob) b.gz.bob = b.bob.slice();
+      if (b.speed != null && s) b.gz.speed = +(b.speed / Math.max(0.01, Math.abs(1.9 * (s[8] || 1) * 0.82))).toFixed(2);
+    }
+  }
+}
+// a school's fish data: home x, y, z, radius, and its loop's turn rate (sign: the way round): its own, or in graze mode
+// where its spot is, as fast (in m/s) at any radius, times its speed and way round
+function schHome(s, b) {
+  const G = schMode(b) === 'graze' && b ? b : null, g = G && G.graze, z = (G && G.gz) || {}, R = g ? Math.max(0.2, +g[3]) : s[3];
+  return [g ? +g[0] : s[0], g ? +g[1] : s[1], g ? +g[2] : s[2], R, s[6] * 1.9 / R * (s[8] || 1) * (z.speed ?? 1) * (z.dir ?? 1)];
+}
 const SCHB = {
   // convictTang school (banded), home [-26, -9, -19.5]
   3: {count: 260,spread: 0.35,speed: 0.2,path: [[-11, -9, -19.5], [-12.14, -9, -22.94], [-15.39, -9, -25.86], [-20.26, -9, -27.81], [-26, -9, -28.5], [-31.74, -9, -27.81], [-36.61, -9, -25.86], [-39.86, -9, -22.94], [-41, -9, -19.5], [-39.86, -9, -16.06], [-37.74, -9, -13.1], [-33.91, -9, -9.59], [-26, -9, -9.19], [-19.56, -9, -10.33], [-15.39, -9, -13.14], [-12.14, -9, -16.06]]},
@@ -480,7 +505,8 @@ function makeWorld(D, T, flyPts, POSES) {
   const nSch0 = SCH.length;
   for (const c of SCHX) { const o = SCH[c.of]; if (!o || c.of >= nSch0) continue; const r = o.slice(); r[0] = +c.at[0]; r[1] = +c.at[1]; r[2] = +c.at[2]; r.of = c.of; SCH.push(r); }
   const schR = [];
-  SCH.forEach((s, j) => { const ss = ((s[7] || 0) + rr(0.2, 0.8)) / 6, n = Math.round((SCHB[j] && SCHB[j].count != null ? SCHB[j].count : s[4]) * FISH_F); schR.push([fish.length / 8, n]); for (let i = 0; i < n; i++) fish.push(s[0], s[1], s[2], s[3], rnd(), s[6] * 1.9 / s[3] * (s[8] || 1), s[5], ss); });
+  schMigrate(SCH);
+  SCH.forEach((s, j) => { const H = schHome(s, SCHB[j]), ss = ((s[7] || 0) + rr(0.2, 0.8)) / 6, n = Math.round((SCHB[j] && SCHB[j].count != null ? SCHB[j].count : s[4]) * FISH_F); schR.push([fish.length / 8, n]); for (let i = 0; i < n; i++) fish.push(H[0], H[1], H[2], H[3], rnd(), H[4], s[5], ss); });
   const mantas = [];
   for (const m of MANTAS) { const i = MANTA_C.indexOf(m); mantas.push(...m.slice(0, 6), mantaSz(i), m[7]); } // (its size: mantaSz, shaders.js)
 

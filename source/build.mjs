@@ -20,7 +20,9 @@ if (dev) FILES.push('dev.js');
 // the studio page's own tools (src/studio/: the creature editor, viewer and sound editor), only in studio.html
 const STUDIO = ['studio/ui.js', 'studio/editor.js', 'studio/viewer.js', 'studio/sound.js', 'studio/behav.js'];
 const read = (files) => files.map((f) => readFileSync(path.join(here, 'src', f), 'utf8')).join('\n');
-const tpl = readFileSync(path.join(here, 'template.html'), 'utf8');
+// (the version shown on the splash: package.json's, major.minor)
+const VERSION = JSON.parse(readFileSync(path.join(here, 'package.json'), 'utf8')).version.split('.').slice(0, 2).join('.');
+const tpl = readFileSync(path.join(here, 'template.html'), 'utf8').replaceAll('%VERSION%', VERSION);
 // everything runs inside one async function; startup errors are shown on screen
 const wrap = (body) => `(async()=>{${body}\n})().catch(e=>{console.error(e);document.body.className='l e';document.getElementById('s').textContent=(e.cause?'':'Failed to start: ')+e.message});`;
 const page = (js, keepWgsl = false) => { // (keepWgsl: the studio's, whose editor shows and edits the shader text)

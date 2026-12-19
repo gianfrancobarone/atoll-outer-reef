@@ -7,6 +7,7 @@
 // with a blue-grey back and ~20 dark chevron bars; tail, second dorsal and anal fins dark, black-edged. 50-80 cm.
 REEF_SPECIES.push({
   id: 'barracuda', name: 'Blackfin barracuda', cruiseBL: 1.8,   // (x2: 0.9 looked too slow)
+  bold: .85,   // (boldness, 0-1: they let divers near and only drift off, slowly, from big sharks; REEF flight)
   old: [{ at: [20, -130] }], oldScale: 2., oldKeep: .435,   // ~180 big fish (lighter to draw)
   oldY: -9, minDepth: 2.,   // (not used with origMotion: the old school's own depth, 22 m)   // nearer the surface than the old school (22 m): centred at 9 m, never shallower than 2 m
   flash: { every: 60, ang: .25 },

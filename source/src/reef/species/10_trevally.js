@@ -10,6 +10,7 @@
 // with a steel blue-grey back and a small black spot on the upper edge of the gill cover. 60-80 cm, up to 120.
 REEF_SPECIES.push({
   id: 'trevally', name: 'Bigeye trevally', cruiseBL: 1.2,   // slow milling
+  bold: .5,    // (boldness, 0-1: they bolt from sharks, but are curious of divers: only a little out of your way; REEF flight)
   old: [{ at: [150, -70] }, { at: [-20, -150] }], oldScale: .9, oldSpeed: .8,
   // now and then a slow roll that flashes the mirror flank
   flash: { every: 26, ang: .5 },

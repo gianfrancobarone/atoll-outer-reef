@@ -309,7 +309,7 @@ fn rfScar(k: i32, part: i32, q: vec2f, sd: f32, m0: RfMat) -> RfMat {
 @vertex fn vsReefOld(@location(0) p: vec3f, @location(1) nn: vec4f, @location(2) a: vec4f, @location(3) b0: vec4f,
   @location(4) q0: vec4f, @location(5) q1: vec4f, @location(6) q2: vec4f, @location(7) q3: vec4f,
   @location(8) q4: vec4f, @location(9) q5: vec4f, @location(10) q6: vec4f, @location(11) q7: vec4f,
-  @location(12) pt4: vec4f) -> RfO {
+  @location(12) pt4: vec4f, @location(13) fl4: vec4f) -> RfO {
   var o: RfO;
   // per-fish data from REEF.oldSort (vertex buffer 3): x = body pitch, y = heading (yaw), z = 1: the fish follows a
   // school path (its full position is a.xyz, its heading y / pitch x, its speed w m/s: no loop, no school offsets)
@@ -319,6 +319,12 @@ fn rfScar(k: i32, part: i32, q: vec2f, sd: f32, m0: RfMat) -> RfMat {
   // which is under 10; REEF.oldSort)
   let vq = floor(pt4.z / 10.); let vk = vq / 10.; let pz = pt4.z - vq * 10.;
   let pt = pt4.x; let onPath = pz > .5; let pTurn = select(0., pz - 4., pz > 2.5);
+  // a grazing school's own (Behaviours, REEF.oldSort), not on a path: pt4.y its spread x100 + 1000 x its raiding pulses
+  // x100, pt4.w 1 + its rise and fall (cm) + 1e5 x rises per lap x10 (0: as the species)
+  let gq = floor(pt4.y / 1000.); let gOn = !onPath && pt4.y > .5;
+  let gSpr = select(1., (pt4.y - gq * 1000.) / 100., gOn); let gPul = select(1., gq / 100., gOn);
+  let bq = floor((pt4.w - 1.) / 1e5); let bOn = !onPath && pt4.w > .5;
+  let gBobH = (pt4.w - 1. - bq * 1e5) / 100.; let gBobN = select(1., bq / 10., bOn);
   // REEF.oldSort adds 10 x (species + 1) + 1000 x (studio motion switches) to b.w, and lifts a.y over the rock: undo
   let dis = i32(floor(b0.w / 1000.));                          // bits: 1 rise and fall, 2 height drift, 4 rolling, 8 body tilt, 16 sway, 32 darts, 64 speed limit, 128 predators
   let w0 = b0.w - f32(dis) * 1000.;
@@ -338,14 +344,14 @@ fn rfScar(k: i32, part: i32, q: vec2f, sd: f32, m0: RfMat) -> RfMat {
   if (tS3[sp].y > 0. && (dis & 64) == 0 && vnom > tS3[sp].y * lnom) { osp *= tS3[sp].y * lnom / vnom; }
   // raiding pulses (RF_SW4.y = depth of the pulse, .z = seconds per pulse; convict tangs): the school surges and slows
   // together, stop-and-go (each fish a little early or late, so the surge runs through the school)
-  let pA = tS4[sp].y; let pT = max(tS4[sp].z, 1.);
+  let pA = tS4[sp].y * gPul; let pT = max(tS4[sp].z, 1.);
   let ta = t * b.y * osp + b.w * 6.3 + (h.x - .5) * (26. / R) + b.y * osp * pA * pT / TAU * sin(TAU * t / pT + R * 1.7 + (h.x - .5) * 1.2);
   // height along the loop: one slow, irregular rise and fall (not three locked waves per lap like vsFish), never
   // steeper than about 8 degrees for the distance swum; the body follows only half of that slope (stays nearly level)
   let ph0 = b.w * 17.; let sm = min(1., R / 9.);
-  let Av = min(2.2 * sm, .136 * R) * kW * select(RF_SW6[sp].x, 1., RF_SW6[sp].x <= 0.);   // x riseScale (clouds .25)
-  let yv = Av * (.7 * sin(ta + ph0) + .3 * sin(.61 * ta + ph0 * 2.3));
-  let dy = Av * (.7 * cos(ta + ph0) + .3 * .61 * cos(.61 * ta + ph0 * 2.3));
+  let Av = select(min(2.2 * sm, .136 * R) * select(RF_SW6[sp].x, 1., RF_SW6[sp].x <= 0.), gBobH, bOn) * kW;   // x riseScale (clouds .25); or the school's own
+  let yv = Av * (.7 * sin(gBobN * ta + ph0) + .3 * sin(.61 * gBobN * ta + ph0 * 2.3));
+  let dy = Av * gBobN * (.7 * cos(gBobN * ta + ph0) + .3 * .61 * cos(.61 * gBobN * ta + ph0 * 2.3));
   var P = a.xyz + vec3f(R * cos(ta), yv + .03 * sin(t * 1.3 + s * 9.) * kD, R * .6 * sin(ta));
   if (onPath) { P = a.xyz; }
   // sideways sway, scaled by how fast the species swims (slow hoverers barely drift) and slower for them; the fish turns
@@ -386,7 +392,7 @@ fn rfScar(k: i32, part: i32, q: vec2f, sd: f32, m0: RfMat) -> RfMat {
   // each fish's place in the school (sideways and in height) is set on the LEVEL frame: in vsFish it turned with the
   // fish's rolling, so a fish 2.5 m to the side went up and down by +-0.8 m every few seconds (the bounce)
   // the school's spread: looser (RF_SW4.w, convict tangs 1.3); coral-head clouds' small groups tighter (RF_SW5.x)
-  let spr = select(select(tS4[sp].w, 1., tS4[sp].w <= 0.), tS5[sp].x, a.w < 8. && tS5[sp].x > 0.);
+  let spr = select(select(tS4[sp].w, 1., tS4[sp].w <= 0.), tS5[sp].x, a.w < 8. && tS5[sp].x > 0.) * gSpr; // (x the school's own)
   let off = offO + select(1., 0., onPath || orig) * (S0 * ((h.y - .5) * 5. * mix(.45, 1., sm) * spr + sway) + vec3f(0., 1., 0.) * ((h.z - .5) * 3.2 * spr + cos(t * .25 + s * 31.) * .1 * kD) * mix(.45, 1., sm)) * select(1., .1, b.w * 6. >= 6.);
   let L = abs(b.z) * tS2[sp].w;   // negative size (set by REEF.oldSort) = a rare mark; each fish's own size drawn there (normal, round its school's)
   // predators passing (REEF.setPreds: up to 8, the nearest to the camera, in vertex buffer 2 with stride 0, so every fish
@@ -399,6 +405,8 @@ fn rfScar(k: i32, part: i32, q: vec2f, sd: f32, m0: RfMat) -> RfMat {
     let hp = P + off;
     for (var k = 0; k < 8; k++) {
       let qk = Q[k]; if (qk.w == 0.) { continue; }
+      // (sharks, marlin and you: the fish flee them as swimmers (fl4, REEF.oldSort); here only the gentle ones)
+      if (qk.w > 0.) { continue; }
       let rq = abs(qk.w); var dv = hp - qk.xyz; dv.y *= 1.4;      // the same distance counts more above / below
       let dl = length(dv); if (dl >= rq) { continue; }
       let f = 1. - dl / rq; let mild = select(1., .35, qk.w < 0.);
@@ -464,6 +472,16 @@ fn rfScar(k: i32, part: i32, q: vec2f, sd: f32, m0: RfMat) -> RfMat {
     psi -= da * sat(fi * 1.6) * .85;
     act = max(act, sat(fi * 1.5));
   }
+  // fleeing a shark or marlin (REEF.oldSort, flight): fl4.xyz how far it has fled, fl4.w the way it faces (its turn +
+  // 8 x (round(100 x how much that decides it) + 101 x round(100 x its tail beat))): it turns that way and beats its tail as hard
+  // (fl4.w: its turn from the way it swims (+ to the left of it, as atan2), not wrapped: no flip when it heads straight
+  // back)
+  if (fl4.w != 0.) {
+    let wq = floor((fl4.w + 4.) / 8.); let tq = floor(wq / 101.); let fw = (wq - tq * 101.) / 100.; let fr = fl4.w - wq * 8.;
+    let da = fr + psi;
+    psi -= da * sat(fw);
+    act = max(act, tq / 100.);   // (how hard it beats its tail)
+  }
   // plankton picks (coral-head clouds: RF_SW5.y = lunge in body lengths, .z = mean seconds between picks; studio switch
   // 32 with the darts): a gentle lunge forward (+-25 degrees aside, up to ~10 up) in 0.4 s, then it settles back facing
   // forward over 0.8 s, as hovering fish do; never during a dart
@@ -519,7 +537,7 @@ fn rfScar(k: i32, part: i32, q: vec2f, sd: f32, m0: RfMat) -> RfMat {
   let w = rfAnim(p, nn, sp, ph, amp2, bend, pph, pamp, 0., 1., sd, vk);
   // never closer to the surface than the species' minimum depth (RF_SW4.x, default 0.4 m), whatever the loop, the
   // school's spread or a dart: a soft ceiling on the fish's centre, so it levels off instead of hitting a flat line
-  var c = P + off + dart + flee;
+  var c = P + off + dart + flee + fl4.xyz;
   let lim = -tS4[sp].x - L * .2;
   let xk = c.y - (lim - .25);
   if (xk > 0.) { c.y = lim - .25 * exp(-xk / .25); }            // eases in over the last 25 cm, never above lim

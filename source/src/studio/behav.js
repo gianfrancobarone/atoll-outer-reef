@@ -95,7 +95,7 @@
     for (const k in D.grb) delete D.grb[k]; Object.assign(D.grb, clone((o.g || {})[0] || {}));
     for (const n of RN) { const T = D.rules[n]; for (const k in T) delete T[k]; Object.assign(T, clone((o.r || {})[n] || {})); }
     ((o.r || {}).bigs || []).forEach((row, i) => { if (BIGS[i]) row.forEach((v, c) => (BIGS[i][c] = v)); });
-    if (counts().join() !== c0) D.rebuild(); D.set(); D.mantasSet();
+    schMigrate(S); D.rebuild(); D.set(); D.mantasSet(); // (old saves: their mode, world.js; the fish where their schools are now)
     if (xs) { schoolsMenu(); fishMenu(); }
     if (JSON.stringify(D.btb) !== b0) for (let i = 0; i < 5; i++) D.btRemake(i);
   };
@@ -105,7 +105,8 @@
   const got = (k = sel) => (kOf(k) === 'r' ? TAB.r[rOf(k)] || {} : TAB[kOf(k)][iOf(k)] || {});
   // the grey reef shark's loop to start from: round the atoll by the reef's edge (170 m from its centre), 3 m over the bottom
   const greyDefault = () => { const P = []; for (let k = 0; k < 24; k++) { const a = k / 24 * Math.PI * 2, x = 170 * Math.cos(a), z = 170 * Math.sin(a); P.push([r2(x), r2(Math.min(-4, floorAt(x, z) + 3)), r2(z)]); } return P; };
-  const isGraze = (k = sel) => kOf(k) === 's' && typeOf(iOf(k)) !== 'school';
+  // (a school swimming its own way, round its spot (graze mode), not its path: schMode, world.js)
+  const isGraze = (k = sel) => kOf(k) === 's' && schMode(got(k)) === 'graze';
   const btOf = (i) => D.BT().find((b) => b.role === i);
   const r2 = (v) => +(+v).toFixed(2);
   // a blacktip's path this visit as waypoints (a dozen along it), or, if no room was found for it, a circle to start from
@@ -165,11 +166,13 @@
     for (const p of A) for (const q of B) { const d = (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2; if (d < bd) { bd = d; a = p; c = q; } }
     return a ? { a, c, gap: Math.sqrt(bd) } : { a: [0, 0, 0], c: [0, 0, 0], gap: 1e9 };
   };
-  const grazeOf = (j) => { const b = ent('s:' + j), s = S[j]; if (!b.graze) b.graze = [r2(s[0]), r2(s[1]), r2(s[2]), r2(s[3])]; return b.graze; };
+  const grazeOf = (j) => { const b = ent('s:' + j), s = S[j], q = spOf(j); if (!b.graze) b.graze = [r2(s[0]), r2(q && q.oldY != null && !q.origMotion ? q.oldY : s[1]), r2(s[2]), r2(s[3])]; return b.graze; };
   const changedLive = () => { if (!sel) return; if (kOf(sel) === 's') D.set(); else if (kOf(sel) === 'm') D.mantasSet(); };
+  // (rebuild: the school's fish made again, at its spot: a moment after the last change, not at every step of a slider)
+  let rbT = 0;
   function changed(rebuild) {
     for (const t of 'sbm') { const T = TAB[t]; for (const k in T) if (!Object.keys(T[k]).length) delete T[k]; }
-    if (sel && kOf(sel) === 's') { if (rebuild) D.rebuild(); D.set(); }
+    if (sel && kOf(sel) === 's') { if (rebuild) { clearTimeout(rbT); rbT = setTimeout(() => { D.rebuild(); D.set(); drawAll(); }, 180); } D.set(); }
     else if (sel && kOf(sel) === 'b') D.btRemake(iOf(sel));
     else if (sel && kOf(sel) === 'm') D.mantasSet();
     dirty = JSON.stringify(TAB) !== JSON.stringify(BASE); drawAll(); info();
@@ -348,7 +351,6 @@
       if (SCHB[j] && SCHB[j].count === 0) p('Hidden: it has no fish (Hide again to bring it back).');
       else b.append(row('Fish in the school', () => (SCHB[j] && SCHB[j].count != null ? SCHB[j].count : s[4]), (v) => { ent(k).count = Math.max(1, Math.round(v)); changed(true); }, 1, Math.max(60, s[4] * 3), 1, false));
       if (isCopy(j)) p(`A copy of ${typeOf(j)} ${(FISH.get(nameOf(k)) || []).indexOf('s:' + srcOf(j)) + 1} (school ${srcOf(j)}): the same fish${spOf(j) ? ' (on Ultra ' + spOf(j).name + ')' : ''}, wherever you put it. Move it: ${isGraze(k) ? 'drag its grazing point' : 'Shift+drag a waypoint to move the whole path'}.`);
-      b.append(row('Spread (x)', () => got(k).spread ?? 1, (v) => { ent(k).spread = v; changed(); }, 0.2, 4, 0.05));
       // (how much its fish differ from one another, shape and colours (on Ultra): 1 as in nature, 0 all alike, more
       // than 1 beyond nature, to see it; times the whole game's, ?vary= in the address)
       b.append(row('Fish differ (x)', () => got(k).vary ?? 1, (v) => { ent(k).vary = r2(v); changed(); }, 0, 6, 0.05));
@@ -356,17 +358,49 @@
       // spread round it: a normal distribution, its st. dev. as a share of the size, times the species' vary)
       b.append(row('Average size (x)', () => got(k).size ?? 1, (v) => { ent(k).size = r2(v); changed(); }, 0.1, 4, 0.01));
       b.append(row('Size spread (st. dev., 0.11 = 11%)', () => got(k).sdev ?? 0.11, (v) => { ent(k).sdev = +v.toFixed(3); changed(); }, 0, 0.5, 0.005));
-      h(isGraze(k) ? 'Grazing point' : 'Path');
+      // how it swims: its own way round its spot (Grazing: hugging the coral, hiding, its pulses; on Ultra) or along its
+      // path (Path); both kept, the switch picks one (mode, SCHB in world.js)
+      h('How it swims');
+      { const e = document.createElement('div'); e.className = 'bar'; e.style.padding = '4px 0'; e.style.border = '0';
+        for (const [m, t] of [['graze', 'Grazing'], ['path', 'Path']]) { const bt = document.createElement('button'); bt.className = 'b'; bt.textContent = t; bt.classList.toggle('on', schMode(got(k)) === m); bt.onclick = () => { if (schMode(got(k)) === m) return; ent(k).mode = m; two = false; selW = -1; changed(true); build(); fitTop(); fitDep(); drawAll(); }; e.append(bt); }
+        b.append(e); }
       if (isGraze(k)) {
-        const g = () => got(k).graze || [s[0], s[1], s[2], s[3]];
-        b.append(row('x (m)', () => g()[0], (v) => { grazeOf(j)[0] = r2(v); changed(); }, s[0] - 40, s[0] + 40, 0.1));
-        b.append(row('z (m)', () => g()[2], (v) => { grazeOf(j)[2] = r2(v); changed(); }, s[2] - 40, s[2] + 40, 0.1));
-        b.append(row('Depth (m, average)', () => -g()[1], (v) => { grazeOf(j)[1] = -r2(v); changed(); }, 0.5, 60, 0.1));
-        b.append(row('Round (radius, m)', () => g()[3], (v) => { grazeOf(j)[3] = Math.max(0.2, r2(v)); changed(); }, 0.2, 20, 0.1));
-      } else { depthRow(); pathNote(); }
-      h('Swimming');
-      b.append(row('Speed (m/s)', () => got(k).speed ?? df.speed, (v) => { ent(k).speed = r2(v); changed(); }, 0, 6, 0.05));
-      bobRows('Bobbing up and down', 'Bobs per lap');
+        const q = spOf(j), hug = !!(q && q.reefBand), Z = () => got(k).gz || {}, gz = () => ent(k).gz || (ent(k).gz = {});
+        const g = () => got(k).graze || [s[0], q && q.oldY != null && !q.origMotion ? q.oldY : s[1], s[2], s[3]];
+        p(`Its own way: round and round its spot${hug ? ', over the coral (in its band over it), hiding in it when a shark or marlin comes near' : ''}${q && q.pulse ? ', with its raiding pulses' : ''}. Its path is kept: switch to Path to swim it again. On Low and High (the old fish) only the spot, depth, radius, speed and way round apply.`);
+        h('Its spot');
+        b.append(row('x (m)', () => g()[0], (v) => { grazeOf(j)[0] = r2(v); changed(true); }, s[0] - 40, s[0] + 40, 0.1));
+        b.append(row('z (m)', () => g()[2], (v) => { grazeOf(j)[2] = r2(v); changed(true); }, s[2] - 40, s[2] + 40, 0.1));
+        if (hug) {
+          const B = s[3] >= 8 && q.reefBandBig ? q.reefBandBig : q.reefBand;
+          b.append(row(`Height over the coral (m: + higher, - lower; its band ${B[0]}-${B[1]} m over it)`, () => Z().band ?? 0, (v) => { gz().band = r2(v); changed(); }, -1, 4, 0.05));
+          p('(Over the coral it keeps to its band, whatever the depth; on Low and High: the depth below.)');
+        }
+        b.append(row(hug ? 'Depth on Low and High (m, average)' : 'Depth (m, average)', () => -g()[1], (v) => { grazeOf(j)[1] = -r2(v); changed(true); }, 0.5, 60, 0.1));
+        b.append(row('Round (radius, m)', () => g()[3], (v) => { grazeOf(j)[3] = Math.max(0.2, r2(v)); changed(true); }, 0.2, 20, 0.1));
+        h('Swimming');
+        b.append(row('Speed (x its own)', () => Z().speed ?? 1, (v) => { gz().speed = r2(v); changed(true); }, 0, 4, 0.05));
+        { const e = document.createElement('div'); e.className = 'bar'; e.style.padding = '4px 0'; e.style.border = '0'; const bt = document.createElement('button'); bt.className = 'b';
+          bt.textContent = (Z().dir ?? 1) < 0 ? 'Way round: the other way (back to its own)' : 'Way round: its own (the other way)';
+          bt.onclick = () => { gz().dir = (Z().dir ?? 1) < 0 ? 1 : -1; if (gz().dir === 1) delete gz().dir; changed(true); build(); }; e.append(bt); b.append(e); }
+        b.append(row('Spread (x)', () => Z().spread ?? 1, (v) => { gz().spread = r2(v); changed(); }, 0.2, 4, 0.05));
+        h('Rising and falling');
+        const R0 = g()[3], dH = r2(Math.min(2.2 * Math.min(1, R0 / 9), 0.136 * R0) * (q && q.riseScale != null ? q.riseScale : 1)), bb = () => Z().bob || [dH, 1];
+        b.append(row('Height (m)', () => bb()[0], (v) => { gz().bob = [r2(v), bb()[1]]; changed(); }, 0, 6, 0.05));
+        b.append(row('Rises per lap', () => bb()[1], (v) => { gz().bob = [bb()[0], Math.max(0, +v.toFixed(1))]; changed(); }, 0, 6, 0.1));
+        if (q && q.hide) { h('Hiding'); b.append(row('How readily it hides from sharks (x)', () => Z().hide ?? 1, (v) => { gz().hide = r2(v); changed(); }, 0, 2, 0.05)); }
+        if (q && q.pulse) { h('Raiding pulses'); b.append(row('How strong (x)', () => Z().pulse ?? 1, (v) => { gz().pulse = r2(v); changed(); }, 0, 3, 0.05)); }
+        if (q && q.origMotion) p(`(On Ultra ${q.name} keep the old school's own motion: the spot, depth, radius, speed and way round apply; spread and rising and falling do not.)`);
+        { const e = document.createElement('div'); e.className = 'bar'; e.style.padding = '4px 0'; e.style.border = '0'; const bt = document.createElement('button'); bt.className = 'b'; bt.textContent = 'Grazing as it was';
+          bt.onclick = () => { delete ent(k).graze; delete ent(k).gz; changed(true); build(); drawAll(); }; e.append(bt); b.append(e); }
+      } else {
+        p('It swims its path. Its grazing settings are kept: switch to Grazing to go back to them.');
+        b.append(row('Spread (x)', () => got(k).spread ?? 1, (v) => { ent(k).spread = v; changed(); }, 0.2, 4, 0.05));
+        h('Path'); depthRow(); pathNote();
+        h('Swimming');
+        b.append(row('Speed (m/s)', () => got(k).speed ?? df.speed, (v) => { ent(k).speed = r2(v); changed(); }, 0, 6, 0.05));
+        bobRows('Bobbing up and down', 'Bobs per lap');
+      }
     }
     const kv = document.createElement('div'); kv.className = 'kv'; kv.id = 'bh-info'; b.append(kv);
     info();
@@ -507,7 +541,7 @@
       howToAdd: [
         'How the reef fish schools, the mantas and the blacktip reef sharks of Atoll: Outer reef swim, edited in the studio\'s Behaviours tab. The same at every detail level.',
         'To add it: replace const SCHX = [...] in source/src/world.js with code.SCHX (the copies of schools made with Clone: each the school it copies and its home; they are numbered after all the game\'s own schools, so SCHB\'s numbers for them go on from there), const SCHB = {...} with code.SCHB, and const MTB = {}, BTB = {}; in source/src/shaders.js with code.MTB_BTB. Then run npm run build in source/.',
-        'SCHB, by school number (the order of SCH in makeWorld: its 15 big schools, then the clouds over the coral, then the clownfish): count, path ([x, y, z] waypoints of the closed loop it swims), speed (m/s), spread (x), bob ([height m, bobs per lap]), graze ([x, y, z, radius]). schools: what each numbered school is (for checking only).',
+        'SCHB, by school number (the order of SCH in makeWorld: its 15 big schools, then the clouds over the coral, then the clownfish): count, path ([x, y, z] waypoints of the closed loop it swims), speed (m/s), spread (x), bob ([height m, bobs per lap]), graze ([x, y, z, radius]), mode (\'graze\': its own way round its spot, or \'path\': along its path; both kept), gz (grazing: speed x, dir 1 or -1, spread x, bob [height m, rises per lap], band m over the coral, hide x, pulse x), vary, size, sdev. schools: what each numbered school is (for checking only).',
         'Any path may have a second one, path2 (a closed loop too), and swap: the chance that, each time it comes to where the two meet, it takes the other one (the 1st blacktip\'s figure-eight is kept this way when its path is edited).',
         'MTB, by manta (its place in MANTA_C): path, speed, bob ([height, rises per lap]). BTB, by blacktip (1st: over the reef, 2nd and 3rd: round the lagoon, 4th and 5th: over the reef): path (each waypoint at its own depth), speed (its pace).',
         'In source/src/shaders.js also: const RULES = {...}, GRB = {}; becomes code.RULES_GRB (the rules of the sardines, the dolphins, the dragonfish, the lanternfish and the jellies; the grey reef shark\'s own loop), and the rows of const BIGS (humpback cow, her calf, blue marlin, grey reef shark, in that order) take the numbers of code.BIGS_rows (keep their comments).',
@@ -741,7 +775,7 @@
     changedLive(); drawAll(); drag.moved = true;
   });
   TV.c.addEventListener('pointerup', () => {
-    if (drag && drag.moved) changed();
+    if (drag && drag.moved) changed(isGraze(sel)); // (a grazing school moved: its fish made again at its new spot, once let go)
     else if (drag && drag.h && typeof drag.h.id === 'number') { selW = selW === drag.h.id ? -1 : drag.h.id; build(); drawTop(); }
     drag = null;
   });
@@ -760,7 +794,7 @@
     if (!drag) { const h = nearest(depHandles(), sx, sy, dS); if (h?.id !== hotD?.id) { hotD = h; drawDep(); } return; }
     drag.h.set(...dM(sx, sy)); D.set(); drawAll(); drag.moved = true;
   });
-  DV.c.addEventListener('pointerup', () => { if (drag && drag.moved) { changed(); build(); } drag = null; });
+  DV.c.addEventListener('pointerup', () => { if (drag && drag.moved) { changed(isGraze(sel)); build(); } drag = null; });
   // the bar between the views
   { const gb = $('bh-g'); let st = null; gb.addEventListener('pointerdown', (e) => { st = { x: e.clientX, w: DV.c.parentElement.clientWidth }; gb.setPointerCapture(e.pointerId); }); gb.addEventListener('pointermove', (e) => { if (!st) return; box.style.setProperty('--bhw', Math.max(120, st.w - (e.clientX - st.x)) + 'px'); drawAll(); }); gb.addEventListener('pointerup', () => { st = null; fitDep(); drawAll(); }); }
   // live: the fish dots and the camera move; following

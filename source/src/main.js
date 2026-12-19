@@ -180,7 +180,8 @@ let pDolphin = LV ? null : scenePipe(mod(W_SURF + DLP_WGSL), 'vsDolphin', 'fsDol
 // fish drawn as a species (their 2 vec4, then the predators (8 vec4, the same for all) and each one's pitch (1 vec4))
 const ibRF = { arrayStride: 64, stepMode: 'instance', attributes: [A(2, 0, 'float32x4'), A(3, 16, 'float32x4'), A(4, 32, 'float32x4'), A(5, 48, 'float32x4')] };
 const ibRFP = { arrayStride: 0, stepMode: 'instance', attributes: [0, 1, 2, 3, 4, 5, 6, 7].map((i) => A(4 + i, i * 16, 'float32x4')) };
-const ibRFT = { arrayStride: 16, stepMode: 'instance', attributes: [A(12, 0, 'float32x4')] };
+// (the old reef fish's own, REEF.oldPitch: pitch, heading, flag, speed; and their flight from a predator, REEF.oldSort)
+const ibRFT = { arrayStride: 32, stepMode: 'instance', attributes: [A(12, 0, 'float32x4'), A(13, 16, 'float32x4')] };
 // Ultra only (and the studio, where the creature editor works on them); below Ultra the old reef fish as they were.
 // (the studio's: binding 13, the editor's live values (rfEd), and the pipelines it swaps for new ones as you edit)
 const RFON = ULT || !!self.STUDIO;
@@ -432,7 +433,7 @@ const bigDraw = (r, m, n, o) => {
 let FV = new Float32Array(Wd.fish.length + 8); const MV = new Float32Array(Wd.mantas.length + 8), NSARD = LV > 1 ? 6000 : 16000;
 // the reef fish's buffers: REEF's groups, the predators, the old fish's pitch (one each for the mirror, as for the fish)
 const ibRFB = buf(REEF.inst, BU.VERTEX), ibRFPB = buf(REEF.preds, BU.VERTEX);
-let ibRFT0 = buf(new Float32Array(Wd.fish.length / 2 + 512), BU.VERTEX), ibRFTM = ULT ? buf(new Float32Array(Wd.fish.length / 2 + 512), BU.VERTEX) : null;
+let ibRFT0 = buf(new Float32Array(Wd.fish.length + 1024), BU.VERTEX), ibRFTM = ULT ? buf(new Float32Array(Wd.fish.length + 1024), BU.VERTEX) : null;
 // REEF's view of the world: rock and sand, the view test, and every coral and rock of the scene as something to swim round
 REEF.env.solid = (x, y, z) => y < sandH(x, z) || (abs(x) < 148 && abs(z) < 148 && sdAt(x, y, z) > 0);
 REEF.env.visible = (x, y, z, r, far) => inView(x, y, z, r, far);
@@ -529,7 +530,7 @@ function schoolsSet() {
   const S = Wd.sch;
   for (const j in SCHB) {
     const b = SCHB[j], s = S[j];
-    if (!s || !b || !(b.path || b.path2 || b.graze || b.speed != null || b.spread != null || b.bob)) continue;
+    if (!s || !b || schMode(b) !== 'path') continue; // (only a school set to follow its path: a grazing one swims its own way)
     // (its path eased where it turns tighter than the school can, at its speed: TURN)
     const v0 = b.speed ?? abs(s[6] * 1.9 / s[3] * (s[8] || 1)) * s[3] * 0.8246, rT = turnR('school', v0);
     const raw = b.path && b.path.length >= 3 ? b.path : schLoop(s, b.graze), Pm = raw.map((p) => [+p[0], +p[1], +p[2]]), P = turnSafe(Pm, rT), n = P.length, C = [0];
@@ -549,12 +550,24 @@ function schoolsSet() {
   REEF.edSchool = SCHE ? (x, z) => SCHE.get(x * 7919 + z) : null;
   // (each school's fish (Behaviours), by their home point: how much they differ in shape and colours (vary), their
   // average size (size, times the species') and how widely their sizes spread round it (sdev, a fraction: 0.11 = 11%))
+  // (and a grazing one's own motion, on Ultra (gz): its spread, rising and falling, band over the coral, hiding and
+  // raiding pulses; ownY: its depth is the one set (not the species' own))
   const SCHV = new Map();
-  for (const j in SCHB) { const b = SCHB[j]; if (b && S[j] && (b.vary != null || b.size != null || b.sdev != null)) SCHV.set(Math.fround(S[j][0]) * 7919 + Math.fround(S[j][2]), { vary: b.vary, size: b.size, sdev: b.sdev }); }
+  for (const j in SCHB) {
+    const b = SCHB[j]; if (!b || !S[j]) continue;
+    const H = schHome(S[j], b), gz = schMode(b) === 'graze' ? b.gz || {} : {}, own = schMode(b) === 'graze' && !!b.graze;
+    if (b.vary != null || b.size != null || b.sdev != null || Object.keys(gz).length || own)
+      SCHV.set(Math.fround(H[0]) * 7919 + Math.fround(H[2]), { vary: b.vary, size: b.size, sdev: b.sdev, spr: gz.spread, bob: gz.bob, band: gz.band, hide: gz.hide, pulse: gz.pulse, ownY: own });
+  }
   REEF.schOf = SCHV.size ? (x, z) => SCHV.get(x * 7919 + z) : null;
-  // (the copies (SCHX): on Ultra the species of the school each copies, by their home points)
+  // (the copies (SCHX): on Ultra the species of the school each copies, by their home points; and a school moved to a
+  // new spot keeps its species: the species of where it was, and of its own radius class (R: under or over 8 m))
   REEF.alias = null;
-  for (const r of S) if (r.of != null && S[r.of]) (REEF.alias || (REEF.alias = new Map())).set(Math.fround(r[0]) * 7919 + Math.fround(r[2]), [Math.fround(S[r.of][0]), Math.fround(S[r.of][2])]);
+  const al = (H, x, z, R) => (REEF.alias || (REEF.alias = new Map())).set(Math.fround(H[0]) * 7919 + Math.fround(H[2]), [Math.fround(x), Math.fround(z), R]);
+  S.forEach((r, j) => {
+    const H = schHome(r, SCHB[j]), o = r.of != null && S[r.of] ? S[r.of] : r;
+    if (o !== r || H[0] !== r[0] || H[2] !== r[2] || H[3] !== r[3]) al(H, o[0], o[2], r[3]);
+  });
 }
 // A second path (path2, the studio: drawn in green), and the chance (swap) that, each time it comes to where the two
 // meet, it takes the other one: E.B the second loop, E.ja and E.jb where they meet (along each), E.gap how far apart
@@ -612,6 +625,29 @@ function schPos(E, d, Q) {
 }
 // one fish of an edited school at time t (its seed s): F6 = x, y, z, pitch, heading, speed
 const SQ = [0, 0, 0, 0, 0, 0];
+// A path school's rock: the top of the rock and coral under a point, for lifting its fish over it. 0.5 m cells, each
+// the highest solid point from the school's ceiling (its path's highest point, its bob and 2.5 m over) down 12 m,
+// worked out once as fish come by (1 m steps, then 0.25 m); then widened (a cell: the highest of it and its 8
+// neighbours) and read smoothly between cells (bilinear), so the fish glide over the coral instead of jumping in steps.
+function schTop(E, x, z) {
+  if (E.ceil == null) { let c = -1e9; for (const L of [E, E.B]) if (L) for (const p of L.P) c = max(c, p[1]); E.ceil = c + E.bobA + 2.5; E.tR = new Map(); E.tD = new Map(); }
+  const raw = (i, k) => {
+    const key = i * 65537 + k; let v = E.tR.get(key); if (v !== undefined) return v;
+    const px = i * 0.5, pz = k * 0.5; v = -1e9;
+    for (let y = E.ceil; y > E.ceil - 12; y -= 1) if (sdAt(px, y, pz) > 0) { let yy = y + 1; while (yy > y && sdAt(px, yy, pz) <= 0) yy -= 0.25; v = yy; break; }
+    E.tR.set(key, v); return v;
+  };
+  const dil = (i, k) => {
+    const key = i * 65537 + k; let v = E.tD.get(key); if (v !== undefined) return v;
+    v = -1e9; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) v = max(v, raw(i + a, k + b));
+    E.tD.set(key, v); return v;
+  };
+  const gx = x / 0.5, gz = z / 0.5, i = floor(gx), k = floor(gz), fx = gx - i, fz = gz - k;
+  const v00 = dil(i, k), v10 = dil(i + 1, k), v01 = dil(i, k + 1), v11 = dil(i + 1, k + 1), lo = max(v00, v10, v01, v11) - 3;
+  // (a cell with no rock in reach counts as a little under its neighbours, so the edge of the rock is a slope too)
+  const f = (v) => (v < -1e8 ? lo : v);
+  return (f(v00) * (1 - fx) + f(v10) * fx) * (1 - fz) + (f(v01) * (1 - fx) + f(v11) * fx) * fz;
+}
 function schFish(E, s, t, F6) {
   const h1 = schHash(s), h2 = schHash(s + 0.37), h3 = schHash(s + 0.71), d = pathD(E, t) + E.ph + (h1 - 0.5) * E.along;
   twoPos(E, d, SQ);
@@ -619,9 +655,12 @@ function schFish(E, s, t, F6) {
   const side = ((h2 - 0.5) * 5 + sin(t * 0.6 + s * 40) * 0.5) * E.spr, up = ((h3 - 0.5) * 3.2 + cos(t * 0.5 + s * 31) * 0.4) * E.spr;
   const x = SQ[0] + sx * side, z = SQ[2] + sz * side;
   let y = SQ[1] + E.bobA * sin(TAU * E.bobN * u + E.phb) + up;
-  y = max(min(y, -0.4), sandH(x, z) + 0.45);
-  if (abs(x) < 148 && abs(z) < 148) for (let k = 0; k < 10 && sdAt(x, y - 0.3, z) > 0; k++) y += 0.4;   // over the rock and coral, not through it
-  const sl = SQ[4] / tl + E.bobA * cos(TAU * E.bobN * u + E.phb) * TAU * E.bobN / E.lc;
+  // over the rock and coral, not through it: lifted smoothly over the rock's top under it (schTop), and pitched up or
+  // down with the rise of that ahead of it (0.8 m on)
+  const y0 = max(min(y, -0.4), sandH(x, z) + 0.45), hx = SQ[3] / tl, hz = SQ[5] / tl;
+  const lf = abs(x) < 148 && abs(z) < 148 ? schTop(E, x, z) + 0.45 : -1e9, la = lf > -1e8 ? schTop(E, x + hx * 0.8, z + hz * 0.8) + 0.45 : -1e9;
+  y = max(y0, lf);
+  const sl = SQ[4] / tl + E.bobA * cos(TAU * E.bobN * u + E.phb) * TAU * E.bobN / E.lc + (max(y0, la) - y) / 0.8;
   F6[0] = x; F6[1] = y; F6[2] = z; F6[3] = clamp(atan2(sl, 1), -0.5, 0.5); F6[4] = atan2(SQ[5], SQ[3]); F6[5] = E.vh ?? E.v; // (5: its speed here, for its tail)
   return F6;
 }
@@ -646,17 +685,18 @@ function cullFishE(src, n, dst) {
 function fishRebuild() {
   const S = Wd.sch, R = Wd.schR, old = Wd.fish, out = [], nr = [];
   S.forEach((s, j) => {
-    const [o0, n0] = R[j], b = SCHB[j], n = Math.round((b && b.count != null ? max(0, b.count | 0) : s[4]) * FISH_F);
+    const [o0, n0] = R[j], b = SCHB[j], H = schHome(s, b), n = Math.round((b && b.count != null ? max(0, b.count | 0) : s[4]) * FISH_F);
     nr.push([out.length / 8, n]);
     for (let i = 0; i < n; i++) {
-      if (n0) { const q = (o0 + (i % n0)) * 8; for (let k = 0; k < 8; k++) out.push(old[q + k]); if (i >= n0) out[out.length - 4] = Math.random(); }
-      else out.push(s[0], s[1], s[2], s[3], Math.random(), s[6] * 1.9 / s[3] * (s[8] || 1), s[5], ((s[7] || 0) + 0.5) / 6);
+      // (the same fish as before, each at its school's home now: schHome, world.js; new ones for more)
+      if (n0) { const q = (o0 + (i % n0)) * 8, e = out.length; for (let k = 0; k < 8; k++) out.push(old[q + k]); if (i >= n0) out[e + 4] = Math.random(); out[e] = H[0]; out[e + 1] = H[1]; out[e + 2] = H[2]; out[e + 3] = H[3]; out[e + 5] = H[4]; }
+      else out.push(H[0], H[1], H[2], H[3], Math.random(), H[4], s[5], ((s[7] || 0) + 0.5) / 6);
     }
   });
   Wd.fish = new Float32Array(out); Wd.schR = nr; nFish = Wd.fish.length / 8;
   for (const b of [ibFish, ibFishM, ibRFT0, ibRFTM]) if (b) setTimeout(() => b.destroy(), 500);
   ibFish = buf(Wd.fish, BU.VERTEX); ibFishM = ULT ? buf(Wd.fish, BU.VERTEX) : null; FV = new Float32Array(Wd.fish.length + 8);
-  ibRFT0 = buf(new Float32Array(Wd.fish.length / 2 + 512), BU.VERTEX); ibRFTM = ULT ? buf(new Float32Array(Wd.fish.length / 2 + 512), BU.VERTEX) : null;
+  ibRFT0 = buf(new Float32Array(Wd.fish.length + 1024), BU.VERTEX); ibRFTM = ULT ? buf(new Float32Array(Wd.fish.length + 1024), BU.VERTEX) : null;
   if (RFON) REEF.setOld(Wd.fish, true);
 }
 // ---- the mantas edited in the studio (MTB, shaders.js): each on its path, worked out here (cullMantaE: vsManta takes
@@ -863,7 +903,11 @@ const tuneText = () => `${ADJ === 0 ? '▸' : ' '}light ${(F[LITE] * 100).toFixe
   + `\ngrown (of all there once were; ?corals= ?carpets= ?fish= in the address, 0-1): corals and sponges ${(CORALS_F * 100).toFixed(0)}%, soft-coral carpets ${(CARPETS_F * 100).toFixed(0)}%, fish ${(FISH_F * 100).toFixed(0)}%  (defaults ${CORALS_D * 100}%, ${CARPETS_D * 100}%, 100%)`;
 // NEAR: nothing nearer the eye than this is drawn (3 cm: at 10 cm a small fish swum up to vanished and a bigger one was
 // cut open; the depth buffer is 32-bit floats, reversed, so a small near costs no precision)
-const TANH = 0.6, NEAR = 0.03, EXPO = 0.62, RAYS = 0.54;
+// TANH: the view's half height, as a tangent, by the mode: scuba 0.414, a 45 degree view up and down (about 73 across on
+// a 16:9 screen), as a diver sees through a mask (the water and the glass make things look a third bigger); free swim
+// 0.6, 62 degrees (94 across), the wide lens. Eased to the other in about a second when the mode changes (TANH_T)
+const TANH_DIVER = 0.414, TANH_WIDE = 0.6, NEAR = 0.03, EXPO = 0.62, RAYS = 0.54;
+let TANH = TANH_WIDE, TANH_T = TANH_WIDE;
 const submitList = [null];
 const rowOrd = new Uint8Array(CELLS);
 // Is a sphere (centre x, y, z, radius rad) in view and within the fog's reach (far)? For the swimmers, so the GPU is
@@ -1429,6 +1473,7 @@ function render() {
   const cp = cos(pitch), fy = sin(pitch), rx = cos(yaw), rz = sin(yaw), fx = cp * rz, fz = -cp * rx;
   const ux = -rz * fy, uy = rz * fx - rx * fz, uz = rx * fy;
   F[FX] = fx; F[FY] = fy; F[FZ] = fz; F[RX] = rx; F[RZ] = rz; F[UX] = ux; F[UY] = uy; F[UZ] = uz;
+  TANH += (TANH_T - TANH) * 0.06; if (Math.abs(TANH_T - TANH) < 1e-4) TANH = TANH_T;   // (to the mode's view, smoothly)
   const asp = W / H, sx = 1 / (TANH * asp), sy = 1 / TANH, m = UB;
   m[0] = rx * sx; m[4] = 0; m[8] = rz * sx; m[12] = -(rx * cx + rz * cz) * sx;
   m[1] = ux * sy; m[5] = uy * sy; m[9] = uz * sy; m[13] = -(ux * cx + uy * cy + uz * cz) * sy;
@@ -1448,7 +1493,7 @@ function render() {
   torchAim(); swimmers(); blacktips(); jellies(); dolphins(); deepUB(); if (stu) studioUB(); wakeUB();
   // the reef fish: the big animals they shy from, then their swimming (REEF.inst sent once for the mirror and the scene)
   if (RFON) {
-    REEF.setPreds(reefPreds()); Q.writeBuffer(ibRFPB, 0, REEF.preds);
+    REEF.setPreds(reefPreds(), PX); Q.writeBuffer(ibRFPB, 0, REEF.preds);
     REEF.update(F[DT], F[TIME], [F[CX], F[CY], F[CZ]]);
     if (REEF.n) Q.writeBuffer(ibRFB, 0, REEF.inst, 0, REEF.n * 16);
   }
@@ -1568,7 +1613,7 @@ function render() {
   else if (nFv) {
     REEF.oldSort(FV, nFv);
     const ibTh = MM ? ibRFTM : ibRFT0;
-    Q.writeBuffer(ibFi, 0, FV, 0, nFv * 8); Q.writeBuffer(ibTh, 0, REEF.oldPitch, 0, nFv * 4);
+    Q.writeBuffer(ibFi, 0, FV, 0, nFv * 8); Q.writeBuffer(ibTh, 0, REEF.oldPitch, 0, nFv * 8);
     r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, ibFi); r.setVertexBuffer(2, ibRFPB); r.setVertexBuffer(3, ibTh); r.setIndexBuffer(ibMesh, 'uint32');
     for (const k of REEF.oldSegs) {
       if (k.sp < 0) { r.setPipeline(pFish); r.drawIndexed(FISH.ib.length, k.n, FISH.i0, FISH.v0, k.o); }
@@ -1949,17 +1994,24 @@ const ibShark = buf(SHB, BU.VERTEX);
 // The big animals the reef fish shy from, every frame: [x, y, z, w, ...], w the fear radius (w < 0: a passer they only
 // make way for): the blacktips (in view or not), the one called to circle you, the mantas (their loops, as vsManta), and
 // the big swimmers in the slots (the whales and the marlin only make way)
+const PX = [];
 function reefPreds() {
   const P = [];
   if (stu) return P;
   // (how far off they scare fish grows with their speed: a sprinting shark scatters a school from further off, up to
   // 1.6 times as far at 2.7 m/s; cruising, as before)
   const fast = (v) => clamp(0.8 + 0.3 * v, 1, 1.6);
-  for (let i = 0; i < nShark; i++) { const b = BT[i]; if (b.px !== undefined) P.push(b.px, b.py, b.pz, (2.5 + 1.2 * b.L) * fast(b.spd || 0)); }
-  if (SFC.on && SFC.px !== undefined) P.push(SFC.px, SFC.py, SFC.pz, 2.5 + 1.2 * SFC.L);
+  // (PX: for each strong one, its body for the reef fish's danger box (REEF.setPreds): length, fin span, height)
+  PX.length = 0;
+  for (let i = 0; i < nShark; i++) { const b = BT[i]; if (b.px !== undefined) { P.push(b.px, b.py, b.pz, (2.5 + 1.2 * b.L) * fast(b.spd || 0)); PX.push([b.L, 0.5 * b.L, 0.3 * b.L]); } }
+  if (SFC.on && SFC.px !== undefined) { P.push(SFC.px, SFC.py, SFC.pz, 2.5 + 1.2 * SFC.L); PX.push([SFC.L, 0.5 * SFC.L, 0.3 * SFC.L]); }
   const t = F[TIME], M = Wd.mantas;
   for (let o = 0; o < M.length; o += 8) { const a = t * M[o + 5] + M[o + 4], R = M[o + 3], ME = MTE && MTE.get(M[o] * 7919 + M[o + 2]); if (ME) mantaAt(ME, t, MQ); P.push(ME ? MQ[0] : M[o] + R * cos(a), ME ? MQ[1] : M[o + 1] + 2.5 * sin(2 * a + M[o + 7]), ME ? MQ[2] : M[o + 2] + R * 0.75 * sin(a), -(1.5 + 0.8 * M[o + 6])); }
-  for (let k = 0; k < BIGS.length; k++) { const o = 68 + k * 12, z = UB[o + 3]; if (z > 0) P.push(UB[o], UB[o + 1], UB[o + 2], k === 1 || z >= 12 ? -(2 + 0.6 * z) : (2.5 + 1.2 * z) * fast(ESB[k * 4])); }
+  // (you, in scuba mode: a diver's body (2.2 m with the fins, 0.7 m across, 0.5 m tall), turned the way you swim, or
+  // look when still; your own velocity. Swimming fast (over 2.4 m/s: kicking hard) you scare the reef fish as a shark
+  // does; slower they only move out of your way (PX: mild))
+  if (snork) { const v = hypot(F[VX], F[VY], F[VZ]); P.push(F[CX], F[CY], F[CZ], 2.5); PX.push([2.2, 0.7, 0.5, v <= 2.4, [F[FX], F[FY], F[FZ]], [F[VX], F[VY], F[VZ]], true]); } // (true: you)
+  for (let k = 0; k < BIGS.length; k++) { const o = 68 + k * 12, z = UB[o + 3]; if (z > 0) { const mild = k === 1 || z >= 12; P.push(UB[o], UB[o + 1], UB[o + 2], mild ? -(2 + 0.6 * z) : (2.5 + 1.2 * z) * fast(ESB[k * 4])); if (!mild) PX.push(BIGS[k][1] === 1 ? [z, 0.35 * z, 0.3 * z] : [z, 0.5 * z, 0.3 * z]); } }
   return P;
 }
 
@@ -2887,7 +2939,7 @@ bDive.onclick = go; $('o').onclick = () => ui(true); $('t').onclick = () => { so
 let dcT = 0; const dcEl = $('dc');
 {
   const bs = $('sn').querySelectorAll('button'), set = (on) => {
-    snork = on; bs.forEach((b, k) => { b.className = k === (on ? 1 : 0) ? 'on' : ''; });
+    snork = on; TANH_T = on ? TANH_DIVER : TANH_WIDE; bs.forEach((b, k) => { b.className = k === (on ? 1 : 0) ? 'on' : ''; }); // (scuba: the diver's view; free swim: the wide one)
     $('mk').classList.toggle('on', on); dcEl.classList.toggle('on', on); dcT = 1;
   };
   let s0 = false; try { s0 = localStorage.atollSnorkel === '1'; } catch {}
