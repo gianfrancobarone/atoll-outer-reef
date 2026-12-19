@@ -596,6 +596,56 @@ fn rfLook(sp: i32, part: i32, m0: RfMat) -> RfMat {
   m.alb = max(mix(vec3f(lu), m.alb, b.w) * b.z, vec3f(0.));
   return m;
 }
+// Filth (per species, the fish editor's Filth sliders: RF_FILTH; the editor's live values rfEd[10], [11]): the wear and
+// dirt of a wild fish over its colours, as on the sharks and the marlin, so no two look fresh from the same mould. Four
+// maps: 0 blotches (big uneven patches, darker and paler), 1 speckles (fine dark grains), 2 chaotic spots (dark and
+// pale spots of every size, scattered unevenly), 3 scratches (faint pale streaks running roughly along the body); the
+// type slider blends from one to the next, 4 all of them at once. Each fish its own: the maps shifted by its seed, and
+// each side its own; with Variation its amount too. Sliders: (amount, type, scale, edges), (relief, tone, fins, -):
+// edges, how wavy and ragged the patches' outlines are (the maps warped); relief, how bumpy the skin (the normal);
+// tone -1 darker grime .. +1 paler wear; fins, how much of it on the fins. Dirt dulls the shine where it lies.
+var<private> rfFN: vec3f;       // the filth's bump of the normal (fsReef adds it)
+fn rfFilthK(sp: i32, k: i32) -> vec4f { if (sp == RF_EDSP) { return rfEdV(10 + k); } var t = RF_FILTH; return t[sp * 2 + k]; }
+fn rfFilth(sp: i32, part: i32, q: vec2f, oz: f32, sd: f32, vk: f32, m0: RfMat) -> RfMat {
+  var m = m0;
+  let A = rfFilthK(sp, 0); let B = rfFilthK(sp, 1);
+  // (the texture is read whatever the part, so it stays in uniform control flow)
+  let off = vec2f(fract(sd * 7.31), fract(sd * 3.77)) * 9. + select(0., 4.3, oz < 0.);
+  let p = q * vec2f(3., 3.6) * max(A.z, .05) + off;
+  let w0 = textureSample(tD, sR, p * .45 + .31); let w1 = textureSample(tD, sR, p * 2.3 + .77);
+  let pw = p + ((w0.rg - .5) * 1.4 + (w1.ba - .5) * .5) * A.w;                 // the warp: wavy, ragged outlines
+  let n1 = textureSample(tD, sR, pw * .3); let n2 = textureSample(tD, sR, pw * 1.1 + 1.3);
+  let n3 = textureSample(tD, sR, p * 4.2 + 2.9);
+  let n4 = textureSample(tD, sR, vec2f(pw.x * .5, pw.y * 6.) + 5.1);
+  if (part == 6) { rfFN = vec3f(0.); return m; }
+  let k = RF_VAR * vk;                                                          // (each fish its own amount, with Variation)
+  var am = A.x * max(0., 1. + k * .45 * rfGauss(fract(sd) * 113.7 + 21.3)) * select(1., B.z, part != 0);
+  // the finest grains fade out where they would shimmer (a fish far off)
+  let fine = ss(.6, .25, rfDq * 4.2 * 3.6 * max(A.z, .05) * 8.);
+  let t = A.y; let all = ss(3.5, 4., t);
+  let wk = vec4f(sat(1. - abs(t)), sat(1. - abs(t - 1.)), sat(1. - abs(t - 2.)), sat(1. - abs(t - 3.))) * (1. - all) + all * .65;
+  // blotches: soft broad shading and patches with an outline
+  let bl = n1.a + (n2.b - .5) * .5;
+  var dk = (ss(.5, .62, bl) * .7 + sat(.5 - n2.a) * .5) * wk.x;
+  var lt = ss(.42, .3, bl) * .6 * wk.x;
+  // speckles: fine dark grains
+  dk += ss(.66, .74, n3.a) * fine * wk.y;
+  // chaotic spots: dark and pale, of every size, thicker in some places than others
+  let cs = max(ss(.68, .72, n2.a + (n3.b - .5) * .25), ss(.74, .77, n3.b) * fine) * ss(.3, .55, n1.b + (w1.r - .5) * .4);
+  dk += cs * select(.4, 1., n1.g > .5) * wk.z; lt += cs * select(.9, .2, n1.g > .5) * wk.z;
+  // scratches: faint pale streaks along the body, here and there
+  let sc = ss(.08, .0, abs(fract(n4.a * 3. + pw.y * .4) - .5)) * ss(.55, .75, n1.r) * fine;
+  lt += sc * wk.w;
+  let tn = B.y;
+  dk = sat(dk * am * (1. - .7 * max(tn, 0.)) * (1. + .5 * max(-tn, 0.)));
+  lt = sat(lt * am * (1. - .7 * max(-tn, 0.)) * (1. + .5 * max(tn, 0.)));
+  m.alb = mix(m.alb, m.alb * vec3f(.5, .53, .45), dk);                        // grime: a little brown-green
+  m.alb = mix(m.alb, m.alb * .55 + vec3f(.26, .26, .23), lt);                 // wear: pale and dull
+  let du = sat(dk + lt);
+  m.mir *= 1. - .6 * du; m.sv *= 1. - .5 * du; m.spec *= 1. - .45 * du;     // dirt dulls the shine
+  rfFN = ((n2.rgb - .5) * .7 + (n3.gbr - .5) * .5 * fine) * B.x * .35 * (.4 + .6 * am) * select(1., B.z, part != 0);
+  return m;
+}
 @fragment fn fsReef(i: RfO) -> @location(0) vec4f {
   let L = g.sun.xyz;
   let V = normalize(g.cam.xyz - i.wp);
@@ -619,6 +669,8 @@ fn rfLook(sp: i32, part: i32, m0: RfMat) -> RfMat {
   if (i.sc > .5) { m = rfScar(i32(i.sc + .5), part, q, sd, m); }
   m = rfLook(sp, part, m);
   m.alb = rfIndAlb(m.alb, sd, part, i.vk, sp); // (each fish its own colours a little: rfIndAlb)
+  m = rfFilth(sp, part, q, i.op.z, sd, i.vk, m);   // its wear and dirt (rfFilth)
+  n = normalize(n + rfFN);
   let alb = m.alb;
   let E = sunE(i.wp.y, z) * i.lt;
   let ndl = dot(n, L);
@@ -651,6 +703,8 @@ fn rfLook(sp: i32, part: i32, m0: RfMat) -> RfMat {
 // Each species' individuals (the fish editor): its size, times what it was (1: as it is; the old size is the fixed
 // reference), and how much its fish differ from one another, in shape, colours and size (1 the default, 0 all alike).
 // RF_SW8.y carries the vary to the shader; the size is applied where each fish's size is drawn (reef/anim.js)
+// the Filth sliders' defaults (every species not set otherwise: a moderate mix of all four maps)
+const RF_FILTH_D = { amount: .34, type: 4, scale: 1, edges: .5, relief: .5, tone: 0, fins: .5 };
 for (const S of REEF_SPECIES) S.indiv = { size: 1, vary: 1, ...(S.indiv || {}) };
 // (a normal draw, mean 0, spread 1, cut off at 2.2 spreads, from two numbers 0-1)
 const rfGaussJS = (u1, u2) => Math.max(-2.2, Math.min(2.2, Math.sqrt(-2 * Math.log(Math.max(u1, 1e-4))) * Math.cos(2 * Math.PI * u2)));
@@ -678,6 +732,9 @@ function reefWGSL(ed = -1) {
   // (sheen x, light through x, brightness x, saturation x); the strokes' are the body's until set
   const LK = g => { const o = { mir: 1, mirAdd: 0, metal: 0, spec: 1, sheen: 1, through: 1, bright: 1, sat: 1, ...(g || {}) }; return [v4([o.mir, o.mirAdd, o.metal, o.spec]), v4([o.sheen, o.through, o.bright, o.sat])]; };
   w += `const RF_LOOK = array<vec4f, ${N * 8}>(${S.map(s => { const L = s.look || {}; return [L.body, L.fins, L.eye, L.strokes || L.body].map(LK).flat(); }).flat().join(', ')});\n`;
+  // filth (fish editor: look.filth): (amount, type, scale, edges), (relief, tone, fins, 0); RF_FILTH_D its defaults
+  const FL = (o) => { o = { ...RF_FILTH_D, ...(o || {}) }; return [v4([o.amount, o.type, o.scale, o.edges]), v4([o.relief, o.tone, o.fins, 0])]; };
+  w += `const RF_FILTH = array<vec4f, ${N * 2}>(${S.map(s => FL((s.look || {}).filth)).flat().join(', ')});\n`;
   w += `const RF_VAR: f32 = ${(+REEF_VAR || 0).toFixed(3)};\n`; // (each fish a little different: rfInd, rfIndAlb)
   w += `const RF_EDSP: i32 = ${ed};\nfn rfEdV(k: i32) -> vec4f { ${ed >= 0 ? 'return rfEd[k];' : 'return vec4f(0.);'} }\n`;
   w += REEF_CORE_WGSL + '\n';

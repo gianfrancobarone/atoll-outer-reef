@@ -778,7 +778,7 @@ const REEF = (() => {
           // which species (variants with a share first), this session's share of the group, its size, a rare mark
           const hv = hsh(arr[o + 4] + 9.1); let r = G.rules[G.rules.length - 1];
           for (const q of G.rules) if (q.share < 1 && q.th != null && hv <= q.th) { r = q; break; }
-          if (hsh(arr[o + 4]) > G.keep * r.keep) continue;
+          if (!REEF_SPECIES[r.sp].keepAll && hsh(arr[o + 4]) > G.keep * r.keep) continue;   // (keepAll: a species' own few, every one kept)
           sp = r.sp;
           // its size: the school's (and its average, Behaviours), the species' own (fish editor), and its own, a normal
           // draw round that, spread the school's st. dev. (0.11) x the species' vary x ?vary=, from its seed

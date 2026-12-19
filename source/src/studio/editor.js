@@ -103,7 +103,12 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   const LOOKG = ['body', 'fins', 'eye', 'strokes'];
   const LOOKK = [['mir', 'Mirror x', 0, 3, 1], ['mirAdd', 'Mirror +', -1, 1, 0], ['metal', 'Metal gain +', 0, 3, 0], ['spec', 'Highlight x', 0, 4, 1],
     ['sheen', 'Sheen x', 0, 4, 1], ['through', 'Light through x', 0, 3, 1], ['bright', 'Brightness x', 0, 3, 1], ['sat', 'Saturation x', 0, 3, 1]];
-  const lookOf = (s) => { const L = s.look || (s.look = {}); LOOKG.forEach((g) => { L[g] = L[g] || (g === 'strokes' ? { ...L.body } : {}); LOOKK.forEach(([k, , , , d]) => (L[g][k] ??= d)); }); return L; };
+  // the Filth sliders (reef/wgsl.js, rfFilth): [key, label, min, max, step]; their defaults RF_FILTH_D
+  const FILK = [['amount', 'Amount', 0, 2, .01], ['type', 'Map', 0, 4, .01], ['scale', 'Scale x', .2, 4, .01], ['edges', 'Wavy edges', 0, 2, .01],
+    ['relief', 'Relief (bumps)', 0, 2, .01], ['tone', 'Grime .. wear', -1, 1, .01], ['fins', 'On the fins', 0, 1.5, .01]];
+  const FILT = ['blotches', 'speckles', 'chaotic spots', 'scratches', 'all four'];
+  const filName = (v) => { const a = Math.floor(v + 1e-4), f = v - a; return f < .02 || a >= 4 ? FILT[Math.min(4, a)] : `${FILT[a]} / ${FILT[a + 1]}`; };
+  const lookOf = (s) => { const L = s.look || (s.look = {}); LOOKG.forEach((g) => { L[g] = L[g] || (g === 'strokes' ? { ...L.body } : {}); LOOKK.forEach(([k, , , , d]) => (L[g][k] ??= d)); }); L.filth = L.filth || {}; for (const k in RF_FILTH_D) L.filth[k] ??= RF_FILTH_D[k]; return L; }; // (the same filth object kept: the sliders write into it)
   // the colours of a species shader: every vec3f(...) made of plain numbers (not in module-level consts)
   const NUM = '(-?\\d*\\.?\\d+(?:e-?\\d+)?)';
   const PART = ['body', 'dorsal fin', 'anal fin', 'tail', 'pectoral', 'pelvic', 'eye'];
@@ -126,12 +131,14 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   // the species shader with the current colours written in (what the export gives) / read live from the editor's values
   const baked = () => { const s = srcW(); let o = '', p = 0; cols.forEach((c) => { o += s.slice(p, c.s) + lit(c.v); p = c.e; }); return o + s.slice(p); };
   const live = () => { const s = srcW(); let o = '', p = 0; cols.forEach((c, k) => { o += s.slice(p, c.s) + (k < 144 ? `rfEd[${16 + k}].xyz` : lit(c.v)); p = c.e; }); return o + s.slice(p); };
-  // the live values (binding 13): look [0..5], the eye [6], tail and pectoral roots [7], the colours [16..]
+  // the live values (binding 13): look [0..5], the eye [6], tail and pectoral roots [7], the strokes' look [8, 9], the
+  // filth [10, 11], the colours [16..]
   const ED = new Float32Array(160 * 4);
   function pushED() {
     if (BC) { const L = BC.look; ED.set([L.gloss, L.sheen, L.metal, 0, L.bright, L.sat, 0, 0], 0); cols.forEach((c, k) => k < 144 && ED.set([...c.v, 0], (16 + k) * 4)); if (BC.eye) ED.set([...BC.eye.val(BC.spec), 0], 6 * 4); Q.writeBuffer(EDB, 0, ED); return; }
     const L = lookOf(SP[sel]);
     LOOKG.forEach((g, gi) => { const o = L[g]; ED.set([o.mir, o.mirAdd, o.metal, o.spec, o.sheen, o.through, o.bright, o.sat], (gi < 3 ? gi : gi + 1) * 8); }); // (the strokes': rfEd[8], [9])
+    { const F = L.filth; ED.set([F.amount, F.type, F.scale, F.edges, F.relief, F.tone, F.fins, 0], 10 * 4); } // (the filth: rfEd[10], [11])
     cols.forEach((c, k) => k < 144 && ED.set([...c.v, 0], (16 + k) * 4));
     const g = SP[sel].geo; delete g._f;
     if (g.eye) ED.set([g.eye.x, g.eye.y, g.eye.r, 0], 6 * 4);
@@ -1453,6 +1460,19 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
         r.append(name, i, o); b.append(r);
       });
     });
+    { // the filth: the wear and dirt over its colours (rfFilth)
+      const h = document.createElement('h4'); h.textContent = 'Filth (wear and dirt over the colours)'; b.append(h);
+      const F = L.filth;
+      FILK.forEach(([k, name, a, z, st]) => {
+        const r = document.createElement('label'), i = document.createElement('input'), o = document.createElement('output'), nm = document.createElement('span');
+        const show = (v) => { o.textContent = (+v).toFixed(2); nm.textContent = k === 'type' ? `Map: ${filName(+v)}` : name; };
+        i.type = 'range'; i.min = a; i.max = z; i.step = st; i.value = F[k]; show(F[k]);
+        i.oninput = () => { F[k] = +i.value; show(i.value); pushED(); };
+        i.ondblclick = () => { i.value = RF_FILTH_D[k]; i.oninput(); };
+        r.append(nm, i, o); b.append(r);
+      });
+      const p = document.createElement('p'); p.className = 'n'; p.textContent = 'Map: 0 blotches, 1 speckles, 2 chaotic spots, 3 scratches, 4 all four (in between: the two blended). Wavy edges: how ragged the patches are; relief: how bumpy the skin. Grime .. wear: darker dirt (-1) or paler worn patches (+1). Each fish gets its own pattern, each side its own; with Variation its amount differs too.'; b.append(p);
+    }
     const p = document.createElement('p'); p.textContent = 'Double-click a slider to reset it. Mirror = the silver reflection, metal gain = brighter than a plain mirror, highlight = sun glints, sheen = the soft shine of the scales, light through = fins glowing against the light.'; b.append(p);
   }
   let codeStale = true;
@@ -1492,6 +1512,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     const L = lookOf(s), lk = {};
     LOOKG.forEach(gn => { if (gn !== 'strokes') LOOKK.forEach(([k, , , , d]) => { if (Math.abs(L[gn][k] - d) > 1e-4) (lk[gn] = lk[gn] || {})[k] = L[gn][k]; }); });
     if (LOOKK.some(([k]) => Math.abs(L.strokes[k] - L.body[k]) > 1e-4)) lk.strokes = { ...L.strokes }; // (the strokes' look, whole, when it is not the body's)
+    { const fl = {}; FILK.forEach(([k]) => { if (Math.abs(L.filth[k] - RF_FILTH_D[k]) > 1e-4) fl[k] = L.filth[k]; }); if (Object.keys(fl).length) lk.filth = fl; } // (the filth: what differs from RF_FILTH_D)
     out.push(Object.keys(lk).length ? `// look (needs RF_LOOK, in the integration since the editor)\nlook: ${js(lk)},` : '// look: unchanged');
     const w = baked();
     out.push(w !== o.wgsl ? `// ---- shader (the entry's wgsl, whole) ----\n${w}` : '// shader: unchanged');

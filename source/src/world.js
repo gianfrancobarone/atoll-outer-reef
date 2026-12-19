@@ -144,42 +144,52 @@ function schHome(s, b) {
 }
 const SCHB = {
   // convictTang school (banded), home [-26, -9, -19.5]
-  3: {count: 260,spread: 0.35,speed: 0.2,path: [[-11, -9, -19.5], [-12.14, -9, -22.94], [-15.39, -9, -25.86], [-20.26, -9, -27.81], [-26, -9, -28.5], [-31.74, -9, -27.81], [-36.61, -9, -25.86], [-39.86, -9, -22.94], [-41, -9, -19.5], [-39.86, -9, -16.06], [-37.74, -9, -13.1], [-33.91, -9, -9.59], [-26, -9, -9.19], [-19.56, -9, -10.33], [-15.39, -9, -13.14], [-12.14, -9, -16.06]]},
+  3: {count: 260, spread: 0.35, speed: 0.2, path: [[-11, -9, -19.5], [-12.14, -9, -22.94], [-15.39, -9, -25.86], [-20.26, -9, -27.81], [-26, -9, -28.5], [-31.74, -9, -27.81], [-36.61, -9, -25.86], [-39.86, -9, -22.94], [-41, -9, -19.5], [-39.86, -9, -16.06], [-37.74, -9, -13.1], [-33.91, -9, -9.59], [-26, -9, -9.19], [-19.56, -9, -10.33], [-15.39, -9, -13.14], [-12.14, -9, -16.06]], mode: "path"},
   // barracuda school (silver), home [20, -22, -130]
-  10: {count: 420,speed: 0.55,spread: 0.5,bob: [1.9, 3],swap: 0.5,path: [[44, -3.9, -130], [42.17, -3.9, -135.51], [36.97, -3.9, -140.18], [29.19, -3.9, -148.82], [18.85, -3.9, -148.82], [10.75, -3.9, -143.31], [4.03, -3.9, -137.28], [-7.52, -3.91, -131.59], [-15.62, -3.9, -121.59], [-7.86, -3.9, -114.35], [23.33, -3.9, -118.14], [36.43, -3.9, -119.35], [42.17, -3.9, -124.49]],path2: [[44, -2, -130], [45.52, -2, -142.29], [56.49, -2, -147.93], [61.98, -2, -142.89], [71.17, -2, -134.76], [74.45, -2, -123.45], [73.76, -2, -102.86], [54.46, -2, -95.67], [45.26, -2, -99.26], [39.2, -2, -107.34], [41, -2, -120.81]]},
+  10: {count: 420, speed: 0.55, spread: 0.5, bob: [1.9, 3], swap: 0.5, path: [[44, -3.9, -130], [42.17, -3.9, -135.51], [36.97, -3.9, -140.18], [29.19, -3.9, -148.82], [18.85, -3.9, -148.82], [10.75, -3.9, -143.31], [4.03, -3.9, -137.28], [-7.52, -3.91, -131.59], [-15.62, -3.9, -121.59], [-7.86, -3.9, -114.35], [23.33, -3.9, -118.14], [36.43, -3.9, -119.35], [42.17, -3.9, -124.49]], path2: [[44, -2, -130], [45.52, -2, -142.29], [56.49, -2, -147.93], [61.98, -2, -142.89], [71.17, -2, -134.76], [74.45, -2, -123.45], [73.76, -2, -102.86], [54.46, -2, -95.67], [45.26, -2, -99.26], [39.2, -2, -107.34], [41, -2, -120.81]], mode: "path"},
   // chromis cloud (blue), home [102.3, -19.2, 4.2]: hidden
-  16: {count: 0},
+  16: {count: 0, mode: "graze"},
   // chromis cloud (blue), home [74.9, -18.3, -54.5]: hidden
-  18: {count: 0},
+  18: {count: 0, mode: "graze"},
   // convictTang cloud (banded), home [72.9, -5.5, -29.8]
-  22: {spread: 0.55,graze: [72.93, -4.77, -29.82, 2.96]},
+  22: {spread: 0.55, graze: [72.93, -4.77, -29.82, 2.96], mode: "graze", gz: {spread: 0.55}},
   // chromis cloud (blue), home [37.2, -5.5, 52.2]
-  27: {spread: 0.35},
+  27: {spread: 0.35, mode: "graze", gz: {spread: 0.35}},
   // chromis cloud (blue), home [-72.4, -3.5, 43.9]: hidden
-  32: {spread: 1.3,count: 0},
+  32: {spread: 1.3, count: 0, mode: "graze", gz: {spread: 1.3}},
   // chromis cloud (blue), home [28.1, -10.4, 47.6]: hidden
-  39: {count: 0},
+  39: {count: 0, mode: "graze"},
   // chromis cloud (blue), home [45.4, -18.7, 105.4]: hidden
-  59: {count: 0},
+  59: {count: 0, mode: "graze"},
   // chromis cloud (blue), home [-46.4, -17.4, -81.8]: hidden
-  70: {spread: 0.65,count: 0},
+  70: {spread: 0.65, count: 0, mode: "graze", gz: {spread: 0.65}},
   // chromis cloud (blue), home [77.5, -18.2, 85.9]: hidden
-  80: {count: 0},
+  80: {count: 0, mode: "graze"},
   // chromis cloud (blue), home [-19.8, -12.8, -29.7]: hidden
-  83: {count: 0},
+  83: {count: 0, mode: "graze"},
   // chromis cloud (blue), home [34.9, -6.5, -7.3]: hidden
-  88: {count: 0},
+  88: {count: 0, mode: "graze"},
   // chromis cloud (blue), home [93.4, -18.6, 67.9]: hidden
-  90: {count: 0},
+  90: {count: 0, mode: "graze"},
   // chromis cloud (blue), home [-46.6, -16.3, -78.4]: hidden
-  93: {count: 0},
+  93: {count: 0, mode: "graze"},
   // chromis cloud (blue), home [-67.8, -4.2, 48.4]: hidden
-  103: {count: 0},
+  103: {count: 0, mode: "graze"},
+  // lyretail cloud (orange), home [-39, -29.5, -115]
+  120: {graze: [16.83, -26.7, -106.9, 2.5], count: 3, size: 2.61, sdev: 0.5, gz: {band: 4, speed: 1.9, bob: [0.25, 0.4], pulse: 3, spread: 2.4}, mode: "graze", path: [[-16.84, -27.9, -104.77], [-19.42, -16.07, -100.82], [22.55, -17.68, -103.81], [20.35, -18.25, -107.87], [5.55, -18.48, -105.47], [1.57, -20.32, -106.99], [-4.94, -22.96, -108.17], [-11.88, -26.68, -106.4]], speed: 0.2, vary: 1},
+  // titan cloud (yellow), home [-96.7, -30.5, 58.2]
+  122: {graze: [-93.14, -19.5, 80.78, 5.5], gz: {band: 0.05, bob: [0.08, 0], pulse: 0, speed: 3.2}, size: 2.72},
+  // titan cloud (yellow), home [98.5, -29.8, -41.6]
+  123: {gz: {band: 0.3, bob: [0.35, 1]}, graze: [134.36, -29.8, -44.83, 8.6], count: 1, size: 1.46, sdev: 0.14},
+  // lyretail cloud (orange), home [-29, -29.5, -115] (a copy of 120: SCHX)
+  124: {graze: [50.99, -26.7, -82.46, 2.5], count: 3, size: 4, sdev: 0, gz: {band: 1.5, speed: 4, bob: [0.25, 0.4], pulse: 3, spread: 3.6}, mode: "graze", path: [[-6.84, -27.9, -104.77], [-9.42, -16.07, -100.82], [32.55, -17.68, -103.81], [30.35, -18.25, -107.87], [15.55, -18.48, -105.47], [11.57, -20.32, -106.99], [5.06, -22.96, -108.17], [-1.88, -26.68, -106.4]], speed: 0.2, vary: 1},
+  // titan cloud (yellow), home [108.5, -29.8, -41.6] (a copy of 123: SCHX)
+  125: {gz: {band: 0.05, bob: [0.35, 1]}, graze: [143.59, -29.8, -26.12, 2.1], count: 1, size: 1.46, sdev: 0.14},
 };
 // SCHX: extra schools, copies made in the studio (Behaviours: Clone): each { of: the school it copies (its number in
 // SCH), at: [x, y, z] its home }; everything else as that school's (on Ultra its species too, wherever it is). They
 // come after all the others in SCH, in this order, so SCHB goes on numbering them from there.
-const SCHX = [];
+const SCHX = [{ of: 120, at: [-29, -29.5, -115] }, { of: 123, at: [108.5, -29.8, -41.6] }];
 function makeWorld(D, T, flyPts, POSES) {
   const gi = (x, y, z) => x + NX * (y + NY * z);
   const smp = T.smp;
@@ -502,6 +512,13 @@ function makeWorld(D, T, flyPts, POSES) {
     SCH.push([x, y + rr(1.6, 2.6), z, R, 30 + rnd() * 50 | 0, rr(0.12, 0.17), rnd() < 0.5 ? 1 : -1, 1 + (rnd() * 4 | 0), rr(0.1, 0.22)]);
   }
   SCH.push(...clowns);
+  // the lyretail groupers' own (reef/species/11_lyretail.js), fixed: one alone by the cavern in the wall and three near
+  // the bottom of the chimney, at the foot of the outer wall over the sand (29-31 m down); 0.65 m long, slow; on Low and
+  // High the old orange-red fish (kind 2)
+  SCH.push([-39, -29.5, -115, 2.5, 1, 0.65, 1, 2, 0.1], [83.5, -30.5, 105, 4, 3, 0.65, -1, 2, 0.1]);
+  // the titan triggerfish's own (reef/species/12_titan.js), fixed: one alone west and one east, low over the sand at the
+  // foot of the outer wall (about 30 m down); 0.6 m long, slow; on Low and High the old yellow fish (kind 1)
+  SCH.push([-96.7, -30.5, 58.2, 3, 1, 0.6, 1, 1, 0.1], [98.5, -29.8, -41.6, 3, 1, 0.6, -1, 1, 0.1]);
   const nSch0 = SCH.length;
   for (const c of SCHX) { const o = SCH[c.of]; if (!o || c.of >= nSch0) continue; const r = o.slice(); r[0] = +c.at[0]; r[1] = +c.at[1]; r[2] = +c.at[2]; r.of = c.of; SCH.push(r); }
   const schR = [];
