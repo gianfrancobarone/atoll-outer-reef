@@ -347,6 +347,94 @@ Some easy first tweaks:
 
 ## Changelog
 
+### v1.6
+
+Since v1.5:
+
+- **Shadows at the reef's edges:** the sand at the reef's foot no longer shows a lit strip along it, and plants,
+  anemones and small corals under a ledge no longer stand out bright in its shade (their look at the sun's shadow
+  could end inside the reef and read as sunlit). Plants on a shaded cliff or under a ledge are as dim as the rock
+  round them: their light from the water now follows how shut in their own spot is, and their faint glow fades there.
+  The reef's shadow is drawn with no bias now (it went in by its back faces, and on walls almost along the sun's
+  light the bias let a thin layer in front of them read as sunlit), and plants and corals also look at their shadow at
+  their own surface (their looks a step away could end inside the rock).
+- **Reef plants and soft growth:**
+  - **Materials:** each kind its own. Seagrass is wet and glossy, catching the light above, with grey-tan sediment
+    and a few pink crusts on its older blades. Sea whips and soft-coral carpets have a soft velvet sheen at their edges.
+  - **Sargassum:** golden-brown bushes on the reef tops, each blade a stem with leaflets and small round floats. They
+    replace the broad green blades, which looked like kelp, not a coral reef.
+  - **Overhangs:** bunches of short, puffy, see-through soft corals (*Dendronephthya*) hang from them in pink, orange,
+    lilac or ivory, with now and then a small sea fan. They replace the 0.5-2.2 m curtains of blades hanging straight
+    down.
+  - **Seagrass on the reef's sand:** outside the lagoon too, in the little sand there is, only where there is light
+    enough for it. Above 10 m small patchy meadows of the lagoon's grass; from 10 to 30 m sparse patches of *Halophila*
+    (tiny paired oval leaves on short stalks), thinning out with depth; none deeper. In the lagoon, from ~13 m down, more and more of the
+    meadows are *Halophila* too (about half below 18 m). All of it goes with `?grass=off`.
+- **Lyretail grouper fixes (Ultra):**
+  - Fish of a grazing school spread wide no longer vanish as the view turns. The school's culling sphere now counts its
+    Behaviours settings: spread, band over the coral and bobbing.
+  - A fish back in view after a while no longer jumps metres up or down to its target height. It starts as far
+    towards it as it could have swum in that time.
+  - Groupers and titans rise and sink up to 0.25 m/s even when nearly still (was 0.02), so they keep their height over
+    the coral.
+
+- **Giant moray (1.6), and dens for any creature that waits in a hole:**
+  - **A general den system** (`den.js`): a den is a dark hole in the rock with its creature living in it. Each kind
+    has its numbers, mesh and shader (`DEN_KINDS`): the giant moray first, with octopus, mantis shrimp, lobster or
+    goby to come. Dens are placed in the studio and listed in `DENS` (world.js).
+  - **The den:** one rock with a hole in it, made as the reef makes them rather than built: either a **coral head**
+    (the lumpy dome of a massive coral with a crooked hole in its side, the giant moray's usual home on the outer
+    reef) or **fallen rocks** (a flat stone below, a block holding up a second stone leaning across, rubble behind,
+    with the crooked gap left among them). Either form is shapes melted into one another, with the hollow dug out
+    and bending away so its end is never seen. Each den has its own shape. The creature and its rock are one,
+    placed, turned and sized together, and the rock may sink into the reef. The hollow is dark of itself (how shut
+    in each point is, worked out once), deeper in darker; only the torch lights it well, showing the moray's face
+    when it has drawn back. Its rock is shaded with the reef's own materials, its grain continuing the reef's: fallen
+    rocks as the reef's limestone (beds, coralline crusts, turf), a coral head as its massive corals (their maze of
+    ridges), or bare rock as the slope's (chosen per kind).
+  - **Sunk into the reef:** the den's hollow cuts the reef's rock, sand and corals, so none of them shows inside it
+    and its darkness stays right.
+  - **Lit as the reef round it:** the den's rock and the moray take the sun's shadow and how open their spot is (the
+    reef's light volume), so in a shaded crevice they are as dim as the rock about them. The moray's sheen (the water
+    seen in its skin at a glancing angle) is softer and shaded too: its face no longer turns blue-grey head-on. In the
+    studio's editor, with swim off, the moray holds still.
+  - **The giant moray** (*Gymnothorax javanicus*), 2.2 m: traced from reference photos and a model. Deep, muscular
+    head; laterally flattened body; fins along the back and the belly. Brownish-yellow skin with dark leopard
+    blotches that join into a network towards the tail and turn to fine speckles on the head, a dark blotch round the
+    gill opening, a pale blue-grey eye, a dark mouth with teeth. Worn and dirty like the reef fish (the same Filth),
+    and each one a little different, by its den (tint, brightness, colour, blotches, filth).
+  - **How it moves:** its head held up and steady, now and then turning slowly to look about (and towards a diver
+    close by), with a small slow wave along its body. How far out it is changes with its mood every 15 to 60 s:
+    sometimes only its head, sometimes half its body, mostly about its usual (Restless, per kind and per den). It
+    breathes with its mouth opening and closing (now and then wider), draws back fast into its den when a diver comes
+    too near (a diver only: swimming free never frightens it), and comes out again slowly after a wait. A scuba diver
+    is watched: from 12 m it turns its head to follow them, and goes on looking out at them from inside its hole.
+  - **Solid:** the den's rock stops you, as the reef does (its own shape).
+  - **Its light:** its sheen (the water seen in its skin at a glancing angle) is added over its colour, as the reef
+    fish's, so it does not darken as it turns; the den's darkness starts at the rock's real opening.
+  - **Every detail level.**
+  - **Developer mode** (Ctrl+D) shows your view (where you are and a point ahead); Ctrl+C copies it.
+  - **Studio:** a creature-editor entry (shape, eye, mouth, gill, fins, colours, the eye's under Eye; its rock's
+    usual form, size and style; W and S draw it in and out). Its Look tab: gloss, sheen, metal, brightness and colour
+    for its body, fins and eye; its Filth; how much its individuals differ (Variation shows another every 3 s); its
+    wave and how restless it is. In Behaviours, Add fish → "Of a den" sets its rock on the rock you are
+    looking at, the mouth towards you. You then set where it is, which way it faces and its tilt (Put it on the rock
+    sets it down level), its rock's form (its kind's, a coral head or fallen rocks) and shape (Another shape), its
+    size, its length, how much is out at rest, how shy it is, how long it waits, and its hours. Dens share the
+    behaviours' key counter.
+- **Studio, Behaviours (1.6):**
+  - **Add fish:** put any reef species where you are looking, grazing round that spot, then move and edit it like any
+    other. It stands in on Low and High with the old fish of a school of its species; with none, it is on Ultra only.
+    Open-water fish (by depth and time) come next.
+  - **Names:** every behaviour can have a name of its own. Clone names its copy after the fish ("Titan triggerfish
+    4"), not "copy of".
+  - **Keys:** each added school or fish has a numeric key from a counter, as in a database: always one more than the
+    highest ever given (from 1000, clear of the game's own schools, which keep their numbers), never given again even
+    after a delete. The file carries the counter (`SCHX_NEXT`), and each added one carries its own behaviour, so adding
+    or removing one never renumbers the others. The list shows each key (#120, #1004 ...).
+  - **Hours:** every behaviour has a 24-hour bar for when its creatures are in the sea, with quick buttons for only
+    day, only dawn and dusk, only night, or always. "Show at" previews an hour in the studio.
+
 ### v1.3
 
 Since v1.2 (commit `705c04f`):

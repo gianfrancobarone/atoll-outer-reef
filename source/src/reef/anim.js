@@ -500,6 +500,7 @@ const REEF = (() => {
   const oldMap = Array(9).fill(-1); oldRules.forEach(r => r.kind != null && r.share >= 1 && !r.small && !r.big && (oldMap[r.kind] = r.sp));
   const rulesFor = (x, z, R, kind) => {
     const al = REEF.alias && REEF.alias.get(x * 7919 + z); if (al) { x = al[0]; z = al[1]; if (al[2] != null) R = al[2]; }   // (a copy: the species of the school it copies; a moved school: its own)
+    const fs = REEF.spForce && REEF.spForce.get(x * 7919 + z); if (fs != null) return [{ sp: fs, share: 1, keep: 1 }];   // (1.6: a fish added anew: its own species)
     const at = oldRules.filter(r => r.at && Math.abs(r.at[0] - x) < .6 && Math.abs(r.at[1] - z) < .6);
     if (at.length) return at;
     return oldRules.filter(r => r.kind === kind && !(r.small && R >= 8) && !(r.big && R < 8));
@@ -605,6 +606,11 @@ const REEF = (() => {
       // (up to 2.5 m and more for loose ones), bobbing, darts and fleeing a predator (4 m and more). It had been 3 m, and
       // a school whose middle was just out of view was dropped whole, fish in plain view vanishing as the view turned)
       const l = s * 8; let cx = e[l], cy = e[l + 1], cz = e[l + 2], r = 9 + e[l + 3] * 1.1;
+      // (1.6: a grazing school set in the studio (Behaviours, gz) reaches further: its spread (x the usual), its band moved
+      // up over the coral, its bobbing. Left out, a school of a few big fish spread wide (lyretail groupers, spread x2.4
+      // and x3.6, 4 m over the coral) had fish in plain view while its home was just out of it, and all of them vanished)
+      const SV = REEF.schOf ? REEF.schOf(e[l], e[l + 2]) : null;
+      if (SV) r += Math.max(0, (SV.spr ?? 1) - 1) * (4 + e[l + 3] * .6) + (SV.bob ? SV.bob[0] * 1.5 : 0) + (SV.band ? Math.abs(SV.band) + 2 : 0);
       const ES = REEF.edSchool && REEF.edSchool(e[l], e[l + 2]);   // (a school edited in the studio: round its whole path)
       if (ES) { cx = ES.b[0]; cy = ES.b[1]; cz = ES.b[2]; r = ES.b[3]; }
       for (const pc of pathCull) if (Math.abs(e[l] - pc.x) < .6 && Math.abs(e[l + 2] - pc.z) < .6) {
@@ -914,12 +920,20 @@ const REEF = (() => {
                 y += (ff + .1 + L * .2 - y) * hl;
               }
               // follow that target height as a swimmer: speed toward it (time constant ~1 s) within the limits, eased
-              // (a fish back in view after being off screen, > 0.5 s unseen, starts at the height it would have swum to:
-              // its target, level and at rest, on its first visible frame, so it is never seen catching up)
+              // (a fish back in view after being off screen, > 0.5 s unseen, starts level and at rest where it would have
+              // swum to by then (1.6: was its target, at once), so it is never seen catching up nor jumping)
               const pk = G.key + ':' + s, pv0 = pitchY.get(pk), pv = pv0 && time - pv0[3] <= .5 ? pv0 : null;
               const hid = lv > .05, vDn = hid ? .6 : vDn0, ACC = hid ? 2. : (CB.acc ?? .15);
               let vy = 0, pt = 0;
               if (pv0 && !pv && REEF.vstat) { REEF.vstat.reseed++; REEF.vstat.gaps.push(Math.abs(pv0[0] - y)); }
+              // (1.6: back after a while unseen (its school out of view): no longer put straight at its target, which a
+              // slow fish far behind it (a grouper 4 m over a floor that had dropped) showed as a jump of metres; instead
+              // as far towards it as it could have swum in the time away, at its climbing and sinking speeds)
+              if (pv0 && !pv) {
+                const gap = time - pv0[3], ty = y;
+                y = pv0[0] + clamp(ty - pv0[0], -Math.max(vDn0, .15) * gap, vUp * gap);
+                y = Math.max(y, ff + .08 + L * .3);                              // (at rest there: it goes on swimming from it)
+              }
               if (pv && sortDt > 0) {
                 // safety: more than 1 m above its target (e.g. after a long hide) it sinks faster, still pitched to its path
                 const want = clamp((y - pv[0]) * 1., pv[0] - y > 1 ? -Math.max(vDn, .15) : -vDn, vUp);

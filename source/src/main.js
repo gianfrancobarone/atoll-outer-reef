@@ -50,7 +50,7 @@ const tMap = tex(512, 512, 'rgba8unorm', TU.TEXTURE_BINDING | TU.COPY_DST);
 const tCloud = tex(CLW, CLH, HDR, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING);
 
 // the uniforms (struct G in shaders.js): 60 floats of camera, sun and settings, 8 of torch, 12 per big swimmer
-const SCO = 68 + BIGS.length * 12, DVO = SCO + 8, MTO = DVO + 8, WKO = MTO + 24, SPO = WKO + 196, BTO = SPO + 768, RLO = BTO + 48, UBN = RLO + 16, UB = new Float32Array(UBN), UBS = new Float32Array(UBN); // SCO: the sardine school
+const SCO = 68 + BIGS.length * 12, DVO = SCO + 8, MTO = DVO + 8, WKO = MTO + 24, SPO = WKO + 196, BTO = SPO + 768, RLO = BTO + 48, DNO = RLO + 16, UBN = DNO + 260, UB = new Float32Array(UBN), UBS = new Float32Array(UBN); // SCO: the sardine school
 const ubo = device.createBuffer({ size: UBN * 4, usage: BU.UNIFORM | BU.COPY_DST }), uboS = device.createBuffer({ size: UBN * 4, usage: BU.UNIFORM | BU.COPY_DST });
 const WT = new Float32Array(4), uboW = device.createBuffer({ size: 16, usage: BU.UNIFORM | BU.COPY_DST });
 
@@ -120,7 +120,7 @@ const scenePipe = (m, vsE, fsE, buffers, o = {}) => device.createRenderPipeline(
 const shadowPipe = (m, vsE, buffers, o = {}) => device.createRenderPipeline({ layout: pl0,
   vertex: { module: m, entryPoint: vsE, buffers, constants: o.constants },
   primitive: { topology: o.strip ? 'triangle-strip' : 'triangle-list', cullMode: o.cull || 'none' },
-  depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less', depthBias: 2, depthBiasSlopeScale: 1.5 } });
+  depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less', depthBias: o.nobias ? 0 : 2, depthBiasSlopeScale: o.nobias ? 0 : 1.5 } });
 
 await say('Compiling shaders…', 0.05, 300);
 const pDecal = scenePipe(mod(W_DECAL), 'vs', 'fs', [{ arrayStride: 48, stepMode: 'instance', attributes: [A(2, 0, 'float32x4')] }], { blend: { color: { srcFactor: 'dst', dstFactor: 'zero' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } } });
@@ -175,6 +175,11 @@ const pJelly = LV ? null : scenePipe(mod(S_B + JLY_WGSL), 'vsJelly', 'fsJelly', 
 // the dolphins (dolphin.js): their own shader, after the surface's (it uses its sky); 3 x vec4 per dolphin
 const ibDlp = { arrayStride: 48, stepMode: 'instance', attributes: [A(2, 0, 'float32x4'), A(3, 16, 'float32x4'), A(4, 32, 'float32x4')] };
 let pDolphin = LV ? null : scenePipe(mod(W_SURF + DLP_WGSL), 'vsDolphin', 'fsDolphin', [vbSolid, ibDlp]); // (let: the studio's editor swaps it)
+// (1.6) the den creatures (den.js): for each kind placed (in the studio every kind) its pipeline and its rocks'
+// (vsDen, fsDen; vsCave, fsCave), every detail level (a handful, cheap)
+const ibDenL = { arrayStride: 48, stepMode: 'instance', attributes: [A(2, 0, 'float32x4'), A(3, 16, 'float32x4'), A(4, 32, 'float32x4')] };
+const PDEN = {}; // (kind: [its pipeline, its rocks']; the studio's editor swaps the first)
+for (const k of DEN_IDS) if (self.STUDIO || DENS.some((d) => d.kind === k)) { const m = mod(W_SURF + DEN_WGSL(k, DEN_KINDS[k].spec)); PDEN[k] = [scenePipe(m, 'vsDen', 'fsDen', [vbSolid, ibDenL]), scenePipe(m, 'vsCave', 'fsCave', [vbSolid, ibDenL])]; }
 // the reef fish (reef/): one shader for every species (with the swimmers' module, so it shares their skin, lights and
 // fog; alpha to coverage for the see-through fins), two pipelines: REEF's own groups (4 vec4 per fish), and the old reef
 // fish drawn as a species (their 2 vec4, then the predators (8 vec4, the same for all) and each one's pitch (1 vec4))
@@ -201,7 +206,10 @@ const pBub = scenePipe(mSpr, 'vsBub', 'fsBub', [ibBub], { strip: true, blend: { 
 const ADD = { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } };
 const pSnow = scenePipe(mSpr, 'vsSnow', 'fsSnow', [ibSnow], { strip: true, blend: ADD });
 const pGl = scenePipe(mLeaf, 'vsGl', 'fsGl', [ibBub], { strip: true, blend: ADD, constants: { ROWS: 7 } });
-const pSolidSh = shadowPipe(mSolid, 'vs', [vbSolid, ibSolid]), pTerrSh = shadowPipe(mSolid, 'vs', [vbSolid, ibSolid], { cull: 'front' });
+const pSolidSh = shadowPipe(mSolid, 'vs', [vbSolid, ibSolid]), // (the reef goes in by its back faces (cull front), so what it shades (its front faces, a rock's thickness away) needs
+// no bias; with one (1.6: none now), on a wall almost along the sun's light the slope part pushed it far back, and
+// whatever stood just in front of it (the sand at its foot, the boulders' rims, plants on it) read as in the sun)
+pTerrSh = shadowPipe(mSolid, 'vs', [vbSolid, ibSolid], { cull: 'front', nobias: true });
 const pLeafSh = shadowPipe(mLeaf, 'vs', [ibLeaf], { strip: true, constants: { ROWS: 3 } });
 
 const mWater = mod(W_WATER);
@@ -394,6 +402,13 @@ const JELLY = LV ? null : buildCrystalJelly(Mesh, false).build();
 if (JELLY) meshes.push(JELLY);
 // then the spinner dolphin (Medium and Low: its lighter mesh)
 const DOLPHIN = LV ? null : buildSpinnerDolphin(Mesh, false).build(); if (DOLPHIN) meshes.push(DOLPHIN); // (High only)
+// then the den creatures, one mesh per kind (1.6), and each kind's rocks (its den)
+const DENM = Object.fromEntries(DEN_IDS.map((k) => [k, DEN_KINDS[k].mesh(Mesh, LV > 1, DEN_KINDS[k].spec).build()])); for (const k of DEN_IDS) meshes.push(DENM[k]);
+// (the dens' rocks: each den its own (its form and shape number), built once and kept, drawn from its own buffers)
+const DENCV = new Map();
+const caveMesh = (form, shape) => { const k = form + '|' + shape; let V = DENCV.get(k); if (!V) { const M = buildCave(Mesh, LV > 1, form, shape).build(); V = { vb: buf(new Uint8Array(M.vb), BU.VERTEX), ib: buf(M.ib, BU.INDEX), n: M.ib.length, cut: caveField(form, shape).cut }; DENCV.set(k, V); } return V; };
+for (const d of DENS) { const K = DEN_KINDS[d.kind]; if (K) caveMesh(caveForm(d, K), caveShape(d)); }
+const caveDraw = (r, V, o) => { r.setVertexBuffer(0, V.vb); r.setIndexBuffer(V.ib, 'uint32'); r.drawIndexed(V.n, 1, 0, 0, o); };
 // then the reef fish: three meshes per species, near / middle / far (Medium and Low: the middle one for near too)
 const RFM = RFON ? REEF_SPECIES.map((S) => [0, 1, 2].map((l) => REEF_GEO.build(Mesh, S.geo, LV ? max(l, 1) : l).build())) : [];
 const RFOV = []; // (the studio's editor: a species being edited, drawn from its own mesh { vb, ib, n })
@@ -568,6 +583,15 @@ function schoolsSet() {
     const H = schHome(r, SCHB[j]), o = r.of != null && S[r.of] ? S[r.of] : r;
     if (o !== r || H[0] !== r[0] || H[2] !== r[2] || H[3] !== r[3]) al(H, o[0], o[2], r[3]);
   });
+  // (1.6: a fish added anew (Add fish: SCHX sp), and any copy of one, is its own species on Ultra, whatever the old
+  // fish's rules say: by its home and by its row's own point (where an alias leads))
+  REEF.spForce = null;
+  S.forEach((r, j) => {
+    const o = r.of != null && S[r.of] ? S[r.of] : r; if (o.sp == null) return;
+    const k = REEF_SPECIES.findIndex((q) => q.id === o.sp); if (k < 0) return;
+    const H = schHome(r, SCHB[j]), M = REEF.spForce || (REEF.spForce = new Map());
+    M.set(Math.fround(H[0]) * 7919 + Math.fround(H[2]), k); M.set(Math.fround(o[0]) * 7919 + Math.fround(o[2]), k);
+  });
 }
 // A second path (path2, the studio: drawn in green), and the chance (swap) that, each time it comes to where the two
 // meet, it takes the other one: E.B the second loop, E.ja and E.jb where they meet (along each), E.gap how far apart
@@ -685,7 +709,7 @@ function cullFishE(src, n, dst) {
 function fishRebuild() {
   const S = Wd.sch, R = Wd.schR, old = Wd.fish, out = [], nr = [];
   S.forEach((s, j) => {
-    const [o0, n0] = R[j], b = SCHB[j], H = schHome(s, b), n = Math.round((b && b.count != null ? max(0, b.count | 0) : s[4]) * FISH_F);
+    const [o0, n0] = R[j], b = SCHB[j], H = schHome(s, b), n = Math.round(schCount(s, b) * FISH_F);   // (1.6: schCount, world.js)
     nr.push([out.length / 8, n]);
     for (let i = 0; i < n; i++) {
       // (the same fish as before, each at its school's home now: schHome, world.js; new ones for more)
@@ -729,11 +753,15 @@ function mantaAt(E, t, M6) {
 }
 mantasSet();
 const MQ = [0, 0, 0, 0, 0, 0];
+// (1.6: a manta not there at this hour (MTB hours) is left out; MIDX: Wd.mantas' order (MANTAS) to MANTA_C's)
+const MIDX = MANTAS.map((m) => MANTA_C.indexOf(m));
 function cullMantaE(src, n, dst) {
-  if (!MTE) return cullCopy(src, n, dst, 4, 1, 250);
+  const hid = MIDX.some((k) => !hoursOn(MTB[k]));
+  if (!MTE && !hid) return cullCopy(src, n, dst, 4, 1, 250);
   const t = F[TIME]; let m = 0;
   for (let i = 0; i < n; i++) {
-    const o = i * 8, E = MTE.get(src[o] * 7919 + src[o + 2]);
+    if (hid && !hoursOn(MTB[MIDX[i]])) continue;
+    const o = i * 8, E = MTE && MTE.get(src[o] * 7919 + src[o + 2]);
     if (!E) { if (!inView(src[o], src[o + 1], src[o + 2], 4 + src[o + 3], 250)) continue; const d = m++ * 8; for (let k = 0; k < 8; k++) dst[d + k] = src[o + k]; continue; }
     mantaAt(E, t, MQ);
     if (!inView(MQ[0], MQ[1], MQ[2], 4 + E.sz, 250)) continue;
@@ -741,7 +769,7 @@ function cullMantaE(src, n, dst) {
   }
   return m;
 }
-if (self.STUDIO) self.SCHDEV = { set: schoolsSet, rebuild: fishRebuild, fish: schFish, pos: schPos, loop: schLoop, E: () => SCHE, schb: SCHB, schx: SCHX, nFish: () => nFish, mtb: MTB, btb: BTB, mantasSet, mantaAt, MTE: () => MTE, mantaLoop, BT: () => BT, btRemake: (i) => btRemake(i), btGen: (i, m) => btGen(i, m), rules: RULES, grb: GRB, sc: () => (SC[0] ? [schoolX(), SC[5], schoolZ(), scR()] : null), dp: () => DP, repod: () => dlpRepod(), pod: () => [NDL, NCALF], dv: () => DV, jcall: () => JCALL, nsard: NSARD, call: { whale: () => callPass(WHALE_I), marlin: () => callPass(MARLIN_I), grey: () => callPass(GREY_I), sardines: () => newSchool(true), dolphins: () => callDolphins(), dragonfish: () => callDeep(true), lanternfish: () => callDeep(false), jellies: () => callJellies() } };
+if (self.STUDIO) self.SCHDEV = { dens: DENS, set: schoolsSet, rebuild: fishRebuild, fish: schFish, pos: schPos, loop: schLoop, E: () => SCHE, schb: SCHB, schx: SCHX, nFish: () => nFish, mtb: MTB, btb: BTB, mantasSet, mantaAt, MTE: () => MTE, mantaLoop, BT: () => BT, btRemake: (i) => btRemake(i), btGen: (i, m) => btGen(i, m), rules: RULES, grb: GRB, sc: () => (SC[0] ? [schoolX(), SC[5], schoolZ(), scR()] : null), dp: () => DP, repod: () => dlpRepod(), pod: () => [NDL, NCALF], dv: () => DV, jcall: () => JCALL, nsard: NSARD, call: { whale: () => callPass(WHALE_I), marlin: () => callPass(MARLIN_I), grey: () => callPass(GREY_I), sardines: () => newSchool(true), dolphins: () => callDolphins(), dragonfish: () => callDeep(true), lanternfish: () => callDeep(false), jellies: () => callJellies() } };
 if (RFON) {
   const ob = (d, o, n, M) => n && REEF.addObstacles(d, o, n, M.vb);
   for (let i = 0; i < 12; i++) { const g = Wd.solids.ranges[i]; ob(Wd.solids.data, g[0], g[1], meshes[i]); }
@@ -1306,7 +1334,7 @@ function newSchool(called) {
 function school() {
   const t = F[TIME];
   if (SC[0] && hypot(schoolX() - F[CX], schoolZ() - F[CZ]) > 500) { SC[0] = 0; SC[9] = t + 45; }
-  if (!SC[0] && t >= SC[9]) { SC[9] = t + 10; if (sandH(F[CX], F[CZ]) <= -100 && rnd() < (RS.chance ?? 0.75)) newSchool(false); }
+  if (!SC[0] && t >= SC[9]) { SC[9] = t + 10; if (hoursOn(RS) && sandH(F[CX], F[CZ]) <= -100 && rnd() < (RS.chance ?? 0.75)) newSchool(false); }   // (1.6: hoursOn)
   // its marlin: it joins the hunt only out of sight, and leaves with the school
   const o = MARLIN_I * SWN;
   if (SW[o] === 3 && !(SC[0] && SC[8])) { SW[o] = 0; SW[o + 7] = t + 30; }
@@ -1398,6 +1426,7 @@ function swimmers() {
       // round the sardines doesn't count: the whales keep 80 m off the school), and no marlin comes by while one hunts.
       // The grey reef shark keeps to its own round, by the reef, and waits for nobody
       let busy = i === MARLIN_I && (SC[0] && SC[8] || DP.st === 2 || DP.st === 3);
+      if (!hoursOn(b[1] === 4 ? GRB : b[1] ? RULES.marlin : RULES.whale)) busy = true;   // (1.6: not at this hour: no pass)
       for (let j = 0; j < BIGS.length; j++) if (j !== i && BIGS[j][11] < 0 && (BIGS[j][1] === 4) === (b[1] === 4) && (SW[j * SWN] === 1 || SW[j * SWN] === 2)) busy = true;
       if (!SW[i * SWN] && t >= SW[i * SWN + 7] && (busy || !newPass(i, t))) SW[i * SWN + 7] = t + 2;
     }
@@ -1490,7 +1519,7 @@ function render() {
   let uw = (cy + 0.15) / 0.3; uw = uw < 0 ? 0 : uw > 1 ? 1 : uw;
   opnE = opnE < 0 ? m[51] : opnE + (m[51] - opnE) * min(1, F[DT] / TSC / 2.5);
   m[56] = NIGHTX * EXPO * (0.6 + 0.4 * ek) * (1 + 0.9 * ed) * (UWL + (1 - UWL) * uw) * F[LITE] * (1 + (OPENX - 1) * opnE * (1 - uw)); m[57] = RAYS; m[58] = det;
-  torchAim(); swimmers(); blacktips(); jellies(); dolphins(); deepUB(); if (stu) studioUB(); wakeUB();
+  torchAim(); swimmers(); blacktips(); jellies(); dolphins(); denFrame(F[DT]); deepUB(); if (stu) studioUB(); wakeUB();
   // the reef fish: the big animals they shy from, then their swimming (REEF.inst sent once for the mirror and the scene)
   if (RFON) {
     REEF.setPreds(reefPreds(), PX); Q.writeBuffer(ibRFPB, 0, REEF.preds);
@@ -1592,7 +1621,7 @@ function render() {
   } else if (stu && stK === 7) { // (the studio's sardine, alone: held at the spot, head along +x)
     STMI[0] = stX + stOff; STMI[1] = stY; STMI[2] = stZ; STMI[3] = 0.27; STMI[4] = stSwim ? 1 : 0; STMI[5] = 0; STMI[6] = 0; STMI[7] = 0;
     Q.writeBuffer(ibStuM, 0, STMI); r.setPipeline(pSardStu); r.setVertexBuffer(1, ibStuM); bigDraw(r, SARD, 1, 0); r.setPipeline(pBig);
-  } else if (stu) bigDraw(r, STM[stK], 1, 0);
+  } else if (stu && STM[stK]) bigDraw(r, STM[stK], 1, 0);
   else for (let i = 0; i < BIGS.length; i++) {
     const o = 68 + i * 12, sz = UB[o + 3];
     if (sz <= 0 || !inView(UB[o], UB[o + 1], UB[o + 2], sz * 0.75, 320)) continue; // (not there, behind you or lost in the blue)
@@ -1600,6 +1629,15 @@ function render() {
   }
   if (nBT && !stu) { r.setPipeline(pShark); r.setVertexBuffer(1, ibShark); bigDraw(r, SHARK, nBT, 0); }
   if (nD) { r.setPipeline(pDolphin); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, ibDolph); r.setIndexBuffer(ibMesh, 'uint32'); bigDraw(r, DOLPHIN, nD, 0); }
+  // the den creatures (1.6): each kind's rocks, then the creatures in them (the studio's editor: its own, at its spot)
+  // (the studio's moray at its spot, while its editor is open; the dens placed are drawn as well)
+  if (stu && stK === 8 && PDEN.moray) { const K = DEN_KINDS.moray; r.setVertexBuffer(1, ibStuD); r.setPipeline(PDEN.moray[1]); caveDraw(r, caveMesh(caveForm({}, K), 1), 0); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32'); r.setPipeline(PDEN.moray[0]); bigDraw(r, DENM.moray, 1, 0); }
+  if (DNR.length) {
+    r.setVertexBuffer(1, ibDen);
+    for (const [k, V, o] of DNC) { if (!PDEN[k]) continue; r.setPipeline(PDEN[k][1]); caveDraw(r, V, o); }
+    r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
+    for (const [k, o, n] of DNR) { if (!PDEN[k]) continue; r.setPipeline(PDEN[k][0]); bigDraw(r, DENM[k], n, o); }
+  }
   // the reef fish's own groups: one instanced draw per species and detail with fish in view (sent once a frame, render())
   if (RFON && REEF.n) { r.setPipeline(pReef); r.setVertexBuffer(1, ibRFB); for (const k of REEF.segs) rfDraw(r, k.s, k.lod, k.n, k.o); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32'); }
   if (!stu && UB[SCO + 3] > 0 && inView(UB[SCO], UB[SCO + 1], UB[SCO + 2], 30, 200)) { r.setPipeline(pSard); bigDraw(r, SARD, RS.count ?? NSARD, 0); }
@@ -1868,7 +1906,7 @@ function wakeUB() {
     }
     return false;
   };
-  for (let i = 0; i < NSHARK; i++) if (make(i)) nShark++;
+  for (let i = 0; i < NSHARK; i++) if (hoursOn(BTB[i]) && make(i)) nShark++;   // (1.6: one not at this hour is left out)
   // their paces, all different: the range 0.6-1.3 m/s cut into as many equal bands as there are sharks, and the
   // bands dealt out at random, one each (a pace somewhere in its band); each also changes its pace by up to 15% either
   // way, over its own 40-120 s, and every 1-3 min puts on a short sprint (blacktips()). (bt: when the next one is due)
@@ -2037,8 +2075,9 @@ function jellyAdd(x, y, z, S, seed) {
 // the deep fish's rules for the shaders (RULES, shaders.js: g.rl), as the game had them where not set
 function deepUB() {
   const D = RULES.dragonfish, L = RULES.lanternfish, o = RLO;
-  UB[o] = D.chance ?? 0.4; UB[o + 1] = D.floor ?? 154; UB[o + 2] = D.height ?? 2.5; UB[o + 3] = D.radius ?? 9;
-  UB[o + 4] = D.speed ?? 0.12; UB[o + 5] = L.chance ?? 0.45; UB[o + 6] = L.depth ?? 150; UB[o + 7] = L.clear ?? 10;
+  UB[o] = hoursOn(D) ? D.chance ?? 0.4 : 0; UB[o + 1] = D.floor ?? 154;   // (1.6: none outside their hours)
+  UB[o + 2] = D.height ?? 2.5; UB[o + 3] = D.radius ?? 9;
+  UB[o + 4] = D.speed ?? 0.12; UB[o + 5] = hoursOn(L) ? L.chance ?? 0.45 : 0; UB[o + 6] = L.depth ?? 150; UB[o + 7] = L.clear ?? 10;
   UB[o + 12] = D.size ?? 1; UB[o + 13] = L.size ?? 1; UB[o + 14] = RULES.sardines.size ?? 1; // (their average sizes, from the Behaviours)
   UB[o + 8] = min(24, L.count ?? 24); UB[o + 9] = (L.radius || [2.5, 7.5])[0]; UB[o + 10] = (L.radius || [2.5, 7.5])[1] - (L.radius || [2.5, 7.5])[0]; UB[o + 11] = L.speed ?? 0.15;
 }
@@ -2049,7 +2088,7 @@ function jellies() {
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
     const X = X0 + dx, Z = Z0 + dz, hc = jh3(X * 1.13 + 41, 7.31 * 1.13 + 41, Z * 1.13 + 41, JH);
     const JR = RULES.jellies;
-    if (hc[0] >= (JR.chance ?? 0.225)) continue; // (a group in about 1 cell in 4.5)
+    if (!hoursOn(JR) || hc[0] >= (JR.chance ?? 0.225)) continue;   // (1.6: hoursOn) // (a group in about 1 cell in 4.5)
     const hk = jh3(X * 2.17 + 9, 3.7 * 2.17 + 9, Z * 2.17 + 9, JK);
     const sw = 1 - (JR.swarm ?? 0.1), gn = hk[0] < sw * 0.667 ? 1 : hk[0] < sw ? 2 + (hk[1] * 1.99 | 0) : 15 + (hk[1] * 5.99 | 0), big = gn > 3;
     const cx = (X + 0.5 + (hc[2] - 0.5) * 0.5) * CELL, cy = mix(-(JR.bottom ?? 26), -(JR.top ?? 6), hc[1]), cz = (Z + 0.5 + (hk[2] - 0.5) * 0.5) * CELL;
@@ -2137,6 +2176,31 @@ function collide() {
   for (let i = 0; i < rkn; i++) {
     const dx = F[CX] - RKS[i * 4], dy = F[CY] - RKS[i * 4 + 1], dz = F[CZ] - RKS[i * 4 + 2], r = RKS[i * 4 + 3], l = sqrt(dx * dx + dy * dy + dz * dz);
     if (l < r && l > 1e-3) { F[CX] += dx / l * (r - l); F[CY] += dy / l * (r - l); F[CZ] += dz / l * (r - l); }
+  }
+  denCollide();
+}
+// (1.6) the dens' rocks are solid: each by its own shape (caveField, in its unit, its rock's own frame; the hollow open,
+// though too narrow for you), the camera kept CR off them
+const DENF = new Map();
+function denCollide() {
+  for (const d of DENS) {
+    const K = DEN_KINDS[d.kind]; if (!K || !d.at || !hoursOn(d)) continue;
+    const L = d.len || K.len, sd = denSeed(d), Uu = denCave(d, K, L, sd)[0], P = d.at;
+    const vx = F[CX] - P[0], vy = F[CY] - P[1], vz = F[CZ] - P[2];
+    if (vx * vx + vy * vy + vz * vz > (Uu * 1.8 + CR) ** 2) continue;
+    const fm = caveForm(d, K), sh = caveShape(d), key = fm + '|' + sh;
+    let f = DENF.get(key); if (!f) { f = caveField(fm, sh); DENF.set(key, f); }
+    const yw = (d.dir ? d.dir[0] : 0) * PI / 180, pt = (d.dir ? d.dir[1] : 0) * PI / 180;
+    const D = [cos(pt) * cos(yw), sin(pt), cos(pt) * sin(yw)], U0 = abs(D[1]) > 0.95 ? [0, 0, 1] : [0, 1, 0];
+    let S = [D[1] * U0[2] - D[2] * U0[1], D[2] * U0[0] - D[0] * U0[2], D[0] * U0[1] - D[1] * U0[0]]; const sl = hypot(...S); S = S.map((c) => c / sl);
+    const Uv = [S[1] * D[2] - S[2] * D[1], S[2] * D[0] - S[0] * D[2], S[0] * D[1] - S[1] * D[0]], mr = sd > 0.5 ? -1 : 1;
+    const lx = (vx * D[0] + vy * D[1] + vz * D[2]) / Uu, ly = (vx * Uv[0] + vy * Uv[1] + vz * Uv[2]) / Uu, lz = (vx * S[0] + vy * S[1] + vz * S[2]) / Uu * mr;
+    const r = CR / Uu, v = f(lx, ly, lz);
+    if (v >= r) continue;
+    const e = 0.02, gx = f(lx + e, ly, lz) - f(lx - e, ly, lz), gy = f(lx, ly + e, lz) - f(lx, ly - e, lz), gz = (f(lx, ly, lz + e) - f(lx, ly, lz - e)) * mr;
+    const wx = D[0] * gx + Uv[0] * gy + S[0] * gz, wy = D[1] * gx + Uv[1] * gy + S[1] * gz, wz = D[2] * gx + Uv[2] * gy + S[2] * gz, wl = hypot(wx, wy, wz) || 1;
+    const push = (r - v) * Uu; F[CX] += wx / wl * push; F[CY] += wy / wl * push; F[CZ] += wz / wl * push;
+    const vn = (F[VX] * wx + F[VY] * wy + F[VZ] * wz) / wl; if (vn < 0) { F[VX] -= vn * wx / wl; F[VY] -= vn * wy / wl; F[VZ] -= vn * wz / wl; } // (no pushing on into it)
   }
 }
 function collideReef() {
@@ -2330,6 +2394,41 @@ function dlpLeap(t, ty) {
   }
   return true;
 }
+// (1.6) the dens, each frame: each creature's state (how far out, waiting: denStep, den.js), and those there at this
+// hour, near and in view, sent as instances, grouped by kind (DNR: [kind, first, how many]); the studio's editor's own
+// at its spot (STDN)
+const DNMAX = 64, DNI = new Float32Array(DNMAX * 12), ibDen = buf(DNI, BU.VERTEX), DNS = new Map(); let DNR = [], DNC = []; // (DNC: each den's rocks: [kind, its mesh, its instance])
+const STDN = new Float32Array(12), ibStuD = self.STUDIO ? buf(STDN, BU.VERTEX) : null;
+// (its rocks: their unit (m: the creature's length x its kind's cave size x the den's own), how deep its hollow goes
+// (m: to the back rock), their look (1 mirrored, by its seed, + 2 x the kind's style + 4 x its form))
+const denCave = (d, K, L, sd) => { const U = L * (K.spec.cave ? K.spec.cave.size : 0.85) * (d.cave ?? 1); return [U, U * 0.76, (sd > 0.5 ? 1 : 0) + 2 * ((K.spec.cave && K.spec.cave.style) | 0) + 4 * caveForm(d, K)]; };
+const denSeed = (d) => { const h = Math.sin((+d.id || 7) * 12.9898 + 4.1) * 43758.5453; return h - Math.floor(h); };
+function denFrame(dt) {
+  const t = F[TIME]; let n = 0, nc = 0; DNR = []; DNC = [];
+  for (const k of DEN_IDS) {
+    const K = DEN_KINDS[k], o0 = n;
+    for (const d of DENS) {
+      if (d.kind !== k || n >= DNMAX || !hoursOn(d) || !d.at) continue;
+      const L = d.len || K.len, P = d.at, sd = denSeed(d);
+      let S = DNS.get(d); if (!S) { S = { out: L * (d.out ?? K.outK), wait: 0 }; DNS.set(d, S); }
+      const out = denStep(S, { len: L, P, seed: sd, outK: d.out, shy: d.shy, wait: d.wait, restless: d.restless }, K, dt, t, snork ? F[CX] : 1e9, F[CY], F[CZ]); // (shy of a diver only: free swim (and the studio's camera) never frightens it)
+      const C = denCave(d, K, L, sd);
+      if (hypot(F[CX] - P[0], F[CY] - P[1], F[CZ] - P[2]) > 150 + L || !inView(P[0], P[1], P[2], max(L, C[0] * 1.3), 160)) continue;
+      const yw = (d.dir ? d.dir[0] : 0) * PI / 180, pt = (d.dir ? d.dir[1] : 0) * PI / 180;
+      const V = caveMesh(caveForm(d, K), caveShape(d));
+      DNI.set([P[0], P[1], P[2], L, cos(pt) * cos(yw), sin(pt), cos(pt) * sin(yw), out, C[0], C[1], sd, C[2]], n * 12); DNC.push([k, V, n]); n++;
+      if (nc < 16) { const c = V.cut, m = sd > 0.5 ? -1 : 1, o = DNO + 4 + nc * 16; nc++; // (its hollow, cutting the reef: S_B denCut)
+        UB.set([P[0], P[1], P[2], C[0], cos(pt) * cos(yw), sin(pt), cos(pt) * sin(yw), c[3], c[4], c[5] * m, c[6], c[7], c[0], c[1] * m, c[2], 0], o); }
+    }
+    if (n > o0) DNR.push([k, o0, n - o0]);
+  }
+  if (n) Q.writeBuffer(ibDen, 0, DNI, 0, n * 12);
+  UB[DNO] = nc; UB[DNO + 2] = snork && !stu ? 1 : 0; // (and whether a scuba diver is about: the morays follow one with their heads)
+  if (stu && stK === 8) { // (the studio's moray: its den's mouth behind the spot, head along +x; W and S draw it in and out)
+    const L = STU[8][2], out = L * 1.02 + stOff, C = denCave({}, DEN_KINDS.moray, L, 0.37);
+    STDN.set([stX - L * 0.5, stY, stZ, L, 1, 0, 0, out, C[0], C[1], (stSwim ? 1 : -1) * (BIG_VAR ? (0.37 + Math.floor(F[TIME] / 3) * 0.618) % 1 : 1.37), C[2]]); Q.writeBuffer(ibStuD, 0, STDN); // (swim off: held still; Variation on: another moray every 3 s, off (a seed of 1 or more): the kind's own)
+  }
+}
 function dolphins() {
   nD = 0; DAT[3] = 0; F[DLD] = 1e9; F[DLS] = DP.st;
   if (!NDL) return;
@@ -2345,7 +2444,7 @@ function dolphinsPod(t, dt) {
     DP.school = SC[6]; if (rnd() < 0.5) dlpHuntStart(false);
   }
   if ((DP.st === 2 || DP.st === 3) && !SC[0]) DP.st = 4; // (the school gone: they leave)
-  if (!DP.st) { if (t >= DP.next && !dlpPass(false)) DP.next = t + 20; if (!DP.st) return; }
+  if (!DP.st) { if (!hoursOn(RULES.dolphins)) return; if (t >= DP.next && !dlpPass(false)) DP.next = t + 20; if (!DP.st) return; }   // (1.6: hoursOn)
   // ---- the pod's centre ----
   const sx = schoolX(), sz = schoolZ();
   if (DP.st === 1) {
@@ -2596,8 +2695,8 @@ function soloStep(t, dt) {
 const dlpState = () => !NDL ? 'none (High detail only)' : DP.st ? `${['', 'on patrol round the atoll', 'coming for the sardines', `hunting the sardines (${DP.atk} of ${DP.atkN} charges)`, 'leaving the sardines'][DP.st]}, ${hypot(DP.x - F[CX], DP.z - F[CZ]).toFixed(0)} m away` : `none about (the next pass in ${max(0, DP.next - F[TIME]).toFixed(0)} s)`;
 const STU = [ // name, kind, length, beats per body length swum, speed
   ['humpback', 0, 13, 0.7, 2.4], ['blue marlin', 1, 3.4, 0.9, 3.5], ['blacktip reef shark', 2, 3.8, 0.7, 0.7], ['dragonfish', 3, 0.55, 0.45, 0.25],
-  ['grey reef shark', 4, 5.5, 0.7, 1.4], null, ['manta ray', 6, 6, 1.2, 1.2], ['sardine', 7, 0.29, 1, 0.5]]; // (5: the dolphin, its own; 6: the manta, its span; 7: the sardine)
-const STM = [WHALE, MARLIN, SHARK, DRAGON, SHARK, null, MANTA, SARD];
+  ['grey reef shark', 4, 5.5, 0.7, 1.4], null, ['manta ray', 6, 6, 1.2, 1.2], ['sardine', 7, 0.29, 1, 0.5], ['giant moray', 8, 2.2, 1, 0.3]]; // (5: the dolphin, its own; 6: the manta, its span; 7: the sardine; 8: the moray, in its den)
+const STM = [WHALE, MARLIN, SHARK, DRAGON, SHARK, null, MANTA, SARD, null];
 const STMI = new Float32Array(8), ibStuM = self.STUDIO ? buf(STMI, BU.VERTEX) : null;
 let stu = false, stK = 2, stYaw = 2.3, stPit = -0.12, stD = 4, stX = 0, stY = 0, stZ = 0, stSwim = true, stPh = 0, stDrag = false, stOff = 0;
 // (stPX, stPY, stPZ: where the camera looks, moved off the creature by the fish editor's pan, to look at a detail close up)
@@ -2644,6 +2743,7 @@ function studio(dt) {
   const ds = F[DT]; // (the creature's own motion on the game's clock: slowed by Y)
   if (stSwim) stPh = (stPh + s[4] * ds / (L * s[3]) * TAU) % (TAU * 64);
   const lim = max(8, L * 3); stOff += (kw - kbk) * ds * s[4] * (ks ? 3 : 1); stOff = stOff < -lim ? -lim : stOff > lim ? lim : stOff;
+  if (stK === 8 && stReef < 0) stOff = stOff < -L * 1.07 ? -L * 1.07 : stOff > 0 ? 0 : stOff; // (the moray: from all out (0) to all in its den)
   let tx = stX, ty = stY, tz = stZ;
   if (stSurf) {
     const lap = TAU * STR, W = lap / 3 + RMP, yS = SURFY(L), dy = yS + 3;
@@ -2670,7 +2770,7 @@ function studioUB() {
   UB[68] = stX + stOff; UB[69] = stY; UB[70] = stZ; UB[71] = s[2]; UB[72] = 1; UB[73] = 0; UB[74] = 0; UB[75] = 0;
   if (stSurf) { UB[68] = stSX; UB[69] = stSY; UB[70] = stSZ; UB[72] = stTx; UB[73] = stTy; UB[74] = stTz; UB[75] = -s[2] / STR; } // (the circle's bend)
   UB[76] = s[1]; UB[77] = phPack(stPh, 1); UB[78] = 0.37; UB[79] = s[1] === 4 ? 1.2 : 1;
-  if (stDol || stReef >= 0 || stK === 7) UB[71] = 0; // (the dolphin alone; a reef fish alone; the sardine, drawn on its own)
+  if (stDol || stReef >= 0 || stK === 7 || stK === 8) UB[71] = 0; // (the dolphin alone; a reef fish alone; the sardine and the moray, drawn on their own)
 }
 canvas.addEventListener('mousedown', (e) => { if (stu && e.button === 0) stDrag = true; });
 addEventListener('mouseup', (e) => { if (e.button === 0) stDrag = false; });
@@ -2681,6 +2781,14 @@ canvas.addEventListener('wheel', (e) => { if (!stu) return; e.preventDefault(); 
 
 // ---------------------------------------------------------------- developer mode (Ctrl+D)
 let dev = false, TSC = 1;
+// (1.6) the view, as a line to paste (where you are, and a point 5 m ahead), and copying it (Ctrl+C in developer mode)
+const viewLine = () => `[${[F[CX], F[CY], F[CZ], F[CX] + sin(F[YAW]) * cos(F[PIT]) * 5, F[CY] + sin(F[PIT]) * 5, F[CZ] - cos(F[YAW]) * cos(F[PIT]) * 5].map((v) => v.toFixed(2)).join(', ')}]`;
+let copied = -1;
+const copyView = () => {
+  const t = viewLine(), done = () => { copied = F[TIME] + 2; F[DEVT] = 1; };
+  const old = () => { const a = document.createElement('textarea'); a.value = t; a.style.position = 'fixed'; a.style.opacity = '0'; document.body.append(a); a.select(); try { document.execCommand('copy'); done(); } catch {} a.remove(); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(done, old); else old();
+};
 const devPanel = () => {
   if (stu) {
     const s = stS(); floorBelow(stX, stY, stZ);
@@ -2707,6 +2815,7 @@ const devPanel = () => {
   const rock = floorBelow(F[CX], F[CY], F[CZ]), fl = -F[FLR], dp = -F[CY], deepHere = sandH(F[CX], F[CZ]) <= -100;
   let s = `DEVELOPER MODE  ·  Ctrl+D to close\n\n`
     + `depth        ${dp.toFixed(1)} m\n`
+    + `view         ${viewLine()}  (where you are, and a point 5 m ahead: Ctrl+C copies it${copied > F[TIME] ? '  ·  copied' : ''})\n`
     + `floor here   ${fl.toFixed(1)} m (${rock ? 'the reef' : 'sand'}), ${(fl - dp).toFixed(1)} m below you\n`
     + `from centre  ${hypot(F[CX], F[CZ]).toFixed(0)} m  ·  ${deepHere ? 'deep water: whales and marlin pass here' : 'too shallow for whales and marlin (they need 100 m)'}\n`
     + `light        x${F[LITE].toFixed(2)} (under water x${(UWL * F[LITE]).toFixed(2)} of the light above)\n`
@@ -2889,6 +2998,7 @@ canvas.addEventListener('mousedown', (e) => { if (e.button === 2 && !menu) { sou
 addEventListener('keydown', (e) => {
   if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable]')) return; // (typing in a panel: not a game key)
   if (e.ctrlKey && e.code === 'KeyD') { e.preventDefault(); if (!e.repeat) devT(); return; } // developer mode (not a bookmark)
+  if (dev && e.ctrlKey && e.code === 'KeyC' && !String(getSelection())) { e.preventDefault(); copyView(); return; } // (1.6) the view line, copied
   if (menu && e.code !== 'KeyH' && e.code !== 'KeyM') return; sound(); key(e, 1);
 });
 addEventListener('keyup', (e) => key(e, 0));

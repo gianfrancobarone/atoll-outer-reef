@@ -13,7 +13,7 @@ REEF_SPECIES.push({
   old: [{ at: [-39, -115] }, { at: [83.5, 105] }], oldScale: 1, oldSpeed: .6, keepAll: true,
   // hovering low over the rock and sand, each its own height; long still spells and slow glides
   reefBand: [.4, 1.6], bandBias: 1.4, riseScale: .3, spreadSmall: .6, loopFit: .7,
-  climb: { up: .4, down: .34, vmin: .02, acc: .12 },
+  climb: { up: .4, down: .34, vmin: .25, acc: .25 },   // (1.6: vmin was .02; a big grazer rises and sinks almost on the spot, fins rowing)
   pulse: { amp: .8, period: 11 },
   // geometry traced on the user's reference drawing, then edited in the fish editor (2026-12-19)
   geo: {

@@ -178,18 +178,64 @@ const SCHB = {
   // lyretail cloud (orange), home [-39, -29.5, -115]
   120: {graze: [16.83, -26.7, -106.9, 2.5], count: 3, size: 2.61, sdev: 0.5, gz: {band: 4, speed: 1.9, bob: [0.25, 0.4], pulse: 3, spread: 2.4}, mode: "graze", path: [[-16.84, -27.9, -104.77], [-19.42, -16.07, -100.82], [22.55, -17.68, -103.81], [20.35, -18.25, -107.87], [5.55, -18.48, -105.47], [1.57, -20.32, -106.99], [-4.94, -22.96, -108.17], [-11.88, -26.68, -106.4]], speed: 0.2, vary: 1},
   // titan cloud (yellow), home [-96.7, -30.5, 58.2]
-  122: {graze: [-93.14, -19.5, 80.78, 5.5], gz: {band: 0.05, bob: [0.08, 0], pulse: 0, speed: 3.2}, size: 2.72},
+  122: {graze: [-93.14, -19.5, 80.78, 5.5], gz: {band: 0.15, bob: [0.08, 0], pulse: 0, speed: 3.2}, size: 2.72, mode: "graze"},
   // titan cloud (yellow), home [98.5, -29.8, -41.6]
-  123: {gz: {band: 0.3, bob: [0.35, 1]}, graze: [134.36, -29.8, -44.83, 8.6], count: 1, size: 1.46, sdev: 0.14},
-  // lyretail cloud (orange), home [-29, -29.5, -115] (a copy of 120: SCHX)
-  124: {graze: [50.99, -26.7, -82.46, 2.5], count: 3, size: 4, sdev: 0, gz: {band: 1.5, speed: 4, bob: [0.25, 0.4], pulse: 3, spread: 3.6}, mode: "graze", path: [[-6.84, -27.9, -104.77], [-9.42, -16.07, -100.82], [32.55, -17.68, -103.81], [30.35, -18.25, -107.87], [15.55, -18.48, -105.47], [11.57, -20.32, -106.99], [5.06, -22.96, -108.17], [-1.88, -26.68, -106.4]], speed: 0.2, vary: 1},
-  // titan cloud (yellow), home [108.5, -29.8, -41.6] (a copy of 123: SCHX)
-  125: {gz: {band: 0.05, bob: [0.35, 1]}, graze: [143.59, -29.8, -26.12, 2.1], count: 1, size: 1.46, sdev: 0.14},
+  123: {gz: {band: 0.3, bob: [0.35, 1]}, graze: [134.36, -29.8, -44.83, 8.6], count: 1, size: 1.46, sdev: 0.14, mode: "graze"},
 };
-// SCHX: extra schools, copies made in the studio (Behaviours: Clone): each { of: the school it copies (its number in
-// SCH), at: [x, y, z] its home }; everything else as that school's (on Ultra its species too, wherever it is). They
-// come after all the others in SCH, in this order, so SCHB goes on numbering them from there.
-const SCHX = [{ of: 120, at: [-29, -29.5, -115] }, { of: 123, at: [108.5, -29.8, -41.6] }];
+// SCHX: the schools and fish added in the studio (Behaviours), after all the game's own in SCH, in this order. Each
+// has id, its key: a number from a counter (SCHX_NEXT, the next one to give), always one more than any given before,
+// never given again, even once its behaviour is deleted (as a database's key); from 1000 on, clear of the game's own
+// schools' numbers. And name, b (its behaviour, as an
+// entry of SCHB: it gets the number the school has in SCH) and at: [x, y, z] its home; then either
+//   of: a copy of one of the game's schools (its number in SCH): everything else as that school's (on Ultra its
+//   species too, wherever it is) (Clone);
+//   or sp: the species (REEF_SPECIES id) of a fish added anew (Add fish, 1.6), its own row: R (m, the radius it
+//   swims round), count, size (its row's size), dir (+-1, the way round), speed, kind (the old fish standing in for it
+//   on Low and High, 0-6 as SCH's; none: on Ultra only).
+const SCHX = [
+  { id: 1000, name: "Lyretail grouper 2", of: 120, at: [-29, -29.5, -115],
+    b: {graze: [50.99, -26.7, -82.46, 2.5], count: 3, size: 4, sdev: 0, gz: {band: 1.5, speed: 4, bob: [0.25, 0.4], pulse: 3, spread: 3.6}, mode: "graze", path: [[-6.84, -27.9, -104.77], [-9.42, -16.07, -100.82], [32.55, -17.68, -103.81], [30.35, -18.25, -107.87], [15.55, -18.48, -105.47], [11.57, -20.32, -106.99], [5.06, -22.96, -108.17], [-1.88, -26.68, -106.4]], speed: 0.2, vary: 1} },
+  { id: 1001, name: "Titan triggerfish 3", of: 123, at: [108.5, -29.8, -41.6],
+    b: {gz: {band: 0.05, bob: [0.35, 1]}, graze: [143.59, -29.8, -26.12, 2.1], count: 1, size: 1.46, sdev: 0.14, mode: "graze"} },
+  { id: 1002, name: "Yellow tang", sp: "yellowTang", at: [-195.11, -58.44, 167.05], R: 2.52, count: 1, size: 0.161, dir: 1, speed: 0.11, kind: 1,
+    b: {mode: "graze", graze: [-96.29, -16, 94.64, 0.8], count: 24, sdev: 0.28, size: 1.73, gz: {bob: [0, 1.2], spread: 0.25}} },
+  { id: 1003, name: "Lyretail grouper", sp: "lyretail", at: [-86.57, -13.22, 100.4], R: 2.5, count: 1, size: 0.65, dir: 1, speed: 0.1, kind: 2,
+    b: {mode: "graze", graze: [-101.27, -34.6, 104.94, 0.8], count: 1, size: 4, sdev: 0.115, gz: {band: -0.8, pulse: 0.3, bob: [0.2, 0.1], speed: 0.15}} },
+  { id: 1004, name: "Lyretail anthias", sp: "anthias", at: [-89.77, -10.8, 33.82], R: 6, count: 1, size: 0.2, dir: 1, speed: 0.1, kind: 2,
+    b: {mode: "graze", graze: [-101.8, -14.2, 95.32, 2.1], count: 34, gz: {band: 0.4, spread: 0.3}, size: 1.63} },
+  { id: 1005, name: "Lyretail grouper", sp: "lyretail", at: [-21.07, -27.48, -95.33], R: 2.5, count: 1, size: 0.65, dir: 1, speed: 0.1, kind: 2,
+    b: {mode: "graze", graze: [-29.68, -28.2, -97.4, 1.2], count: 2, gz: {spread: 2, band: 0, pulse: 0.35, speed: 0.45}, size: 4, sdev: 0.295, vary: 2.8} },
+  { id: 1006, name: "Convict tang", sp: "convictTang", at: [78.36, -19.49, -45.09], R: 6, count: 1, size: 0.22, dir: 1, speed: 0.1, kind: 5,
+    b: {mode: "graze", graze: [77.59, -21.7, -53.9, 6], count: 57, gz: {spread: 0.25}} },
+];
+// DENS (1.6): the dens placed in the studio (Behaviours: Add fish, one of a den): each { id (its key, from the same
+// counter as SCHX's, SCHX_NEXT), name, kind (DEN_KINDS, den.js), at: [x, y, z] the hole's mouth, dir: [yaw, pitch]
+// (degrees: the way out of the hole; yaw 0 along +x, 90 along +z; pitch up), len (m, the creature's length); and if
+// it has its own: out (how much of it is out at rest, of its length), shy (how near a diver may come, in its
+// lengths), wait (s, before it comes out again), cave (its rock's size, x its kind's), form (its rock: 0 a coral head,
+// 1 fallen rocks), shape (its rock's shape number), hours }. The den is a rock with a hollow in it (den.js: buildCave),
+// at its mouth, facing dir; the creature and its rock move as one
+const DENS = [
+  {"id": 1011, "name": "Giant moray", "kind": "moray", "at": [75.22, -19.5, -54.29], "dir": [0, 45], "len": 2.33, "cave": 0.66, "out": 0.22, "shape": 22185},
+  {"id": 1012, "name": "Giant moray", "kind": "moray", "at": [-28.71, -29.55, -81.47], "dir": [-98, 29], "len": 3.28, "out": 0.54, "form": 1, "shape": 58208, "cave": 0.6},
+  {"id": 1013, "name": "Giant moray", "kind": "moray", "at": [-46.14, -6.35, -69.41], "dir": [-52, 60], "len": 1.73, "form": 0, "cave": 1.02, "out": 0.42, "shape": 76831},
+];
+const SCHX_NEXT = 1014;
+// (1.6) The added schools (SCHX) as rows of SCH after the game's own (nSch0 on), each with its id (r.id), its
+// behaviour put in SCHB at its number; a fish added anew its species (r.sp) and, with no old fish to stand in for it,
+// on Ultra only (r.ultra)
+function schAdd(SCH, nSch0, X, B) {
+  for (const c of X) {
+    let r;
+    if (c.sp != null) { r = [+c.at[0], +c.at[1], +c.at[2], c.R ?? 3, c.count ?? 1, c.size ?? 0.6, c.dir ?? 1, c.kind ?? 1, c.speed ?? 0.1]; r.sp = c.sp; if (c.kind == null) r.ultra = 1; }
+    else { const o = SCH[c.of]; if (!o || c.of >= nSch0) continue; r = o.slice(); r[0] = +c.at[0]; r[1] = +c.at[1]; r[2] = +c.at[2]; r.of = c.of; }
+    r.id = c.id; r.name = c.name; SCH.push(r);
+    if (c.b) B[SCH.length - 1] = c.b;
+  }
+}
+// (1.6) how many fish a school has now: none if it is not there at this hour (hoursOn, quality.js), or is on Ultra only
+// and this is Low or High
+const schCount = (s, b) => (!hoursOn(b) || (s.ultra && !RFON) ? 0 : b && b.count != null ? Math.max(0, b.count | 0) : s[4]);
 function makeWorld(D, T, flyPts, POSES) {
   const gi = (x, y, z) => x + NX * (y + NY * z);
   const smp = T.smp;
@@ -398,16 +444,22 @@ function makeWorld(D, T, flyPts, POSES) {
     if (sand > 0.5 && ny > 0.7) continue;
     const hue = fbm(x * 0.03, 5, z * 0.03, 2);
     if (ny > 0.6 && u < 0.11 * dn) cluster(x, y, z, 7 + rnd() * 12 | 0, hue > 0.55 ? 3 : hue > 0.42 ? 4 : 6, 0.8, rn > 77 ? 2.6 : 1.8, 0.05, 0.11, 0.45, 1.6); // sea whips and plumes
-    else if (ny > 0.7 && u < 0.2 * dn) cluster(x, y, z, 8 + rnd() * 12 | 0, 2, 0.5, 1.5, 0.1, 0.2, 0.7, 2.2);      // broad soft blades
-    else if (ny < -0.35 && u < 0.6) { // soft corals hanging under the overhangs
-      const n = 10 + rnd() * 18 | 0, t = hue > 0.5 ? 6 : 4;
-      for (let j = 0; j < n; j++) leaf(big, x + rr(-0.6, 0.6), y + 0.2, z + rr(-0.6, 0.6), rr(0.5, 2.2), rnd() * TAU, PI - rr(0, 0.4), rr(0.07, 0.15), 0, t, rnd(), rnd(), rr(0.3, 0.6));
+    else if (ny > 0.7 && u < 0.2 * dn) cluster(x, y, z, 10 + rnd() * 10 | 0, 8, 0.3, 0.8, 0.14, 0.22, 0.55, 1.2, 0.15); // Sargassum bushes (1.6: were broad green blades, like kelp, not of a coral reef)
+    else if (ny < -0.35 && u < 0.35) { // under the overhangs (1.6: were curtains of 0.5-2.2 m blades hanging straight down)
+      if (rnd() < 0.25) { // now and then a small sea fan, growing out from the ceiling
+        let ux = T.wn[k] + rr(-0.35, 0.35), uy = ny, uz = T.wn[k + 2] + rr(-0.35, 0.35); const l = hypot(ux, uy, uz); ux /= l; uy /= l; uz /= l;
+        const sc = rr(0.3, 0.7), q = qMul(qFromY(ux, uy, uz), qAxis(0, 1, 0, rnd() * TAU));
+        solid(any(FAN), x - ux * 0.1 * sc, y - uy * 0.1 * sc, z - uz * 0.1 * sc, sc, q, 7, rnd(), 1, 0);
+      } else { // a bunch of short, puffy, see-through soft corals (Dendronephthya), one colour a bunch
+        const n = 7 + rnd() * 9 | 0, c = rnd();
+        for (let j = 0; j < n; j++) leaf(big, x + rr(-0.2, 0.2), y + 0.05, z + rr(-0.2, 0.2), rr(0.12, 0.38), rnd() * TAU, PI - rr(0, 1.1), rr(0.15, 0.24), 0, 9, rnd(), fract(c + rr(-0.03, 0.03)), rr(0.3, 0.7));
+      }
     } else if (ny > -0.2 && ny < 0.75 && u < 0.1 * dn + 0.02) { // whips standing off the wall
       const yaw = atan2(T.wn[k + 2], T.wn[k]), n = 4 + rnd() * 7 | 0, t = hue > 0.5 ? 6 : hue > 0.4 ? 4 : 3;
       for (let j = 0; j < n; j++) leaf(big, x, y, z, rr(0.6, rn > 101 ? 2.4 : 1.4), yaw + rr(-0.8, 0.8), rr(0.5, 1.2), rr(0.05, 0.1), 0.5, t, rnd(), rnd(), rr(0.15, 0.5));
     }
   }
-  // sea grass meadows on the sand of the lagoon (none with ?grass=off in the address: GRASS_ON)
+  // sea grass meadows on the sand of the lagoon (none with ?grass=off in the address: GRASS_ON); Halophila in the deeper parts
   rseed(4);
   for (let i = 0; i < (GRASS_ON ? 520000 : 0); i++) {
     const a = rnd() * TAU, r = sqrt(rnd()) * 66, x = cos(a) * r, z = sin(a) * r;
@@ -415,7 +467,40 @@ function makeWorld(D, T, flyPts, POSES) {
     const m = sstep(0.47, 0.6, fbm(x * 0.05, 2, z * 0.05, 3)) * sstep(0.25, 0.5, fbm(x * 0.3, 8, z * 0.3, 2));
     if (rnd() > m) continue;
     const y = topAt(x, z), yw = rnd() * TAU;
+    // (1.6: deeper in the lagoon, where less light gets down, more and more of it Halophila instead of the long blades:
+    // from ~13 m, about half of it at 18 m and below; in patches, as the meadows' own pattern)
+    if (rnd() < sstep(13, 18, -y) * 0.55 * sstep(0.3, 0.6, fbm(x * 0.08 + 3, 5, z * 0.08, 2)) * 1.6) {
+      for (let j = 0; j < 2; j++) {   // (2 plants, 4 leaves: about as many as a tuft of blades, 3)
+        const px = x + rr(-0.15, 0.15), pz = z + rr(-0.15, 0.15), yh = rnd() * TAU;
+        for (let h = 0; h < 2; h++) leaf(small, px, y - 0.02, pz, rr(0.06, 0.1), yh + h * PI + rr(-0.4, 0.4), rr(0.4, 1), rr(0.03, 0.045), 0, 10, rnd(), rnd(), rr(0.2, 0.5));
+      }
+      continue;
+    }
     for (let j = 0; j < 3; j++) leaf(small, x + rr(-0.12, 0.12), y - 0.06, z + rr(-0.12, 0.12), rr(0.22, 0.7), yw + rr(-1, 1), rr(0.05, 0.5), rr(0.035, 0.06), 0, 2, rnd(), rnd(), rr(0.3, 0.75));
+  }
+  // (1.6) seagrass beyond the lagoon, on the reef's sand, only where there is light enough for it (none with ?grass=off):
+  // on sheltered sand under ~10 m small, patchy meadows of the lagoon's grass, shorter and sparser; deeper, to ~30 m,
+  // sparse patches of Halophila (tiny paired oval leaves on short stalks, type 10), thinning out as the light fades.
+  // Below ~30 m none: too little light. (Seagrass is rare on the wave-swept outer slope: the noise masks keep it to
+  // patches, the deep ones thin)
+  rseed(16);
+  for (let i = 0; i < (GRASS_ON ? 600000 : 0); i++) {
+    const x = OX + 2 + rnd() * (NX * VS - 4), z = OZ + 2 + rnd() * (NZ * VS - 4);
+    if (x * x + z * z < 66 * 66 || sandAt(x, z) < 0.6 || nearPose(x, z, 1.5)) continue;
+    const y = topAt(x, z), d = -y;
+    if (d < 1.5 || d > 30) continue;
+    const m = sstep(0.38, 0.52, fbm(x * 0.045 + 7, 2, z * 0.045, 3)) * sstep(0.25, 0.5, fbm(x * 0.3, 9, z * 0.3, 2)) * sstep(0.6, 0.85, sandAt(x, z));
+    if (d < 10) {
+      if (rnd() > m) continue;
+      const yw = rnd() * TAU;
+      for (let j = 0; j < 3; j++) leaf(small, x + rr(-0.12, 0.12), y - 0.06, z + rr(-0.12, 0.12), rr(0.1, 0.35), yw + rr(-1, 1), rr(0.05, 0.5), rr(0.03, 0.05), 0, 2, rnd(), rnd(), rr(0.3, 0.75));
+    } else {
+      if (rnd() > m * sstep(31, 16, d)) continue;
+      for (let j = 0; j < 4; j++) { // a few plants: each a pair of leaves on stalks, from the runner in the sand
+        const px = x + rr(-0.15, 0.15), pz = z + rr(-0.15, 0.15), yw = rnd() * TAU;
+        for (let h = 0; h < 2; h++) leaf(small, px, y - 0.02, pz, rr(0.06, 0.1), yw + h * PI + rr(-0.4, 0.4), rr(0.4, 1), rr(0.03, 0.045), 0, 10, rnd(), rnd(), rr(0.2, 0.5));
+      }
+    }
   }
   // carpets of small soft corals on the rock
   rseed(5);
@@ -520,10 +605,10 @@ function makeWorld(D, T, flyPts, POSES) {
   // foot of the outer wall (about 30 m down); 0.6 m long, slow; on Low and High the old yellow fish (kind 1)
   SCH.push([-96.7, -30.5, 58.2, 3, 1, 0.6, 1, 1, 0.1], [98.5, -29.8, -41.6, 3, 1, 0.6, -1, 1, 0.1]);
   const nSch0 = SCH.length;
-  for (const c of SCHX) { const o = SCH[c.of]; if (!o || c.of >= nSch0) continue; const r = o.slice(); r[0] = +c.at[0]; r[1] = +c.at[1]; r[2] = +c.at[2]; r.of = c.of; SCH.push(r); }
+  schAdd(SCH, nSch0, SCHX, SCHB);
   const schR = [];
   schMigrate(SCH);
-  SCH.forEach((s, j) => { const H = schHome(s, SCHB[j]), ss = ((s[7] || 0) + rr(0.2, 0.8)) / 6, n = Math.round((SCHB[j] && SCHB[j].count != null ? SCHB[j].count : s[4]) * FISH_F); schR.push([fish.length / 8, n]); for (let i = 0; i < n; i++) fish.push(H[0], H[1], H[2], H[3], rnd(), H[4], s[5], ss); });
+  SCH.forEach((s, j) => { const H = schHome(s, SCHB[j]), ss = ((s[7] || 0) + rr(0.2, 0.8)) / 6, n = Math.round(schCount(s, SCHB[j]) * FISH_F); schR.push([fish.length / 8, n]); for (let i = 0; i < n; i++) fish.push(H[0], H[1], H[2], H[3], rnd(), H[4], s[5], ss); });
   const mantas = [];
   for (const m of MANTAS) { const i = MANTA_C.indexOf(m); mantas.push(...m.slice(0, 6), mantaSz(i), m[7]); } // (its size: mantaSz, shaders.js)
 

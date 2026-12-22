@@ -837,6 +837,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
   const mnMouthTop = (H) => { const M = MNK.mouth; H.push({ id: 'mouth.w', grp: 'mouth', get: () => [M.z, M.w], set: (x, y) => { M.z = +x.toFixed(4); M.w = +max(0.01, abs(y)).toFixed(4); } }); };
   const mnMouthFront = (H) => { const M = MNK.mouth; H.push({ id: 'mouth.w', grp: 'mouth', get: () => [M.w, M.y], set: (x, y) => { M.w = +max(0.01, abs(x)).toFixed(4); M.y = +y.toFixed(4); } }, { id: 'mouth.lip', grp: 'teeth', rad: 1, get: () => [M.w * 0.5, M.y + 0.012 + 0.02 * M.lip], set: (x, y) => { M.lip = +clamp((y - M.y - 0.012) / 0.02, 0, 2).toFixed(2); } }); };
   const mnMouthDraw = (c, P, v) => { const M = MNK.mouth; if (v === 'side') poly(c, P, [[M.z + 0.01, M.y], [M.z - M.d - 0.015, M.y]], COL.mouth); else if (v === 'top') poly(c, P, [[M.z - M.d, -M.w], [M.z - M.d, M.w]], COL.mouth); else { poly(c, P, [[-M.w, M.y], [M.w, M.y]], COL.mouth); poly(c, P, [[-M.w, M.y + 0.012], [M.w, M.y + 0.012]], COL.mouth, false, [2, 3]); } };
+  const MYK0 = clone(MYK); // (the moray's numbers as the game has them: its shader's constants are rewritten from them)
   const BIGS = [
     big({
       id: 'blacktip', name: 'Blacktip reef shark (and grey reef shark)', short: 'Blacktip', stK: 2, len: 3.8, kind: 'kind == 2',
@@ -1184,6 +1185,45 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
       numKeys: ['tail', 'eye'],
       where: (line) => (/spot/.test(line) ? 'spots' : /tail/.test(line) ? 'tail' : /back|belly|flank/.test(line) ? 'back and belly' : 'markings and light'),
     }),
+    // (1.6) the giant moray, a creature of a den (den.js): its own shader (DEN_WGSL), its constants written from MYK
+    big({
+      id: 'moray', name: 'Giant moray (in its den)', short: 'Moray', stK: 8, len: 2.2, kind: '',
+      say: 'Giant moray, 2.2 m, out of its den at the studio\'s spot (W and S: draw it in and out of the den).',
+      spec: MYK, specName: 'MYK', specFile: 'source/src/den.js', specNote: 'buildMoray and the moray\'s shader constants (moraConsts) read it; cave: its den\'s rock, form (0 a coral head, 1 fallen rocks, 2 either, by each den\'s shape number; each den may have its own in Behaviours), size (of its length) and style (0 grown over as the reef, 1 bare dark rock)',
+      about: ['The giant moray (Gymnothorax javanicus) of Atoll: Outer reef: a creature of a den (den.js: DEN_KINDS.moray). Its mesh is buildMoray, its colours dkSkin; its den a rock with a hollow it lives in (buildCave: dark inside of itself): a coral head or fallen rocks (its cave form), each den its own shape; its size and look its cave numbers (style 0: grown over as the reef; 1: bare dark rock). It draws back in when a diver comes near and comes out again later; its mouth opens and closes as it breathes. Placed in Behaviours (Add fish).'],
+      build: () => buildMoray(Mesh, LV > 1, MYK), mesh: DENM.moray,
+      own: {
+        code: () => W_SURF + DEN_WGSL('moray', MYK0), fs: 'fsDen', lookAt: '  var m = dkSkin(i.op, normalize(i.n), pt, i.sd, inside);\n',
+        look: () => '  var m = dkSkin(i.op, normalize(i.n), pt, i.sd, inside);\n', // (its look is in its spec now: Look, dkLook)
+        desc: (m) => ({ layout: pl0, vertex: { module: m, entryPoint: 'vsDen', buffers: [vbSolid, ibDenL] }, fragment: { module: m, entryPoint: 'fsDen', targets: [{ format: HDR }] },
+          primitive: { topology: 'triangle-list', cullMode: 'none' }, depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'greater' }, multisample: { count: AA } }),
+        set: (p) => { PDEN.moray[0] = p; },
+      },
+      cut: ['fn dkSkin(', 'fn dnH3('], cutFile: 'source/src/den.js', cutNote: 'MORA_FN: the function dkSkin, from "fn dkSkin(" to the end of MORA_FN',
+      consts: (D) => moraConsts(D), eye: { name: 'MRY_EYE', val: (S) => [S.eye.x, S.eye.y, S.eye.r] },
+      rows: () => MYK.body,
+      sideNote: 'body outline, eye, the mouth\'s corner, the gill opening, the nostril, the fins along the back and the belly (their height)',
+      side: () => {
+        const D = MYK, H = hEye(D.eye, hRows(D.body, [])), tp = (x) => topAt(D.body, x), bt = (x) => botAt(D.body, x);
+        H.push({ id: 'mouth', grp: 'mouth', get: () => [D.mouth.x0, D.mouth.y0], set: (x, y) => { D.mouth.x0 = +x.toFixed(4); D.mouth.y0 = +y.toFixed(4); } },
+          { id: 'mouth.tip', grp: 'mouth', get: () => [0.5, D.mouth.tip], set: (x, y) => { D.mouth.tip = +y.toFixed(4); } },
+          { id: 'gill', grp: 'gill', get: () => [D.gill.x, D.gill.y], set: (x, y) => { D.gill.x = +x.toFixed(4); D.gill.y = +y.toFixed(4); } },
+          { id: 'nostril', grp: 'gill', get: () => [D.nostril.x, D.nostril.y], set: (x, y) => { D.nostril.x = +x.toFixed(4); D.nostril.y = +y.toFixed(4); } });
+        for (const [F, nm, sy] of [[D.dorsal, 'dorsal', 1], [D.anal, 'anal', -1]]) F.forEach((q) => H.push({ id: q, grp: nm, list: F, get: () => [q[0], (sy > 0 ? tp(q[0]) : bt(q[0])) + sy * q[1]], set: (x, y) => { q[0] = +x.toFixed(4); q[1] = +max(0, sy * (y - (sy > 0 ? tp(x) : bt(x)))).toFixed(4); } }));
+        return H;
+      },
+      extra: (c, P) => {
+        const D = MYK, tp = (x) => topAt(D.body, x), bt = (x) => botAt(D.body, x);
+        for (const [F, nm, sy] of [[D.dorsal, 'dorsal', 1], [D.anal, 'anal', -1]]) { const S = F.slice().sort((a, b) => b[0] - a[0]); poly(c, P, S.map((q) => [q[0], (sy > 0 ? tp(q[0]) : bt(q[0])) + sy * q[1]]), COL[nm]); }
+        poly(c, P, [[D.mouth.x0, D.mouth.y0], [0.5, D.mouth.tip]], COL.mouth); ring(c, P, D.gill.x, D.gill.y, D.gill.r, COL.gill); ring(c, P, D.nostril.x, D.nostril.y, D.nostril.r, COL.gill);
+      },
+      top: () => hRowsTop(MYK.body), front: () => [],
+      sec: () => rowAt(MYK.body, 0.42), frontNote: 'the body behind the head, at x 0.42',
+      final: () => { MYK.body.sort((a, b) => a[0] - b[0]); MYK.dorsal.sort((a, b) => b[0] - a[0]); MYK.anal.sort((a, b) => b[0] - a[0]); },
+      numKeys: ['eye', 'mouth', 'gill', 'nostril', 'cave'],
+      lookSpec: true, // (its Look tab: its look by part, its filth, how its individuals differ, how it moves: all in MYK)
+      where: byPart(['body', 'lower jaw', 'fins', 'mouth', 'mouth'], 'body'),
+    }),
   ];
   const BIGS_NEXT = [];
   let hot = null, undo = [], selS = new Set(), selV = null, op = null, lastV = SV;
@@ -1435,8 +1475,44 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
     });
     if (!cols.length) b.textContent = 'No plain vec3f colours found in this species shader.';
   }
+  // (1.6) a creature whose look is in its spec (the moray: MYK look, filth, vary, anim): its own Look tab, its shader
+  // made again as you move a slider (a moment after)
+  let specT = 0;
+  function specLook(b) {
+    const D = BC.spec, O = BC.orig || {}, re = () => { clearTimeout(specT); specT = setTimeout(() => { compile(); codeStale = true; }, 250); };
+    const slider = (obj, k, name, a, z, st, d, live, show) => {
+      const r = document.createElement('label'), i = document.createElement('input'), o = document.createElement('output'), nm = document.createElement('span');
+      const sh = (v) => { o.textContent = (+v).toFixed(2); nm.textContent = show ? show(+v) : name; };
+      i.type = 'range'; i.min = a; i.max = z; i.step = st; i.value = obj[k]; sh(obj[k]);
+      i.oninput = () => { obj[k] = +i.value; sh(i.value); if (!live) re(); };
+      i.ondblclick = () => { i.value = d; i.oninput(); };
+      r.append(nm, i, o); b.append(r);
+    };
+    const h = (t) => { const e = document.createElement('h4'); e.textContent = t; b.append(e); };
+    const p = (t) => { const e = document.createElement('p'); e.className = 'n'; e.textContent = t; b.append(e); };
+    const MLK = [['gloss', 'Gloss x', 0, 4, .01, 1], ['sheen', 'Sheen x', 0, 4, .01, 1], ['metal', 'Metal (its sheen in its own colour)', 0, 3, .01, 0], ['bright', 'Brightness x', 0, 3, .01, 1], ['sat', 'Saturation x', 0, 3, .01, 1]];
+    D.look = D.look || {};
+    for (const [g, t] of [['body', 'Body'], ['fins', 'Fins'], ['eye', 'Eye']]) {
+      h(t); const L = (D.look[g] = { gloss: 1, sheen: 1, metal: 0, bright: 1, sat: 1, ...(D.look[g] || {}) }), L0 = (O.look || {})[g] || {};
+      MLK.forEach(([k, name, a, z, st, d]) => slider(L, k, name, a, z, st, L0[k] ?? d));
+    }
+    h('Filth (wear and dirt over the colours)');
+    const F = (D.filth = { ...RF_FILTH_D, ...(D.filth || {}) }), F0 = { ...RF_FILTH_D, ...(O.filth || {}) };
+    FILK.forEach(([k, name, a, z, st]) => slider(F, k, name, a, z, st, F0[k], false, k === 'type' ? (v) => `Map: ${filName(v)}` : null));
+    p('Map: 0 blotches, 1 speckles, 2 chaotic spots, 3 scratches, 4 all four (in between: the two blended). Wavy edges: how ragged the patches are; relief: how bumpy the skin. Grime .. wear: -1 dark dirt, 1 pale worn patches.');
+    h('Individuals');
+    D.vary = { amount: 1, ...(D.vary || {}) };
+    slider(D.vary, 'amount', 'How much they differ (tint, brightness, colour, blotches, filth)', 0, 2, .01, (O.vary || {}).amount ?? 1);
+    p('Each moray in the sea differs by its den. Turn on Variation (above) to see another one every 3 s here; off, the kind as it is.');
+    h('Movement');
+    D.anim = { wave: 1, restless: 1, ...(D.anim || {}) };
+    slider(D.anim, 'wave', 'Wave along its body (x)', 0, 3, .01, (O.anim || {}).wave ?? 1);
+    slider(D.anim, 'restless', 'Restless: how often and how much it comes further out or draws back (x)', 0, 2, .01, (O.anim || {}).restless ?? 1, true);
+    p('Restless is for every moray in the sea (each den may have its own, in Behaviours); here at the spot it stays out as you set it with W and S. Double-click a slider to reset it. All of these are in its spec (Export).');
+  }
   function buildLook() {
     const b = $('fe-look'); b.textContent = '';
+    if (BC && BC.lookSpec) { specLook(b); return; }
     if (BC) {
       const SHLK = BC.look, h = document.createElement('h4'); h.textContent = 'Body and fins'; b.append(h);
       (BC.lookAt ? LOOKS.filter(([k]) => k === 'bright' || k === 'sat') : LOOKS).forEach(([k, name, a, z, d]) => {
@@ -1497,7 +1573,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
       for (const [key] of BIVED[C.id] || []) if (BIV[key].size !== 1 || BIV[key].vary !== 1) out.push(`// its individuals (size: x its default length; vary: 0 all alike, 1 the default). In source/src/shaders.js, const BIV: ${key}: ${js(BIV[key])},`);
       const ch = Object.keys(S).filter((k) => JSON.stringify(S[k]) !== JSON.stringify(C.orig[k]));
       out.push(ch.length ? `// shape changed: ${ch.join(', ')}. In ${C.specFile}: ${C.specName}${C.specNote ? ' (' + C.specNote + ')' : ''}\nconst ${C.specName} = {\n${Object.keys(S).map((k) => `  ${k}: ${C.specKey ? C.specKey(k) || js(S[k]) : js(S[k])},`).join('\n')}\n};` : '// shape: unchanged');
-      out.push(lookOn(C) ? (C.own ? `// look: in ${C.cutFile}, fsDolphin, replace "${C.own.lookAt.trim()}" with:\n${lookText(C)}` : C.lookAt ? `// look: add to ${C.lookFn || 'fsManta'} in source/src/shaders.js, just after "${C.lookAt.trim()}":\n${lookText(C)}` : `// look: add to fsBig in source/src/shaders.js, just before "let E = sunE(i.wp.y, z) * min(lt + .3, 1.);":\n${lookText(C)}`) : '// look: unchanged');
+      out.push(lookOn(C) ? (C.own ? `// look: in ${C.cutFile}, ${C.own.fs || 'fsDolphin'}, replace "${C.own.lookAt.trim()}" with:\n${lookText(C)}` : C.lookAt ? `// look: add to ${C.lookFn || 'fsManta'} in source/src/shaders.js, just after "${C.lookAt.trim()}":\n${lookText(C)}` : `// look: add to fsBig in source/src/shaders.js, just before "let E = sunE(i.wp.y, z) * min(lt + .3, 1.);":\n${lookText(C)}`) : '// look: unchanged');
       if (C.consts && C.consts(C.spec) !== C.consts(C.orig)) out.push(`// ---- the shader's constants written from the shape (in ${C.cutFile}; normally made from ${C.specName} by the build) ----\n${C.consts(C.spec)}`);
       const w = baked();
       out.push(w !== C.W0 ? `// ---- shader: in ${C.cutFile}, replace ${C.cutNote} with ----\n${w}` : '// shader: unchanged');
@@ -1531,7 +1607,7 @@ body.panning #fe-side,body.panning #fe-front,body.panning #fe-top,body.panning #
           `shader.text: replaces, in ${C.cutFile}, ${C.cutNote}. look: if not all 1, the line in lookLine goes ${C.lookAt ? `just after "${C.lookAt.trim()}" in ${C.lookFn || 'fsManta'}` : 'just before "let E = sunE(i.wp.y, z) * min(lt + .3, 1.);" in fsBig'} (source/src/shaders.js).`,
           'Then run npm run build in source/.'],
         spec: clone(C.spec), shader: { file: C.cutFile, where: C.cutNote, text: baked() },
-        look: { ...C.look }, lookLine: lookText(C), lookWhere: C.lookAt ? `in ${C.lookFn || 'fsManta'}, just after "${C.lookAt.trim()}"` : C.own ? `in fsDolphin, replacing "${C.own.lookAt.trim()}"` : 'in fsBig, just before "let E = sunE(i.wp.y, z) * min(lt + .3, 1.);"',
+        look: { ...C.look }, lookLine: lookText(C), lookWhere: C.lookAt ? `in ${C.lookFn || 'fsManta'}, just after "${C.lookAt.trim()}"` : C.own ? `in ${C.own.fs || 'fsDolphin'}, replacing "${C.own.lookAt.trim()}"` : 'in fsBig, just before "let E = sunE(i.wp.y, z) * min(lt + .3, 1.);"',
         ...(C.consts && C.consts(C.spec) !== C.consts(C.orig) ? { shaderConsts: C.consts(C.spec) } : {}),
       };
     }

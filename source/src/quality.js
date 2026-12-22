@@ -23,6 +23,12 @@ const TOD = (() => {
   return Math.random() < 1 / NIGHT_ODDS ? (Math.random() < 0.5 ? 'full' : 'stars') : 'day';
 })();
 const NIGHT = TOD !== 'day', MOON = TOD === 'full' ? 1 : 0;
+// (1.6) The hour each light mode stands for: day noon, night midnight (dawn about 6 and dusk about 18, when they come).
+// Every behaviour (the studio's Behaviours) may say at which hours its creatures are there: hours, 24 characters, '1'
+// there or '0' not, from midnight on (none: always). hoursOn(e): is it there now. SIMHOUR is the hour the game goes by
+// (the studio's preview may set another)
+const HOUR = NIGHT ? 0 : 12; let SIMHOUR = HOUR;
+const hoursOn = (e) => !e || typeof e.hours !== 'string' || e.hours.length !== 24 || e.hours[SIMHOUR] !== '0';
 // NIGHTX: how bright the night is shown, against the day (the eye's own adaptation folded in): the picture's exposure
 // scaled by it; the moon takes the sun's place and lights everything as the sun did
 const NIGHTX = !NIGHT ? 1 : MOON ? 0.3 : 0.04; // (the full moon low: its light comes in slanting, through more water; shown the brighter)

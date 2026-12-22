@@ -12,7 +12,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 // the reef fish (src/reef/): the model builder, behaviours, the species (reef/species/, in file-name order: a species'
 // number is its place), the shader text and the swimming; before main.js, which builds and draws them
 const REEF = ['reef/geo.js', 'reef/behav.js', 'reef/species.js', ...readdirSync(path.join(here, 'src', 'reef', 'species')).filter((f) => f.endsWith('.js')).sort().map((f) => 'reef/species/' + f), 'reef/wgsl.js', 'reef/anim.js'];
-const FILES = ['quality.js', 'stars.js', 'math.js', 'pinnacle.js', 'humpback.js', 'dragonfish.js', 'jelly.js', 'dolphin.js', 'splash.js', 'shaders.js', 'world.js', ...REEF, 'main.js', 'audio.js']; // concatenation order matters
+const FILES = ['quality.js', 'stars.js', 'math.js', 'pinnacle.js', 'humpback.js', 'dragonfish.js', 'jelly.js', 'dolphin.js', 'den.js', 'splash.js', 'shaders.js', 'world.js', ...REEF, 'main.js', 'audio.js']; // concatenation order matters
 const dev = process.argv.includes('--dev'), readable = dev || process.argv.includes('--readable');
 const out = dev ? 'dev.html' : 'index.html';
 if (dev) FILES.push('dev.js');
