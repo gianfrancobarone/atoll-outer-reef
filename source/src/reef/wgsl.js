@@ -647,6 +647,7 @@ fn rfFilth(sp: i32, part: i32, q: vec2f, oz: f32, sd: f32, vk: f32, m0: RfMat) -
   return m;
 }
 @fragment fn fsReef(i: RfO) -> @location(0) vec4f {
+  if (denCut(i.wp)) { discard; }
   let L = g.sun.xyz;
   let V = normalize(g.cam.xyz - i.wp);
   let part = i32(floor(i.pt + .01));

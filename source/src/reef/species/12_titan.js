@@ -15,7 +15,7 @@ REEF_SPECIES.push({
   old: [{ at: [-96.7, 58.2] }, { at: [98.5, -41.6] }], oldScale: 1, oldSpeed: .6, keepAll: true,
   // low over the sand (0.3-1.2 m), each its own height; strokes and glides
   reefBand: [.3, 1.2], bandBias: 1.2, riseScale: .2, spreadSmall: .6, loopFit: .7,
-  climb: { up: .4, down: .34, vmin: .02, acc: .12 },
+  climb: { up: .4, down: .34, vmin: .25, acc: .25 },   // (1.6: vmin was .02; a big grazer rises and sinks almost on the spot, fins rowing)
   pulse: { amp: .6, period: 8 },
   // geometry traced on the user's photo, then edited in the fish editor (2026-12-19)
   geo: {

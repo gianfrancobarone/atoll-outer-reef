@@ -246,6 +246,8 @@ const BTB = {
 //   dolphins: { pod: [least, most] and calves: [least, most] (how many: picked when the game starts), ring (m beyond
 //   the grey reef shark's ring round the atoll), depth (m), speed (m/s), gap: [min, max] (s
 //   between passes), leap: [min, max] (s between leaps on patrol) }.
+// whale, marlin: { hours, name } only (1.6; their numbers: their rows of BIGS below). Any entry here, in MTB, BTB,
+// GRB and SCHB may have hours (when it is there: hoursOn, quality.js) and a name (the studio's own label).
 // (The whales, the marlin and the grey reef shark: their rows of BIGS below.) GRB: the grey reef shark's own route,
 // { path: [[x, y, z], ...] }, a closed loop round the reef; each pass it swims the stretch of it by you, instead of a
 // new route round the atoll.
@@ -255,12 +257,13 @@ const BTB = {
 //   count (in a shoal, up to 24), radius: [least, most] (m, their loops), speed (m/s) };
 //   jellies: { chance (that a 30 m column of the upper water has a group), top, bottom (m: the depths they hang
 //   between), size: [least, most] (m across), swarm (the chance a group is a swarm of 15-20) }.
-const RULES = {sardines: {},dolphins: {},dragonfish: {},lanternfish: {},jellies: {chance: 0.1,top: 2.5,bottom: 22}}, GRB = {};
+const RULES = {sardines: {},dolphins: {},dragonfish: {},lanternfish: {},jellies: {chance: 0.1,top: 2.5,bottom: 22},whale: {},marlin: {}}, GRB = {};
 const NREEF = 4 + (Math.random() * 3 | 0), NMANTA = self.STUDIO ? MANTA_C.length : NREEF > 4 && Math.random() < 0.5 ? 2 : 1;
 const MANTAS = self.STUDIO ? MANTA_C.slice() : MANTA_C.map((m) => [Math.random(), m]).sort((a, b) => a[0] - b[0]).slice(0, NMANTA).map((m) => m[1]);
 const NSHARK = self.STUDIO ? 5 : NREEF - NMANTA;
 // (the mantas whose shadow the shaders work out from their circle: those that swim one)
-const MSH = MANTAS.filter((m) => !(MTB[MANTA_C.indexOf(m)] && MTB[MANTA_C.indexOf(m)].path)), MSH1 = MSH.length ? MSH : [[1e5, 0, 1e5, 1, 0, 0, 1, 0]];
+const MSH = MANTAS.filter((m) => !(MTB[MANTA_C.indexOf(m)] && MTB[MANTA_C.indexOf(m)].path) && hoursOn(MTB[MANTA_C.indexOf(m)])),   // (1.6: none from one not there at this hour)
+  MSH1 = MSH.length ? MSH : [[1e5, 0, 1e5, 1, 0, 0, 1, 0]];
 // The big swimmers live out over deep water only, where the floor is 100 m down or more (from about 420 m off the
 // centre of the atoll, far beyond the reef). While you are out there, now and then one comes by: a long straight pass
 // with a gentle weave, roughly along the slope and on its seaward side, that begins about 150 m away (where the water
@@ -311,7 +314,7 @@ const S_G = /*wgsl*/`
 // sc0: the sardine school's centre and radius (0: none), sc1: its seed; dv0, dv1: a lanternfish shoal and a dragonfish
 // called up in developer mode (w > 0: there); mt: where the hunting marlin is and was 0.6, 1.2 ... 3 s ago (w: how
 // hard the sardines still shy from that spot)
-struct G { vp: mat4x4f, sm: mat4x4f, cam: vec4f, right: vec4f, up: vec4f, fwd: vec4f, sun: vec4f, res: vec4f, mis: vec4f, tp: vec4f, td: vec4f, bg: array<vec4f, ${BIGS.length * 3}>, sc0: vec4f, sc1: vec4f, dv0: vec4f, dv1: vec4f, mt: array<vec4f, 6>, wk: array<vec4f, 49>, sp: array<vec4f, 192>, bt: array<vec4f, 12>, rl: array<vec4f, 4> }; // (sp: the live splashes, splash.js)
+struct G { vp: mat4x4f, sm: mat4x4f, cam: vec4f, right: vec4f, up: vec4f, fwd: vec4f, sun: vec4f, res: vec4f, mis: vec4f, tp: vec4f, td: vec4f, bg: array<vec4f, ${BIGS.length * 3}>, sc0: vec4f, sc1: vec4f, dv0: vec4f, dv1: vec4f, mt: array<vec4f, 6>, wk: array<vec4f, 49>, sp: array<vec4f, 192>, bt: array<vec4f, 12>, rl: array<vec4f, 4>, dn: array<vec4f, 65> }; // (sp: the live splashes, splash.js)
 // the lagoon's water (z = 0; the open ocean's at z = 1 in sg(), PCOL, KDZ). SIG: how fast the view is hazed, per
 // colour; WCOL: the haze's colour. Clearer and bluer than it was (.058, .0235, .0195 and .16, .58, .90: a milky teal-
 // green veil even at 10-15 m): half of a thing's blue is now replaced by haze at ~50 m (was ~35), its green at ~37 m
@@ -447,6 +450,25 @@ fn fogIn(ro: vec3f, rd: vec3f, d0: f32, z: f32, sun: vec3f) -> vec3f {
 
 const S_B = S_G + /*wgsl*/`
 @group(0) @binding(0) var<uniform> g: G;
+// (1.6) The dens' hollows (den.js), as they cut the reef: a point of the reef's rock, sand or corals inside one is not
+// drawn, so only the den's own rock (dark as it should be) shows in it. dn[0].x: how many; each 4: (mouth, U), (the
+// way out, how deep), (bending down, sideways, half height, half width), (centre y, z at the mouth, how far in front)
+fn denCut(p: vec3f) -> bool {
+  let n = i32(g.dn[0].x);
+  for (var k = 0; k < n; k++) {
+    let a = g.dn[1 + k * 4]; let v = p - a.xyz; let R = a.w * 1.4;
+    if (dot(v, v) > R * R) { continue; }
+    let b = g.dn[2 + k * 4]; let c = g.dn[3 + k * 4]; let e = g.dn[4 + k * 4];
+    let U0 = select(vec3f(0., 1., 0.), vec3f(0., 0., 1.), abs(b.y) > .95);
+    let S = normalize(cross(b.xyz, U0)); let Uu = cross(S, b.xyz);
+    let q = vec3f(dot(v, b.xyz), dot(v, Uu), dot(v, S)) / a.w;
+    if (q.x > e.z || q.x < b.w) { continue; }
+    let u = max(0., -.4 - q.x);
+    let dy = (q.y - (e.x - c.x * u * u)) / c.z; let dz = (q.z - (e.y + c.y * u * u)) / c.w;
+    if (dy * dy + dz * dz < 1.) { return true; }
+  }
+  return false;
+}
 ${BIV_LINE0}
 // one of a kind: a normal draw (cut at 2.2) from its seed; its depth and width (4% and 3.5% at v = 1); its colours
 // (brightness 6%, colour strength 10%)
@@ -579,12 +601,13 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
   o.n = vec3f(0., a.y, a.x) * w.x + vec3f(b.x, 0., b.y) * w.y + vec3f(c.x, c.y, 0.) * w.z;
   return o;
 }
-@fragment fn fs(i: VO, @builtin(front_facing) ff0: bool) -> @location(0) vec4f { return fsS(i, ff0); }
+@fragment fn fs(i: VO, @builtin(front_facing) ff0: bool) -> @location(0) vec4f { if (denCut(i.wp)) { discard; } return fsS(i, ff0); }
 // the blend (LODM 1, 2): k of the pixel's 4 samples go to the detailed version, the other 4 - k to the simpler one, k
 // from lf (a per-pixel noise spreading the steps between whole samples), the samples in an order turned per pixel so
 // the pattern does not line up; a pixel with none of a version's samples is not shaded for it
 struct FL { @location(0) c: vec4f, @builtin(sample_mask) m: u32 };
 @fragment fn fsL(i: VO, @builtin(front_facing) ff0: bool) -> FL {
+  if (denCut(i.wp)) { discard; }
   let n = ign(i.cp.xy + fract(i.m.y * 7.31) * 17.); let k = u32(clamp(floor(4. * (1. - i.lf) + n), 0., 4.));
   let r = u32(ign(i.cp.yx * 1.7 + 3.1) * 4.) & 3u; let km = (1u << k) - 1u; let near = ((km << r) | (km >> (4u - r))) & 15u;
   var o: FL; o.m = select(near, ~near & 15u, LODM > 1.5);
@@ -717,7 +740,9 @@ fn fsS(i: VO, ff0: bool) -> vec4f {
   let v1 = select(vol(i.wp + n0 * 1.5), vec4f(1., i.ao, 0., 0.), far); let v2 = select(vol(i.wp + n0 * 4.5), vec4f(.5 + .5 * i.ao, 1., 0., 0.), far);
   let ao = select((sat((v1.r - .5) * 8.) * .55 + sat((v2.r - .5) * 2.7) * .45), i.ao, far) * vao * mix(ss(.12, .6, hgt), 1., sand);
   let z = zone(i.wp);
-  let E = sunE(i.wp.y, z) * select(shadow9(i.wp + n0 * .35) * mantaSh(i.wp), 1., far);
+  // (1.6: and a nearer look too: a small coral or rock under a ledge, lifted .35, could be looked at from inside the reef
+  // above it and read as in the sun)
+  let E = sunE(i.wp.y, z) * select(min(min(shadow9(i.wp + n0 * .35), shadow1(i.wp + n0 * .12)), shadow1(i.wp + n0 * .02)) * mantaSh(i.wp), 1., far);
   let ndl = sat(dot(N, L));
   let am = (amb(i.wp, N, v1.g, z) + side(i.wp, N, sat((v2.r - .5) * 2.7), z)) * ao;
   let dl = E * ndl * (.10 + mix(vec3f(.33), ca, ss(.1, .45, dot(n0, L))) * 2.5);
@@ -740,7 +765,7 @@ override FAR: f32 = 150.;
 struct LI { @location(0) a: vec4f, @location(1) b: vec4f, @location(2) c: vec4f };
 struct LO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) uv: vec2f,
   @location(3) @interpolate(flat) col: vec3f, @location(4) @interpolate(flat) pr: vec4f,
-  @location(5) @interpolate(flat) sd: vec2f, @location(6) @interpolate(flat) spc: vec3f };
+  @location(5) @interpolate(flat) sd: vec2f, @location(6) @interpolate(flat) spc: vec3f, @location(7) @interpolate(flat) mt: vec4f };
 fn sway(p: vec2f, h: f32, t: f32) -> vec2f {
   let ph = dot(p, vec2f(.031, .017));
   let a = .024 * pow(max(h, 0.), 1.25);
@@ -762,17 +787,27 @@ fn pal(h: f32) -> vec3f {
   let cy = cos(i.b.x); let sy = sin(i.b.x); let ct = cos(i.b.y); let st = sin(i.b.y);
   let d = vec3f(st * cy, ct, st * sy); let pe = vec3f(ct * cy, -st, ct * sy); let sd = vec3f(-sy, 0., cy);
   // per type: x sparkle prob, y translucency, z iridescence, w emissive
-  var col = vec3f(0.); var pr = vec4f(0.); var spc = vec3f(0.); var shp = vec2f(.75, .7); var wav = 1.; var fls = 1.;
+  // mt (1.6): x wet gloss (a sharp highlight and the sky in it), y soft sheen at the edges (velvet), z dust and tiny
+  // growths on old blades, w the outline cut out of the blade (1 leaflets and floats: Sargassum; 2 lobed: soft corals; 3 stalk and oval leaf: Halophila)
+  var col = vec3f(0.); var pr = vec4f(0.); var spc = vec3f(0.); var shp = vec2f(.75, .7); var wav = 1.; var fls = 1.; var mt = vec4f(0.);
   let hsel = hs(s1 * 13.7 + s2 * 71.3);
   switch ty {
     case 0 { col = mix(vec3f(.11, .125, .022), vec3f(.04, .10, .04), s1); col = mix(col, vec3f(.25, .17, .025), step(.72, s2)); pr = vec4f(.24, .9, 0., 0.); spc = pal(hsel * .72); shp = vec2f(.5, .32); wav = 1.9; }
     case 1 { col = vec3f(.10, .11, .035); pr = vec4f(0., .2, 0., 0.); shp = vec2f(.05, .1); wav = .3; fls = .3; }
-    case 2 { col = mix(vec3f(.07, .22, .07), vec3f(.16, .30, .10), s1); col = mix(col, vec3f(.26, .24, .08), step(.85, s2)); pr = vec4f(.03, 1.0, .1, 0.); spc = vec3f(.6, 1., .9); shp = vec2f(.45, .35); wav = 2.2; }
-    case 3 { col = mix(vec3f(.02, .05, .065), vec3f(.05, .03, .08), s1); col = mix(col, vec3f(.09, .03, .09), step(.8, s2)); pr = vec4f(.2, .85, .55, .02); spc = mix(vec3f(.5, .35, 1.), vec3f(.2, 1., .7), step(.6, hsel)); shp = vec2f(.7, .6); wav = 2.4; }
-    case 4 { col = mix(vec3f(.30, .15, .02), vec3f(.42, .25, .04), s1); pr = vec4f(.2, 1., .1, 0.); spc = vec3f(1., .85, .5); shp = vec2f(.5, .4); wav = 1.8; }
-    case 5 { col = mix(vec3f(.85, .05, .40), vec3f(.60, .10, .80), step(.7, s1)); col = mix(col, vec3f(.95, .25, .55), step(.75, s2)); pr = vec4f(.22, .8, 0., .30); spc = vec3f(1., .35, .8); shp = vec2f(.6, .6); fls = 2.; }
-    case 6 { col = mix(vec3f(.80, .16, .16), vec3f(.92, .36, .42), s1); pr = vec4f(.06, 1., 0., .10); spc = vec3f(1., .5, .5); shp = vec2f(.4, .3); wav = 2.; }
-    default { col = mix(vec3f(.05, .40, .36), vec3f(.10, .52, .58), s1); pr = vec4f(.1, .9, .2, .04); spc = vec3f(.3, 1., .9); shp = vec2f(.6, .5); }
+    case 2 { col = mix(vec3f(.07, .22, .07), vec3f(.16, .30, .10), s1); col = mix(col, vec3f(.26, .24, .08), step(.85, s2)); pr = vec4f(.03, 1.0, .1, 0.); spc = vec3f(.6, 1., .9); shp = vec2f(.45, .35); wav = 2.2; mt = vec4f(.6, .12, .55, 0.); }
+    case 3 { col = mix(vec3f(.02, .05, .065), vec3f(.05, .03, .08), s1); col = mix(col, vec3f(.09, .03, .09), step(.8, s2)); pr = vec4f(.2, .85, .55, .02); spc = mix(vec3f(.5, .35, 1.), vec3f(.2, 1., .7), step(.6, hsel)); shp = vec2f(.7, .6); wav = 2.4; mt = vec4f(.25, .45, 0., 0.); }
+    case 4 { col = mix(vec3f(.30, .15, .02), vec3f(.42, .25, .04), s1); pr = vec4f(.2, 1., .1, 0.); spc = vec3f(1., .85, .5); shp = vec2f(.5, .4); wav = 1.8; mt = vec4f(.2, .35, .08, 0.); }
+    case 5 { col = mix(vec3f(.85, .05, .40), vec3f(.60, .10, .80), step(.7, s1)); col = mix(col, vec3f(.95, .25, .55), step(.75, s2)); pr = vec4f(.22, .8, 0., .30); spc = vec3f(1., .35, .8); shp = vec2f(.6, .6); fls = 2.; mt = vec4f(.1, .6, 0., 0.); }
+    case 6 { col = mix(vec3f(.80, .16, .16), vec3f(.92, .36, .42), s1); pr = vec4f(.06, 1., 0., .10); spc = vec3f(1., .5, .5); shp = vec2f(.4, .3); wav = 2.; mt = vec4f(.2, .4, 0., 0.); }
+    // Sargassum (1.6): golden-brown bushes on the reef tops, each blade a stem with leaflets and small round floats (cut
+    // out of the blade in the fragment shader: mt.w 1), glossy
+    case 8 { col = mix(vec3f(.30, .19, .045), vec3f(.44, .31, .08), s1); col = mix(col, vec3f(.36, .30, .10), step(.8, s2)); pr = vec4f(.04, .9, .04, 0.); spc = vec3f(1., .85, .45); shp = vec2f(.15, .15); wav = 1.2; mt = vec4f(.55, .15, .12, 1.); }
+    // Halophila (1.6): the small seagrass of deeper sand, a bright green oval leaf on a short stalk (mt.w 3), thin and see-through
+    case 10 { col = mix(vec3f(.10, .30, .07), vec3f(.20, .44, .12), s1); pr = vec4f(0., 1.1, 0., 0.); spc = vec3f(.8, 1., .6); shp = vec2f(.9, .9); wav = .5; fls = .5; mt = vec4f(.45, .1, .3, 3.); }
+    // hanging soft corals (1.6, Dendronephthya): short, puffy and see-through under the overhangs, pink, orange, lilac or
+    // ivory (one colour a bunch: s2), the outline lobed (mt.w 2), white spicules glinting
+    case 9 { col = select(select(select(vec3f(.92, .86, .78), vec3f(.72, .42, .92), s2 < .75), vec3f(.98, .50, .18), s2 < .5), vec3f(.95, .32, .52), s2 < .25) * (.85 + .3 * s1); pr = vec4f(.35, 1.25, 0., .08); spc = vec3f(1., .95, .9); shp = vec2f(.35, .45); wav = .6; fls = .6; mt = vec4f(.15, .6, 0., 2.); }
+    default { col = mix(vec3f(.05, .40, .36), vec3f(.10, .52, .58), s1); pr = vec4f(.1, .9, .2, .04); spc = vec3f(.3, 1., .9); shp = vec2f(.6, .5); mt = vec4f(.15, .55, 0., 0.); }
   }
   pr.x = step(hs(s1 * 91.7 + s2 * 37.1 + i.b.x), pr.x);
   let k = (i.c.w - .3) * 2.0 + sin(t * (.8 + s1) * fls + s2 * 40. + hA * .25) * .10 * fls;
@@ -797,7 +832,7 @@ fn pal(h: f32) -> vec3f {
   let sw = sway(i.a.xz, hA + (p.y - i.a.y), t);
   p.x += sw.x; p.z += sw.y;
   o.cp = g.vp * vec4f(p, 1.); o.wp = p; o.n = normalize(N2 + S * u * .55 - T0 * cos(v * 10. + s2 * 30. + t * .6) * u * .7 * nearK); o.uv = vec2f(u, v);
-  o.col = col; o.pr = pr; o.sd = vec2f(s1, s2); o.spc = spc;
+  o.col = col; o.pr = pr; o.sd = vec2f(s1, s2); o.spc = spc; o.mt = mt;
   return o;
 }
 struct GO { @builtin(position) cp: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) col: vec3f };
@@ -829,24 +864,67 @@ struct GO { @builtin(position) cp: vec4f, @location(0) uv: vec2f, @location(1) @
   let V = normalize(g.cam.xyz - i.wp); let L = g.sun.xyz;
   let z = zone(i.wp);
   let lt = textureSample(tD, sR, vec2f(i.uv.x * .13 + i.sd.x * 3.7, i.uv.y * .8 + i.sd.y * 5.3));
+  let dt = textureSample(tD, sR, vec2f(i.uv.x * .9 + i.sd.x * 7.1, i.uv.y * 9. + i.sd.y * 3.3));   // (fine: the dust's grains)
+  // the outline cut out of the blade (1.6): Sargassum's stem, leaflets and floats; the soft corals' lobes. Far off it
+  // fills in gradually (no shimmer)
+  var flt = 0.;
+  if (i.mt.w > .5) {
+    let ck = ss(32., 14., dist); let u = i.uv.x; let v = i.uv.y;
+    var sdf = 0.;
+    if (i.mt.w < 1.5) {
+      let N = 5. + 4. * i.sd.x; let r = v * N; let f = fract(r) - .5; let sdd = select(-1., 1., fract(r * .5) < .5);
+      let lf = length(vec2f((u - sdd * .5) / .5, f / .42)) - 1.;                  // a leaflet, sides taking turns
+      let bl = length(vec2f((u + sdd * .45) / .2, (f - .15) / .2)) - 1.;           // a float on the other side
+      flt = ss(.1, -.1, bl) * step(.2, v);
+      sdf = min(min(lf, bl), (abs(u) - .1) * 8.);
+      sdf = select(sdf, (abs(u) - .1) * 8., v < .2);                                // the bare stem at its base
+    } else if (i.mt.w > 2.5) {
+      // (Halophila: a stalk, then the oval leaf)
+      sdf = select(min(length(vec2f(u / .95, (v - .68) / .32)) - 1., (abs(u) - .12) * 6.), (abs(u) - .12) * 6., v < .36);
+    } else {
+      // (puffs of polyps along a short stalk: round lobes, bigger towards the tip, the stalk bare near the rock)
+      let N2 = 3.5 + 2. * i.sd.x; let fv = fract(v * N2 + i.sd.y * 3.) - .5; let rw = mix(.35, .95, ss(.1, .7, v));
+      sdf = min(length(vec2f(u / rw, fv / .55)) - 1., (abs(u) - .18) * 3.);
+      sdf = select(sdf, (abs(u) - .18) * 3., v < .12);
+    }
+    if (sdf > (1. - ck) * 3.) { discard; }
+  }
   let vv = vol(i.wp + vec3f(0., .8, 0.));
-  let E = sunE(i.wp.y, z) * shadow1(i.wp + L * .3);
+  // (its shadow looked at a step towards the sun, so a blade does not shade itself; and (1.6) a shorter step, and at
+  // itself, as well: on a wall's shaded side, or under a ledge, the steps end in the rock, in front of the face the
+  // shadow map keeps, and read as sun)
+  let E = sunE(i.wp.y, z) * min(min(shadow1(i.wp + L * .3), shadow1(i.wp + L * .08)), shadow1(i.wp));
   let ndl = dot(n, L);
   var alb = i.col * (.72 + .28 * ss(0., .25, abs(i.uv.x))) * mix(.5, 1.12, i.uv.y) * (1. - .45 * ss(30., 8., dist) * ss(.6, 1., sin(i.uv.y * 40. - abs(i.uv.x) * 7. + i.sd.x * 40.))) * (.58 + .42 * ss(0., .13, abs(i.uv.x))) * (.5 + 1.0 * lt.b) * (.65 + .7 * lt.a);
+  // dust and tiny growths (1.6): old blades, towards their tips, grey-tan sediment in grains and a few pink crusts
+  let dm = i.mt.z * ss(.15, .9, i.uv.y) * (.3 + .7 * i.sd.y) * ss(.4, .62, dt.a + (lt.b - .5) * .6);
+  alb = mix(alb, vec3f(.40, .37, .29) * (.8 + .4 * dt.b), dm * .75);
+  alb = mix(alb, vec3f(.75, .42, .48), i.mt.z * ss(.74, .78, dt.b) * ss(.5, .9, i.uv.y) * i.sd.y);
+  alb = mix(alb, alb * 1.35 + vec3f(.06, .05, .01), flt);                       // Sargassum's floats: paler, golden
   let ndv = sat(dot(n, V));
   let ir = .5 + .5 * cos(TAU * (vec3f(0., .33, .67) + ndv * 1.1 + i.sd.x * .22 + i.uv.y * .5 + .55));
   alb = mix(alb, alb * .5 + ir * vec3f(.15, .13, .30), i.pr.z * (1. - ndv) * .8);
   let tr = (max(-ndl, 0.) * .85 + .15) * i.pr.y;
   let trc = alb * mix(vec3f(1.), vec3f(1.5, 1.4, .75), sat(i.pr.y) * (1. - i.pr.z));
-  let aov = sat((vv.r - .5) * 6.) * mix(.4, 1., i.uv.y);
-  let am = (amb(i.wp, n, vv.g, z) + amb(i.wp, -n, vv.g, z) * i.pr.y * .55 * vec3f(1.1, 1.15, .7) + side(i.wp, n, sat((vv.r - .5) * 4.), z) * .6) * (.3 + .7 * aov);
+  // (1.6) how open its spot is: looked at above it and (the darker) at itself (on a cliff, or under a ledge, the look
+  // above it could be in open water past the edge, or in the rock, and the plant glowed in the shade), and in the dark
+  // as little left as the reef's rock has
+  let vr = min(vv.r, vol(i.wp).r);
+  let aov = sat((vr - .5) * 6.) * mix(.4, 1., i.uv.y);
+  let am = (amb(i.wp, n, vv.g, z) + amb(i.wp, -n, vv.g, z) * i.pr.y * .55 * vec3f(1.1, 1.15, .7) + side(i.wp, n, sat((vr - .5) * 4.), z) * .6) * (.08 + .92 * aov);
   var c = E * (.06 + ca * 1.5) * (alb * max(ndl, 0.) + trc * tr) + alb * am;
   let H = normalize(V + L);
   c += E * (pow(sat(dot(n, H)), 40.) * (.45 + ir * i.pr.z * 2.) + pow(sat(dot(n, H)), 9.) * .07) + am * ir * i.pr.z * pow(1. - ndv, 3.) * 1.5;
   c += E * trc * i.pr.y * pow(sat(dot(-V, L)), 3.) * 1.2;
-  c += alb * i.pr.w * (.5 + 3. * dot(am + E * .3, vec3f(.1, .5, .5)));
+  // wet gloss (1.6): a sharp highlight and the bright water above caught in the blade, less where it is dusty; the
+  // floats glossiest. And a soft sheen at the edges, as velvet (soft corals, whips)
+  let gl = i.mt.x * (1. - dm * .8) * (1. + flt);
+  let fr = pow(1. - ndv, 4.);
+  c += E * pow(sat(dot(n, H)), 90.) * gl * 2.2 + (amb(i.wp, reflect(-V, n), vv.g, z) * .5 + E * .08) * fr * gl;
+  c += (am + E * .25) * alb * pow(1. - ndv, 2.2) * i.mt.y * 1.4;
+  c += alb * i.pr.w * (.5 * (.1 + .9 * aov) + 3. * dot(am + E * .3, vec3f(.1, .5, .5))); // (its glow: faint where shut in)
   let TE = torch(i.wp); let TL = tdir(i.wp); let tdl = dot(n, TL);
-  c += TE * (alb * max(tdl, 0.) + trc * max(-tdl, 0.) * i.pr.y * .6 + pow(sat(dot(n, normalize(V + TL))), 40.) * .3);
+  c += TE * (alb * max(tdl, 0.) + trc * max(-tdl, 0.) * i.pr.y * .6 + pow(sat(dot(n, normalize(V + TL))), 40.) * .3 + pow(sat(dot(n, normalize(V + TL))), 90.) * gl * 1.5);
   // sparkle: whole-leaf glints that twinkle slowly
   let tw = pow(.5 + .5 * sin(g.cam.w * (.5 + i.sd.y * 1.4) + i.sd.x * 90.), 5.);
   let m = ss(.2, .0, abs(i.uv.y - (.35 + .45 * i.sd.y))) * (1. - i.uv.x * i.uv.x);
@@ -873,6 +951,7 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f };
   return o;
 }
 @fragment fn fs(i: VO) -> @location(0) vec4f {
+  if (denCut(i.wp)) { discard; }
   let p = i.wp.xz; let e = .35;
   let n0 = normalize(vec3f(sandH(p - vec2f(e, 0.)) - sandH(p + vec2f(e, 0.)), 2. * e, sandH(p - vec2f(0., e)) - sandH(p + vec2f(0., e))));
   let dist = length(i.wp - g.cam.xyz); let fk = ss(10., 1.5, dist);
@@ -889,7 +968,10 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f };
   let ao = sat((v1.r - .5) * 8.) * .55 + sat((v2.r - .5) * 2.7) * .45;
   // a second look a step down-sun: right at the foot of a wall the sand is too close to the face that shades it for
   // the shadow map to tell, and a strip of light would run along it
-  let E = sunE(i.wp.y, z) * min(shadow9(i.wp + n0 * .35), shadow1(i.wp + n0 * .1 - normalize(vec3f(L.x, 0., L.z)) * .7)) * mantaSh(i.wp);
+  // (1.6) and a third, at the sand itself: right under the reef's edge, the point lifted for the first can be in the
+  // rock, past the underside the shadow map keeps (the reef goes in by its back faces), and a strip of light ran along
+  // the reef's foot; the sand casts no shadow, so so low a look is safe
+  let E = sunE(i.wp.y, z) * min(min(shadow9(i.wp + n0 * .35), shadow1(i.wp + n0 * .1 - normalize(vec3f(L.x, 0., L.z)) * .7)), shadow4(i.wp + n0 * .04)) * mantaSh(i.wp);
   let ca = caus(i.wp, dist);
   let c = alb * (E * sat(dot(N, L)) * (.10 + mix(vec3f(.33), ca, .5 * ss(50., 12., dist)) * 2.5) + (amb(i.wp, N, v1.g, z) + side(i.wp, N, sat((v2.r - .5) * 2.7), z)) * ao
     + torch(i.wp) * sat(dot(N, tdir(i.wp))));
@@ -1724,8 +1806,11 @@ struct AO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
   else if (k == 3) { col = vec3f(.45, .35, .22); ten = vec3f(.5, .4, .25); tip = vec3f(.4, .95, .5); }
   var alb = mix(col, ten, ss(.0, .05, i.f)); alb = mix(alb, tip, ss(.75, .95, i.f));
   alb *= .85 + .3 * hs(i.c.x * 7. + floor(i.op.x * 30.) + floor(i.op.z * 30.));
-  let E = sunE(i.wp.y, z) * i.lt;
-  let am = amb(i.wp, n, vv.g, z);
+  // (1.6) its shadow per point, a little off its skin (taken at its corners, those in the rock at its foot read as sun),
+  // and the water's light by how open its spot is (in a crevice, dim), as the reef's rock
+  let E = sunE(i.wp.y, z) * min(i.lt, shadow1(i.wp + n * .08));
+  let v1 = vol(i.wp + n * 1.5); let ao = select(.25 + .75 * sat((v1.r - .5) * 8.), 1., max(abs(i.wp.x), abs(i.wp.z)) > 400.);
+  let am = amb(i.wp, n, vv.g, z) * ao;
   var c = alb * (E * (sat(dot(n, L)) * (.3 + ca * .8) + .15) + am * 1.2);
   // the tips glow a little (fluorescence), and the torch brings back their colour
   c += tip * dot(am + E * .2, vec3f(.1, .5, .5)) * .25 * ss(.7, 1., i.f);
