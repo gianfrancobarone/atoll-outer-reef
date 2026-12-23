@@ -72,6 +72,12 @@ const SNDP = {
     exDelay: [1.65, 0.2, 5, 'out: starts after'], exF: [187, 50, 4000, 'out: highest'], exVol: [0.2, 0, 1, 'out: level'], exAtt: [0.25, 0.02, 2, 'out: rise'], exLen: [1.42, 0.1, 4, 'out: length'],
     bubN: [14, 0, 60, 'out: bubbles'], bubVol: [0.048, 0, 0.3, 'out: bubbles level'], periodLo: [7.02, 1, 15, 'a breath every (shortest)'], periodHi: [7.16, 1, 20, 'a breath every (longest)'],
   },
+  whaleBlow: { // (1.7) a humpback's blow (at full level: right by her): a loud breath out, a quick breath in
+    exVol: [0.55, 0, 2, 'out: level'], exAtt: [0.06, 0.01, 0.5, 'out: rise'], exLen: [0.9, 0.2, 3, 'out: length'], exFade: [0.45, 0.05, 2, 'out: fade'],
+    exF: [520, 100, 3000, 'out: centre'], exQ: [0.6, 0.1, 5, 'out: narrowness'], exLow: [0.5, 0, 2, 'out: rumble level'], exLowF: [140, 40, 600, 'out: rumble highest'],
+    inDelay: [1.25, 0.3, 4, 'in: starts after'], inVol: [0.22, 0, 1, 'in: level'], inLen: [0.75, 0.1, 2, 'in: length'], inF: [900, 200, 4000, 'in: centre'],
+    uwCut: [420, 100, 3000, 'under water: highest heard'], uwGain: [0.35, 0, 2, 'under water: level x'],
+  },
   torch: { fOn: [2300, 200, 8000, 'on: pitch'], fOff: [1900, 200, 8000, 'off: pitch'], vol: [0.07, 0, 0.5, 'level'] },
 };
 const SNV = (g) => { const o = {}; for (const k in SNDP[g]) o[k] = SNDP[g][k][0]; return o; }; // (a group's values)
@@ -234,6 +240,21 @@ function mkSound(ac) {
     }
     end = max(end, t3 + bs + 0.4);
     setTimeout(() => bus.disconnect(), (end - ac.currentTime + 0.5) * 1000);
+  };
+  // (1.7) a whale's blow (main.js, whaleBreath: vol already for how far, uw heard from under the water, pan its side):
+  // a broad rush of breath out with a low rumble in it, then a quicker, softer breath in. From under the water only a
+  // dull, quiet rush
+  SPL.blowS = (vol, uw, pan) => {
+    const p = SNV('whaleBlow'), t = ac.currentTime + 0.02;
+    const bus = G(uw ? p.uwGain : 1, N(StereoPannerNode, { pan: pan || 0 }, out), G(0.35, wet)), dst = uw ? BQ('lowpass', p.uwCut, 0.7, bus) : bus;
+    const ex = nzSrc(t, p.exLen + p.exFade * 6, 0.8, { type: 'bandpass', frequency: p.exF, Q: p.exQ }); ex.connect(dst);
+    ex.gain.setValueAtTime(0, t); ex.gain.linearRampToValueAtTime(p.exVol * vol, t + p.exAtt); ex.gain.setTargetAtTime(p.exVol * vol * 0.6, t + p.exAtt, p.exLen * 0.5);
+    ex.gain.setTargetAtTime(0, t + p.exLen, p.exFade);
+    const lo = nzSrc(t, p.exLen + p.exFade * 6, 0.5, { type: 'lowpass', frequency: p.exLowF }); lo.connect(dst);
+    lo.gain.setValueAtTime(0, t); lo.gain.linearRampToValueAtTime(p.exLow * vol, t + p.exAtt * 1.5); lo.gain.setTargetAtTime(0, t + p.exLen * 0.7, p.exFade);
+    const ti = t + p.inDelay, ib = nzSrc(ti, p.inLen * 4, 1.1, { type: 'bandpass', frequency: p.inF, Q: 0.9 }); ib.connect(dst);
+    ib.gain.setValueAtTime(0, ti); ib.gain.linearRampToValueAtTime(p.inVol * vol, ti + p.inLen * 0.6); ib.gain.setTargetAtTime(0, ti + p.inLen * 0.6, p.inLen * 0.3);
+    setTimeout(() => bus.disconnect(), (p.inDelay + p.inLen * 4 + p.exLen + p.exFade * 6 + 1) * 1000);
   };
   SNDT = { splash, bubbling, whalePhrase, whistle, clickTrain, buzz, breathe, tick: (on) => tick(on), ac };
   let tS = 0;
