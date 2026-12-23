@@ -355,7 +355,7 @@ Some easy first tweaks:
 
 ## Changelog
 
-### v1.7 (in progress, branch `v1.7`)
+### v1.7
 
 Since v1.6:
 
