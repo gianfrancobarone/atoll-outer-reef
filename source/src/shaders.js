@@ -1685,7 +1685,23 @@ fn eyeBump(n: vec3f, wpx: vec3f, wpy: vec3f, ehx: f32, ehy: f32, esc: f32) -> ve
     cair += SUNC * pow(sat(dot(n, H)), 90.) * 1.2 + skyA * pow(1. - sat(dot(n, V)), 4.) * .45; // (wet: a sharp glint)
     // (the water running off it: a wet band just over the waterline, darker and glossier)
     cair *= 1. - .25 * ss(.12, .0, i.wp.y - wl);
-    let fo = ss(.045, .0, abs(i.wp.y - wl - .012)) * (.65 + .35 * sin(i.wp.x * 37. + i.wp.z * 29. + g.cam.w * 11.));
+    var fo = ss(.045, .0, abs(i.wp.y - wl - .012)) * (.65 + .35 * sin(i.wp.x * 37. + i.wp.z * 29. + g.cam.w * 11.));
+    if (kind == 0) {
+      // (1.7) the humpback, as big as it is, close up: the water draining off its back as it rolls out, in runs down the
+      // curve of its flank (narrow across its length, o.x; long down the body, sliding down), each reaching its own
+      // height over the water, glossy sheets whitening as they reach it; and at the waterline a ragged collar of white,
+      // its thickness changing along it (no regular dashes)
+      let hw = i.wp.y - wl;
+      let nA = textureSampleLevel(tD, sR, vec2f(o.x * 16. + sd, hw * 1.3 + g.cam.w * .5), 0.).a;
+      let nB = textureSampleLevel(tD, sR, vec2f(o.x * 67. + sd * 2.1, hw * 2.6 + g.cam.w * .9), 0.).a;
+      let reach = .06 + .5 * textureSampleLevel(tD, sR, vec2f(o.x * 6.3 + sd * 3., .37), 0.).a;
+      let run = ss(.58, .8, nA * .65 + nB * .45) * ss(reach, reach * .3, hw) * ss(-.01, .03, hw);
+      let nc = textureSampleLevel(tD, sR, i.wp.xz * 1.3 + vec2f(g.cam.w * .07, 0.), 0.).a;
+      let nd = textureSampleLevel(tD, sR, i.wp.xz * 4.1 + vec2f(0., g.cam.w * .13), 0.).a;
+      let col = ss(.025 + .075 * nc, .0, abs(hw - .01 - .02 * (nd - .5))) * ss(.2, .5, nd * .6 + nc * .6);
+      cair = mix(cair, cair * .7 + skyA * .32 + SUNC * pow(sat(dot(n, H)), 40.) * .5, run * .42);   // (the sheets: wet, glossy)
+      fo = max(col, run * ss(.1, .0, hw) * .6);
+    }
     cair = mix(cair, vec3f(1.25, 1.3, 1.35) * (.55 + .45 * sat(ndl + .5)), fo * .85);
     cf = mix(cf, cair, air);
   }
@@ -2149,7 +2165,7 @@ fn trail(p: vec2f, b: i32, n: i32, sc: f32, ak: f32) -> vec3f {   // (ak: how st
   var foam = max(arm * ak, scar * mix(1.6, 1., ak)) * s * (.45 + nz);
   // the splash where it cuts the water: a ring of white round it, churning
   let df = distance(p, g.wk[b].xy);
-  foam += ss(.34 * sc, .1 * sc, df) * ss(.0, .06 * sc, df) * g.wk[b].w * (.75 + .25 * sin(t * 13. + df * 40. / sc));
+  foam += ss(.34 * sc, .1 * sc, df) * ss(.0, .06 * sc, df) * g.wk[b].w * (.75 + .25 * sin(t * 13. + df * 40. / sc)) * ak; // (1.7: none for a whale's streak)
   let dir = (p - bq) / max(bd, 1e-4);
   let rip = cos(x * 30. / sc - a * 7.) * ss(.6 * sc, 0., abs(x)) * fade * s;
   return vec3f(sat(foam), dir * rip * .35);

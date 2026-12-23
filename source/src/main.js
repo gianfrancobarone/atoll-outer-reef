@@ -1483,7 +1483,7 @@ function swimmers() {
     const L = b[11] < 0 ? i : b[11], tl = t - b[14];
     if (!SW[L * SWN] || (SW[L * SWN] !== 3 && tl < SW[L * SWN + 1]) || (b[11] >= 0 && !SW[L * SWN + 11])) { // (a calf only with its mother)
       UB[o] = 1e6; UB[o + 1] = 0; UB[o + 2] = 1e6; UB[o + 3] = 0; UB[o + 4] = 1; UB[o + 5] = 0; UB[o + 6] = 0; UB[o + 7] = 0;
-      PH[i * 4 + 3] = 0; BHY[i] = TLY[i] = -99;
+      PH[i * 4 + 3] = 0; if (!stu) BHY[i] = TLY[i] = -99; // (not in the studio: its humpback's breathing swim keeps slot 0's own)
       continue;
     }
     let tx, ty, tz;
