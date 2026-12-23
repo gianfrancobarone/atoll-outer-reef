@@ -111,6 +111,18 @@ const SPL = (() => {
           tri(a, b, [-0.12, 0.09, -0.2, 0.09, -0.21, 0.13]) || cap(a, b, 0.2, -0.1, -0.08, -0.3, 0.04, 0.02); },
       front: (a, b) => Math.hypot(a / 0.13, b / 0.12) < 1 || cap(a, b, -0.06, 0.1, -0.15, 0.33, 0.04, 0.02) || cap(a, b, -0.06, -0.1, -0.15, -0.33, 0.04, 0.02),
     },
+    fluke: {   // (1.7) a humpback's flukes alone, breaking the surface as it rolls after a breath: a swept plate, 0.35 of
+               // its length across, 0.07 deep (from above); edge on, a thin blade (side and front)
+      top: (a, b) => { const k = Math.abs(b) / 0.175; return k < 1 && a < 0.035 - 0.03 * k && a > -0.035 - 0.045 * k; },
+      side: (a, b) => Math.abs(b) < 0.012 && Math.abs(a) < 0.045,
+      front: (a, b) => Math.abs(a) < 0.012 && Math.abs(b) < 0.175,
+    },
+    whaleHead: {   // (1.7) a humpback's head alone, its blowholes breaking the surface: the head from the blowholes on (from
+                   // above), its cross-section there (front)
+      top: (a, b) => Math.hypot((a - 0.38) / 0.12, b / 0.065) < 1,
+      side: (a, b) => Math.hypot((a - 0.38) / 0.12, b / 0.05) < 1,
+      front: (a, b) => Math.hypot(a / 0.07, b / 0.065) < 1,
+    },
     smallFish: {
       top: (a, b) => { const s = a + 0.5; return Math.abs(b) < prof(s, 0.08, 0.6, 1.8, 0.02) || flukes(s, b, 0.14, 0.04, 0.12); },
       side: (a, b) => { const s = a + 0.5;
@@ -220,7 +232,7 @@ const SPL = (() => {
     // speed: some 30-50 cm for a dolphin at 6 m/s)
     const Hb = spd * spd / (2 * G) * (ent ? 0.16 : 0.25);
     const Hc = ent ? clamp(Math.max(vs * vs / (2 * G) * (0.18 + 0.65 * f) * sf, Hb), 0.04, 4) : clamp(Math.max(vs * vs / (2 * G) * 0.35, Hb), 0.04, 1.6);
-    const Dp = ent ? clamp((0.6 * L + 0.12 * spd) * (1 - 0.5 * f), 0.3, 6) : clamp(0.3 + 0.1 * L, 0.2, 1.5);
+    const Dp = o.depth != null ? o.depth : ent ? clamp((0.6 * L + 0.12 * spd) * (1 - 0.5 * f), 0.3, 6) : clamp(0.3 + 0.1 * L, 0.2, 1.5); // (o.depth: how deep its bubbles go, if given)
     const t0 = o.first ? now : now - 0.45 * L / Math.max(spd, 0.5);              // (first: called as the body first touches; else at its middle)
     let s = 0;
     for (let i = 1; i < MAX; i++) if (t0s[i] < t0s[s]) s = i;
@@ -239,6 +251,23 @@ const SPL = (() => {
     last = { kind: ent ? 'entry' : 'exit', x, z, speed: spd, vspeed: vs, width: A, crown: Hc, depth: Dp, amount: amt, flat: f,
       species: spc, section: sec, variant: vi, reach: rmax, outline: Array.from(rad) };
     return last;
+  }
+  // (1.7) a whale's blow, as its blowholes come out of the water: no splash, a column of mist and spray (kind 2 in the
+  // shaders: vsSpl), o = { x, y, z: its blowholes, len: its length (m), wind: [x, z] m/s }. As a humpback's: a bushy
+  // cloud, about .28 of its length high (3.5 m for 13 m), most of it breathed out in the first half second
+  function blow(o) {
+    let s = 0;
+    for (let i = 1; i < MAX; i++) if (t0s[i] < t0s[s]) s = i;
+    t0s[s] = now; const L = o.len || 13, w = o.wind || [0, 0];
+    ev.fill(0, s * EV, s * EV + EV);
+    ev.set([o.x, o.z, now, 2, w[0], w[1], L, Math.max(o.y || 0, 0), 0, 0.28 * L, 0, 1], s * EV);
+  }
+  // (1.7) water let go from a body without parcels stuck to it (a whale's flukes: main.js, whaleBreath): one thread of
+  // water (ty 7, pinching into drops) or a drop (ty 0), r its radius (m), from x, y, z at velocity v
+  function shed(x, y, z, v, r, ty) {
+    const i = slot(); if (i < 0) return;
+    const o = i * 3; D.st[i] = 2; D.key[i] = null; D.ty[i] = ty; D.sd[i] = Math.random() * 61.7; D.t0[i] = now; D.bt[i] = 0.08 + 0.2 * Math.random();
+    D.sz[i] = r; D.P.set([x, y, z], o); D.Q.set([x, y, z], o); D.V.set(v, o); D.lg[i] = 4; D.bt[i] = 0.15 + 0.3 * Math.random();
   }
   // the dolphin pod: pos / fwd / roll from the jump pose (DLP.place), vel = its velocity, air = true when it just left the water
   function dolphin(pos, vel, fwd, L, air, roll, key, tau, first, lead, contact) {
@@ -271,6 +300,7 @@ const SPL = (() => {
     t0: new Float32Array(DMAX), sz: new Float32Array(DMAX), ty: new Uint8Array(DMAX), sd: new Float32Array(DMAX) };
   const dbuf = new Float32Array((DMAX + RMAX) * DST); let dn = 0, dfree = 0;
   D.bt = new Float32Array(DMAX);   // (a ligament: when it pinches into drops, s after it let go)
+  D.lg = new Float32Array(DMAX).fill(1);   // (1.7: how long its streak may be, x the dolphin's: a whale's pouring water, longer)
   // where drops fell back into the sea: x, z, time, the drop's radius (each leaves a few small rings)
   const RG = new Float32Array(RMAX * 4); let rgi = 0; RG.fill(-1e9);
   const ring = (x, z, t, r) => { RG.set([x, z, t, r], rgi * 4); rgi = (rgi + 1) % RMAX; };
@@ -294,7 +324,7 @@ const SPL = (() => {
       let X, Y, Z;
       if (fl) { const sp = (Math.random() * 2 - 1); X = -0.47 - 0.03 * Math.random() + 0.04 * Math.abs(sp); Y = -0.03 + 0.01 * (Math.random() - 0.5); Z = sp * 0.13; }
       else { X = -0.45 + 0.75 * Math.pow(Math.random(), 1.4); const g0 = girth(X), ph = Math.random() * TAU; Y = Math.sin(ph) * g0 * 1.1; Z = Math.cos(ph) * g0; }
-      D.st[i] = 1; D.key[i] = key; D.ax.set([X, Y, Z], i * 3); D.em[i] = 0;
+      D.st[i] = 1; D.key[i] = key; D.ax.set([X, Y, Z], i * 3); D.em[i] = 0; D.lg[i] = 1;
       D.cl[i] = fl ? 0.03 + 0.3 * Math.pow(r2, 1.5) : 0.02 - Math.log(1 - r2 * 0.95) * 0.08;       // (how long it clings once out)
       D.f[i] = fl ? 0.4 + 0.45 * Math.random() : 0.72 + 0.25 * Math.random();                     // (how much of its speed it keeps)
       // a ligament (a short thread of water that pinches into drops) or a drop already, 1-5 mm
@@ -349,13 +379,13 @@ const SPL = (() => {
         for (let k = 0; k < n; k++) {
           const j = slot(); if (j < 0) break;
           const back = len * (k + 1) / (n + 0.5), oj = j * 3;
-          D.st[j] = 2; D.key[j] = null; D.ty[j] = 0; D.sd[j] = Math.random() * 61.7; D.t0[j] = D.t0[i];
+          D.st[j] = 2; D.key[j] = null; D.ty[j] = 0; D.sd[j] = Math.random() * 61.7; D.t0[j] = D.t0[i]; D.lg[j] = 1;
           D.sz[j] = r0 * (0.25 + 0.4 * Math.random());
           for (let c = 0; c < 3; c++) { D.P[oj + c] = D.P[o + c] - D.V[o + c] / sp * back; D.V[oj + c] = D.V[o + c] * (0.92 + 0.06 * Math.random()) + (Math.random() - 0.5) * 0.3; }
         }
       }
       // its tail: a ligament's, up to 0.04 s of its path (at most 15 cm); a drop's, one frame's travel (motion blur)
-      const tl = D.ty[i] === 7 ? Math.min(sp * Math.min(age + 0.01, 0.04), 0.15) : Math.min(sp / 60, 0.12);
+      const lg = D.lg[i], tl = D.ty[i] === 7 ? Math.min(sp * Math.min(age + 0.01, 0.04 * lg), 0.15 * lg) : Math.min(sp / 60, 0.12);
       const b = dn * DST; dn++;
       dbuf[b] = D.P[o]; dbuf[b + 1] = D.P[o + 1]; dbuf[b + 2] = D.P[o + 2]; dbuf[b + 3] = D.sz[i];
       dbuf[b + 4] = D.P[o] - D.V[o] / sp * tl; dbuf[b + 5] = D.P[o + 1] - D.V[o + 1] / sp * tl; dbuf[b + 6] = D.P[o + 2] - D.V[o + 2] / sp * tl; dbuf[b + 7] = 1;
@@ -379,7 +409,7 @@ const SPL = (() => {
     }
     arr.set(ev, off);
   }
-  return { MAX, NP, EV, emit, dolphin, upload, presets, library: LIB, snd: null, wet, body, step, DMAX, DST, dbuf, keep: 1,
+  return { MAX, NP, EV, emit, blow, shed, blowS: null, dolphin, upload, presets, library: LIB, snd: null, wet, body, step, DMAX, DST, dbuf, keep: 1,
     get dn() { return dn; },
     get n() { return n; }, get last() { return last; }, get now() { return now; }, get cam() { return cam; } };
 })();
@@ -542,7 +572,7 @@ fn splSurf(p: vec2f) -> vec3f {
   let t = g.cam.w;
   for (var i = 0u; i < 16u; i++) {
     let a = g.sp[i * 12u];
-    if (a.w < 0.) { continue; }
+    if (a.w < 0. || a.w > 1.5) { continue; }   // (empty, or a whale's blow: no foam of its own)
     let age = t - a.z;
     if (age < 0. || age > 16.) { continue; }
     let c = g.sp[i * 12u + 2u];
@@ -698,7 +728,8 @@ fn splRing(P0: vec3f, R: f32, pa: f32, sd: f32, q: vec2f) -> SplO {
   let b = g.sp[ev * 12u + 1u]; let c = g.sp[ev * 12u + 2u];
   let C = vec3f(a.x, 0., a.y);
   let dC = distance(C, g.cam.xyz);
-  if (dC > 130.) { return o; }
+  let blw = a.w > 1.5;   // (1.7: a whale's blow, seen from further off)
+  if (dC > select(130., 420., blw)) { return o; }
   let ent = a.w > .5;
   let A = c.x; let Hc = c.y; let Dp = c.z; let amt = c.w;
   let dh = vec3f(b.x, 0., b.y);
@@ -713,7 +744,51 @@ fn splRing(P0: vec3f, R: f32, pa: f32, sd: f32, q: vec2f) -> SplO {
   let lod = SPL_KEEP * mix(.25, 1., ss(90., 25., dC));
   let G = 9.81;
   var P = vec3f(0.); var V = vec3f(0., 1., 0.); var sz = 0.; var typ = 0.; var al = 0.;
-  if (k < 320u) {
+  if (blw) {
+    // ---- (1.7) a whale's blow (SPL.blow): b = (the wind x, z (m/s), its length, its blowholes' height), c.y how high
+    // the cloud goes. The breath out is a jet: the mist shoots up, slowing, the higher the more it has spread (a bushy
+    // cloud wider at the top), drifts off on the wind (the higher, the more) and thins away in 2-5 s; with it a spray of
+    // drops thrown up and falling back. Only above the water ----
+    let sc = b.z / 13.; let Hb = c.y; let wnd = vec3f(b.x, 0., b.y); let B0 = C + vec3f(0., b.w, 0.);
+    let lb = SPL_KEEP * mix(.3, 1., ss(320., 50., dC));
+    if (g.cam.y <= 0.) { return o; }
+    if (k < 1400u) {
+      // the mist, in 40 clumps (so the cloud is lumpy, not smooth), each its own place in it: a narrow stem near the
+      // blowholes blooming into a bushy, rounded head (wider the higher, its top rounded, not flat); each clump shoots
+      // up and out, slowing, and swells and thins as it goes, the high ones carried furthest on the wind
+      if (h.x > lb) { return o; }
+      let ci = floor(h.y * 40.); let hc = splHash(vec3f(ci + 3.1, a.z * 1.9, 7.7)); let hd = splHash(vec3f(ci + 9.4, a.z * 3.7, 2.2));
+      let stem = ci < 8.;
+      let fc = select(.25 + .75 * pow(hc.x, .6), hc.x * .45, stem);                // (how high the clump goes: 0-1)
+      let ac = hc.z * TAU; let rx = vec3f(cos(ac), 0., sin(ac));
+      let rc = select(Hb * (.06 + .3 * fc * fc) * sqrt(hc.y), Hb * .03 * hc.y, stem); // (how far out: wider up high)
+      let cap = rc * rc / max(Hb * .35, .01) * .8;                                      // (the head's top rounded down at its edge)
+      let t0 = hd.x * .35 + fc * .1; let tt = age - t0;
+      let life = 2.2 + 2.6 * hd.y;
+      if (tt < 0. || tt > life) { return o; }
+      let go = 1. - exp(-tt * (2.4 + 1.2 * hd.z));
+      let Cc = B0 + rx * rc * go + vec3f(0., (Hb * fc - cap) * go - .06 * tt * tt, 0.) + wnd * tt * (.2 + .8 * fc);
+      // (each particle round its clump's middle, the clump swelling as it goes)
+      let rp = Hb * (.035 + .07 * fc) * (.6 + .9 * min(tt, 2.)) + .1 * sc;
+      let pv = (vec3f(h2.x, h2.y, h2.z) - .5) * 2.; let pl = length(pv);
+      P = Cc + pv / max(pl, .3) * pow(h3.x, .5) * rp;
+      if (P.y < .03) { return o; }
+      sz = (.12 + .2 * h3.y) * sc * (.6 + .7 * min(tt, 2.5)) * select(1., .55, stem); typ = 1.;
+      al = .12 * ss(0., .08, tt) * ss(life, life * .25, tt) * select(1., .8, stem) * (.7 + .6 * hd.z);
+    } else if (k < 1900u) {
+      if (h.x > lb) { return o; }
+      let t0 = h.z * .5; let tt = age - t0;
+      if (tt < 0.) { return o; }
+      let th = h.y * TAU; let rd = vec3f(cos(th), 0., sin(th));
+      let vu = sqrt(2. * G * Hb) * (.35 + .65 * h2.y);
+      let V0 = rd * (.3 + 1.6 * h2.x) * sqrt(sc) + wnd * .5 + vec3f(0., vu, 0.);
+      let dr = .9; let hx = (1. - exp(-dr * tt)) / dr;
+      P = B0 + rd * .12 * sc + vec3f(V0.x * hx, V0.y * tt - .5 * G * tt * tt, V0.z * hx);
+      V = vec3f(V0.x * exp(-dr * tt), V0.y - G * tt, V0.z * exp(-dr * tt));
+      if (P.y < 0.) { return o; }
+      sz = mix(.0012, .004, h3.z * h3.z) * sqrt(sc); typ = 0.; al = 1.;
+    } else { return o; }
+  } else if (k < 320u) {
     // ---- droplets ---- (thrown up by a body falling in; one coming out sheds its water from the body itself: vsDrag)
     if (!ent || h.x > lod * mix(.2, 1., amt)) { return o; }
     let th = h.y * TAU; var rd = vec3f(cos(th), 0., sin(th));

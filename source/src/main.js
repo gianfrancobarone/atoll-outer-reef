@@ -50,7 +50,7 @@ const tMap = tex(512, 512, 'rgba8unorm', TU.TEXTURE_BINDING | TU.COPY_DST);
 const tCloud = tex(CLW, CLH, HDR, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING);
 
 // the uniforms (struct G in shaders.js): 60 floats of camera, sun and settings, 8 of torch, 12 per big swimmer
-const SCO = 68 + BIGS.length * 12, DVO = SCO + 8, MTO = DVO + 8, WKO = MTO + 24, SPO = WKO + 196, BTO = SPO + 768, RLO = BTO + 48, DNO = RLO + 16, UBN = DNO + 260, UB = new Float32Array(UBN), UBS = new Float32Array(UBN); // SCO: the sardine school
+const SCO = 68 + BIGS.length * 12, DVO = SCO + 8, MTO = DVO + 8, WKO = MTO + 24, SPO = WKO + 248, BTO = SPO + 768, RLO = BTO + 48, DNO = RLO + 16, WHO = DNO + 260, UBN = WHO + 16, UB = new Float32Array(UBN), UBS = new Float32Array(UBN); // SCO: the sardine school
 const ubo = device.createBuffer({ size: UBN * 4, usage: BU.UNIFORM | BU.COPY_DST }), uboS = device.createBuffer({ size: UBN * 4, usage: BU.UNIFORM | BU.COPY_DST });
 const WT = new Float32Array(4), uboW = device.createBuffer({ size: 16, usage: BU.UNIFORM | BU.COPY_DST });
 
@@ -911,7 +911,7 @@ if (hasTS) {
 
 // ---------------------------------------------------------------- frame
 let hud = /[?&]stats=1/.test(location.search || ''), statsShow = () => {};
-let kf = 0, kb = 0, kl = 0, kr = 0, ku = 0, kd = 0, ks = 0, kw = 0, kbk = 0, mdx = 0, mdy = 0, lkx = 0, lky = 0, l2x = 0, l2y = 0, hN = 0, hMax = 0, hMin = 1e9, hPer = 1e9, hLate = 0, hTot = 0, tId = -1, tN = 0, tx0 = 0, ty0 = 0, tx = 0, ty = 0;
+let kf = 0, kb = 0, kl = 0, kr = 0, wf = 0, wb = 0, wl = 0, wr = 0, ku = 0, kd = 0, ks = 0, kw = 0, kbk = 0, mdx = 0, mdy = 0, lkx = 0, lky = 0, l2x = 0, l2y = 0, hN = 0, hMax = 0, hMin = 1e9, hPer = 1e9, hLate = 0, hTot = 0, tId = -1, tN = 0, tx0 = 0, ty0 = 0, tx = 0, ty = 0;
 // LOOK2: how quickly a turn of the mouse settles (per second: lower glides on longer); SWIM2: the same for the speed
 // when swimming without Shift (two stages of it, so about 2 s to get going or to glide to a stop). swx, swy, swz: that speed's
 // first stage
@@ -920,6 +920,10 @@ let kf = 0, kb = 0, kl = 0, kr = 0, ku = 0, kd = 0, ks = 0, kw = 0, kbk = 0, mdx
 // of the swim without Shift (7 m/s at 100%) and of a turn of the mouse. K picks an inertia, R a speed, + and - change it
 // by 10%, 0 puts it back to 100%; ADJ: the one picked (0 the light, as before)
 const TUNE = [100, 100, 100, 100], TUNEN = ['turn inertia', 'swim inertia', 'swim speed', 'turn speed'];
+// (1.6) CINE: cinema mode (Ctrl+G), for filming: the view turns through much slower stages (a slow ease in and out of
+// every turn, the hand's tremor filtered out) at half the mouse's speed, and you glide at a slow, steady 1.4 m/s (Shift:
+// 7 m/s) that eases in and out over a couple of seconds (scuba too: no kicks); the dials (K, R) still scale both
+let CINE = false;
 let LOOK2 = 11, SWIM2 = 2.2, ADJ = 0,   // (SWIM2: from full speed, half after ~0.8 s, near still after ~2 s: a diver's glide; was 6.5, ~0.6 s)
     swx = 0, swy = 0, swz = 0;
 const tuneText = () => `${ADJ === 0 ? '▸' : ' '}light ${(F[LITE] * 100).toFixed(0)}%     `
@@ -1024,7 +1028,8 @@ function slopeRocks() {
 // The passes of the big swimmers (BIGS in shaders.js). Per swimmer: on (0 no, 1 a pass of its own, 2 called up in
 // developer mode, 3 the marlin hunting round the sardines), start time, start x, z, heading x, z, weave phase, when
 // to try for the next pass, depth (0: its own), half the length of the pass, length of the animal, with a calf (whales),
-// girth (marlin)
+// girth (marlin); (1.7) whales: a series of breaths on this pass (1 / 0), where along it the first is (m), how many,
+// how far apart (m)
 // How hard a swimmer works its tail, from how fast its speed is changing: wider strokes as it speeds up (up to 1.6
 // times, mostly the strong first beats of a sprint), narrower as it slows (down to 0.6, nearly a glide), against what
 // is a hard push for its size (0.12 of its length per s², about 0.45 m/s² for a blacktip). ES: per swimmer, its speed
@@ -1041,7 +1046,7 @@ function effort(ES, i, v, L, dt) {
 }
 const phPack = (ph, e) => ph + 512 * Math.round(clamp(e - 0.6, 0, 1) * 63);
 const ESB = new Float64Array(BIGS.length * 4);
-const SWN = 13, SW = new Float64Array(BIGS.length * SWN), PH = new Float64Array(BIGS.length * 4), PHS = new Float64Array(BIGS.length), KS = new Float64Array(BIGS.length); // PH: last position, PHS: tail phase
+const SWN = 17, SW = new Float64Array(BIGS.length * SWN), PH = new Float64Array(BIGS.length * 4), PHS = new Float64Array(BIGS.length), KS = new Float64Array(BIGS.length); // PH: last position, PHS: tail phase
 const WHALE_I = BIGS.findIndex((b) => b[1] === 0 && b[11] < 0), GREY_I = BIGS.findIndex((b) => b[1] === 4); // (MARLIN_I is in shaders.js)
 // where leader i is at time t of its pass, into F[BX..BZ]
 function passAt(i, t) {
@@ -1056,11 +1061,56 @@ function passAt(i, t) {
     const ex = SW[o + 2] + SW[o + 4] * 2 * h, ez = SW[o + 3] + SW[o + 5] * 2 * h, rl = sqrt(ex * ex + ez * ez) || 1, f = e * e / (e + 30) * 0.8;
     F[BX] += ex / rl * f; F[BZ] += ez / rl * f; dv = e * e / (e + 40) * 0.45;
   }
-  const y = (SW[o + 8] || b[5]) + b[6] * sin(u * TAU + SW[o + 6]) - dv, sz = SW[o + 10] || b[0];
+  let y = (SW[o + 8] || b[5]) + b[6] * sin(u * TAU + SW[o + 6]) - dv; const sz = SW[o + 10] || b[0];
+  // (1.7) a whale's breaths (BRW below): up to just under the surface and back between them, then down to its depth
+  passE = 0;
+  if (b[1] === 0 && SW[o + 13]) { const B = brW(s, SW[o + 14], SW[o + 15], SW[o + 16], SW[o + 13] === 2); passE = B[0]; if (passE > 0) { const yt = 0.12 - 0.071 * sz; y = mix(y, yt - BRW.dip + BRW.dip * B[1], passE); } }
   // never into the floor: it keeps 5 m (and half its height) above it, following it down
   const cl = 5 + sz * 0.12;
   if (abs(F[BX]) < 150 && abs(F[BZ]) < 150) floorBelow(F[BX], y + cl, F[BZ]); else F[FLR] = sandH(F[BX], F[BZ]);
-  F[BY] = min(max(y, F[FLR] + cl), -1 - sz * 0.1);
+  F[BY] = min(max(y, F[FLR] + cl), passE > 0 ? 1 : -1 - sz * 0.1);
+}
+// (1.7) A whale's breathing. Real humpbacks breathe in a series, 3-5 blows 15-30 s apart, near the surface between them,
+// then dive for minutes: here a series of 2 or 3 on two passes in three (always when called up), about where the pass
+// comes nearest you. For each breath the whale rises in a gentle arc till its blowholes (.33 of its length ahead of its
+// middle, .071 above it) are 12 cm out of the water, and goes down again, rolling its back and fin out after them;
+// between breaths it stays dip m under (its blowholes), and before the first and after the last it eases from and back
+// to its depth over ru and rd m (no steeper than about 11 degrees). w: half of each breath's arc (m).
+// passE: how far into its breathing the last passAt found it (0 at its own depth .. 1 near the surface)
+const BRW = { dip: 2.6, w: 15, ru: 45, rd: 55 };
+let passE = 0;
+// at s m along: [how far into the breathing (0-1), how far up one breath's arc (0-1)]
+function brW(s, s0, n, sp, all) {
+  const s1 = s0 + (n - 1) * sp, W = BRW.w;
+  const e = (all ? 1 : sstep(s0 - W - BRW.ru, s0 - W, s)) * sstep(s1 + W + BRW.rd, s1 + W, s);
+  const k = clamp(Math.round((s - s0) / sp), 0, n - 1), d = abs(s - s0 - k * sp);
+  return [e, d < W ? (1 + cos(PI * d / W)) / 2 : 0];
+}
+// (developer mode, Shift + Z) the breathing whale, to watch and film it: a cow with her calf, called up as Z calls one,
+// but just under the surface the whole way across (brW's all: SW[o + 13] 2), breathing every 45 m (about 19 s), the
+// first 20 m into the pass (about 8 s after the call). Shift + Z again while it is on its way: a breath now (its next one
+// moved up to start at once, the rest following on as before), unless it is in the middle of one
+function breathWhale() {
+  const i = WHALE_I, o = i * SWN, b = BIGS[i];
+  if ((SW[o] === 1 || SW[o] === 2) && SW[o + 13] === 2) {
+    const s = (F[TIME] - SW[o + 1]) * b[3], W = BRW.w, sp = SW[o + 16];
+    if (s < SW[o + 14] + (SW[o + 15] - 1) * sp && brW(s, SW[o + 14], SW[o + 15], sp, true)[1] === 0) {
+      const s1 = SW[o + 14] + (SW[o + 15] - 1) * sp; SW[o + 14] = s + W + 1; SW[o + 15] = max(1, Math.floor((s1 - SW[o + 14]) / sp) + 1);
+      flashMsg('The whale: a breath now'); return;
+    }
+    if (s < 2 * SW[o + 9]) { flashMsg('The whale is mid-breath: try again in a moment'); return; }
+  }
+  callWhale(i); SW[o + 11] = 1; SW[o + 13] = 2; SW[o + 16] = 45; SW[o + 14] = 20;
+  SW[o + 15] = max(1, Math.floor((2 * SW[o + 9] - BRW.w - BRW.rd - 5 - 20) / 45) + 1);
+  flashMsg('The breathing whale (Shift + Z again: a breath now)');
+}
+// a pass's series: 2 or 3 breaths, 40-65 m apart (17-27 s at a whale's pace), the middle of it near the pass's middle
+// (where it comes nearest you), all of it within the pass
+function brSet(o, h, on) {
+  SW[o + 13] = on ? 1 : 0; if (!on) return;
+  const n = rnd() < 0.5 ? 2 : 3, sp = rr(40, 65), lo = BRW.ru + BRW.w + 5, hi = 2 * h - BRW.w - BRW.rd - 5 - (n - 1) * sp;
+  SW[o + 15] = n; SW[o + 16] = sp; SW[o + 14] = clamp(h - (n - 1) * sp / 2 + rr(-15, 15), lo, max(lo, hi));
+  if (hi < lo) SW[o + 13] = 0; // (too short a pass for it)
 }
 function startPass(i, t, x0, z0, dx, dz, h, y) {
   const o = i * SWN, b = BIGS[i];
@@ -1072,7 +1122,7 @@ function startPass(i, t, x0, z0, dx, dz, h, y) {
   // way at the default (bivSize); the marlin's girth 3%, the grey reef shark's 1.2 times, 6%, both times its vary. A new
   // seed for its looks (BSD), and the calf's with her)
   const bk = BIVB[b[1]], gz = () => 1 + bivK(bk) * gaussJS() * (b[1] === 4 ? 0.06 : 0.03); BSD[i] = rnd();
-  if (b[1] === 0) { SW[o + 11] = rnd() < 0.4 ? 1 : 0; SW[o + 10] = b[0] * (SW[o + 11] ? 1 : 14 / 13) * bivSize(bk); SW[o + 12] = 1; BIGS.forEach((f, j) => { if (f[11] === i) { BSD[j] = rnd(); BFS[j] = bivSize(bk); } }); }
+  if (b[1] === 0) { brSet(o, h, y ? true : rnd() < 2 / 3); SW[o + 11] = rnd() < 0.4 ? 1 : 0; SW[o + 10] = b[0] * (SW[o + 11] ? 1 : 14 / 13) * bivSize(bk); SW[o + 12] = 1; BIGS.forEach((f, j) => { if (f[11] === i) { BSD[j] = rnd(); BFS[j] = bivSize(bk); } }); }
   else if (b[1] === 4) { SW[o + 11] = 0; SW[o + 10] = b[0] * bivSize(bk); SW[o + 12] = 1.2 * gz(); }
   else { SW[o + 11] = 0; SW[o + 10] = b[0] * bivSize(bk); SW[o + 12] = gz(); }
 }
@@ -1433,7 +1483,7 @@ function swimmers() {
     const L = b[11] < 0 ? i : b[11], tl = t - b[14];
     if (!SW[L * SWN] || (SW[L * SWN] !== 3 && tl < SW[L * SWN + 1]) || (b[11] >= 0 && !SW[L * SWN + 11])) { // (a calf only with its mother)
       UB[o] = 1e6; UB[o + 1] = 0; UB[o + 2] = 1e6; UB[o + 3] = 0; UB[o + 4] = 1; UB[o + 5] = 0; UB[o + 6] = 0; UB[o + 7] = 0;
-      PH[i * 4 + 3] = 0;
+      PH[i * 4 + 3] = 0; BHY[i] = TLY[i] = -99;
       continue;
     }
     let tx, ty, tz;
@@ -1450,8 +1500,11 @@ function swimmers() {
       const k = (kx * tz - kz * tx) / hh / ((l1 + l2) * 0.5);
       KS[i] += (clamp(k, -0.5, 0.5) - KS[i]) * (1 - exp(-F[DT] * 2));
     }
-    const h = sqrt(tx * tx + tz * tz) || 1, x = F[BX] - tz / h * b[12], y = F[BY] + b[13], z = F[BZ] + tx / h * b[12];
     const sz = b[11] < 0 ? SW[L * SWN + 10] || b[0] : b[0] * BFS[i];
+    // (1.7: a calf breathes with its mother: as she nears the surface it comes down from 2 m above her to the depth that
+    // puts its own blowholes as far out as hers)
+    const pe = SW[L * SWN] === 3 ? 0 : passE, ab = b[11] >= 0 ? mix(b[13], 0.071 * ((SW[L * SWN + 10] || BIGS[L][0]) - sz), pe) : b[13];
+    const h = sqrt(tx * tx + tz * tz) || 1, x = F[BX] - tz / h * b[12], y = F[BY] + ab, z = F[BZ] + tx / h * b[12];
     // the tail's phase: a beat for every `stride` body lengths actually swum since the last frame
     const p = i * 4, dt = F[DT], mv = PH[p + 3] ? hypot(x - PH[p], y - PH[p + 1], z - PH[p + 2]) : 0;
     PH[p + 3] = 1; PH[p] = x; PH[p + 1] = y; PH[p + 2] = z;
@@ -1461,10 +1514,129 @@ function swimmers() {
     UB[o + 4] = tx; UB[o + 5] = ty; UB[o + 6] = tz; UB[o + 7] = SW[L * SWN] === 3 ? 0 : clamp(KS[i] * sz, -1.2, 1.2); // (w: the bend, curve() in shaders.js)
     // w: the marlin's and the grey reef shark's girth; a whale's strokes, a calf's smaller (60%)
     UB[o + 8] = b[1]; UB[o + 9] = phPack(PHS[i], ef); UB[o + 10] = BSD[i]; UB[o + 11] = b[1] ? SW[L * SWN + 12] || 1 : b[11] >= 0 ? 0.6 : 1;
+    if (b[1] === 0 && !stu) whaleBreath(i, x, y, z, tx, ty, tz, sz, pe, b[11] < 0, PHS[i], UB[o + 11] * ef);
     if (i === 0) {
       const dx = x - F[CX], dy = y - F[CY], dz = z - F[CZ], d = sqrt(dx * dx + dy * dy + dz * dz) || 1;
       F[WHD] = d; F[WHP] = (dx * F[RX] + dz * F[RZ]) / d;
     }
+  }
+}
+// (1.7) A whale breathing (its pass's series: passAt, brW; the studio's breathing swim): when its blowholes come out of
+// the water, its blow (High detail: SPL.blow, splash.js) and its sound, a big breath out heard 300 m off; half the
+// time, a little before, a burst of air let out under the water (Ultra: whaleBubbles); while any of its back is out,
+// its wake (trail 4, the cow's or the lone whale's): from the middle of the part that is out, as wide as it (wkS); and
+// as it rolls down again after a breath its flukes lift out of the water and go back in, each time with a splash
+// (SPL.emit, the 'fluke' outline). BHY: each one's blowholes' height last frame (-99: not about); TLY: its flukes'
+const WCF = [], ss1 = (a, b, x) => sstep(a, b, x); // (the flukes' trailing edge last frame, per whale: for its speed)
+const BHY = new Float64Array(BIGS.length).fill(-99), TLY = new Float64Array(BIGS.length).fill(-99), TLO = new Uint8Array(BIGS.length), WBB = new Float64Array(BIGS.length);
+const WIND = [-1.1, 0.35]; // (the trade wind, from the east, m/s: it carries the blow away)
+// (the white water along a whale's sides: the cow's or the lone whale's, as whaleBreath last found it, k fading it in and
+// out; into the uniform block each frame, whaleUB)
+const WHS = { k: 0, x: 0, z: 0, hx: 1, hz: 0, m0: 0, m1: 0, mb: 0, w: new Float32Array(8), t: -1 };
+function whaleUB() {
+  if (WHS.t !== F[TIME]) WHS.k *= exp(-F[DT] * 1.5); WHS.t = -1; // (no whale this frame: it fades)
+  UB[WHO] = WHS.x; UB[WHO + 1] = WHS.z; UB[WHO + 2] = WHS.hx; UB[WHO + 3] = WHS.hz;
+  UB[WHO + 4] = WHS.m0; UB[WHO + 5] = WHS.m1; UB[WHO + 6] = WHS.k > 0.01 && hypot(WHS.x - F[CX], WHS.z - F[CZ]) < 200 ? WHS.k : 0; UB[WHO + 7] = 0;
+  UB.set(WHS.w, WHO + 8);
+}
+// a table of [x, v] (HBK's top line, half width) at x, straight between its points
+const hbkAt = (T, x) => { if (x <= T[0][0]) return T[0][1]; for (let k = 1; k < T.length; k++) if (x <= T[k][0]) return mix(T[k - 1][1], T[k][1], (x - T[k - 1][0]) / (T[k][0] - T[k - 1][0])); return T[T.length - 1][1]; };
+function whaleBreath(i, x, y, z, tx, ty, tz, sz, pe, lead, ph, amp) {
+  const t = F[TIME], dt = F[DT], cp = hypot(tx, tz) || 1, hx = tx / cp, hz = tz / cp;
+  // a point mx along its body (model units, -.5 tail .. .5 snout), my above its axis: height, and where it is on the water
+  const up = (mx, my) => y + sz * (mx * ty + my * cp), ox = (mx, my) => (mx * cp - my * ty) * sz;
+  const bh = up(0.33, 0.071), was = BHY[i]; BHY[i] = bh;
+  const bx = x + hx * ox(0.33, 0.071), bz = z + hz * ox(0.33, 0.071);
+  const d = hypot(bx - F[CX], bh - F[CY], bz - F[CZ]);
+  if (was > -90 && pe > 0) {
+    if (was < 0 && bh >= 0) {
+      if (pSpl && d < 420) SPL.blow({ x: bx, y: bh, z: bz, len: sz, wind: WIND });
+      // (and a small splash as the head breaks the surface: the water pushed up and off it, along the head from the
+      // blowholes to the snout as it comes out, the shape of the head from above)
+      if (pSpl && d < 150) {
+        const vy = (bh - was) / max(dt, 1e-3), hl = 0.17 * sz;
+        SPL.emit({ kind: 'exit', x: bx, y: bh, z: bz, v: [hx * 2.4, clamp(vy, 0.6, 2), hz * 2.4], len: sz, width: 0.12 * sz, mass: 1.6 * sz * sz * sz,
+          flat: 0, species: 'whaleHead', section: 'top', heading: [hx, hz], first: true,
+          contact: { p0: [bx, bz], p1: [bx + hx * hl, bz + hz * hl], ts: max(0.4, hl / 2.4), w: 0.06 * sz } });
+      }
+      if (SPL.blowS && d < 300) SPL.blowS((1 - d / 300) ** 2 * min(1, sz / 13), F[CY] < 0, clamp((((bx - F[CX]) * F[RX] + (bz - F[CZ]) * F[RZ]) / max(d, 1)) * 0.8, -1, 1));
+    }
+    if (was < -2.5 && bh >= -2.5 && rnd() < 0.5) WBB[i] = t + 1.2;
+  }
+  if (t < WBB[i]) whaleBubbles(bx, bh, bz, sz, hx, hz);
+  // the flukes (their middle, .48 back, on the axis, beating up and down as the shaders beat them: bwave, its tail's phase
+  // ph and stroke amp): out and back in, each a splash the shape of the flukes from above, the bigger the faster they go
+  // through (High detail, within 150 m). 3 cm either way of the surface to count, so a fluke just touching it is no
+  // splash every frame
+  const bw = (0.003 + 0.05 * amp * Math.pow(sstep(0.1, -0.56, -0.48), 1.6)) * sin(ph - 0.48 * mix(5.5, 7.2, amp));
+  const fy = up(-0.48, 0) + bw * sz * cp, fw = TLY[i];
+  const cross = fw > -90 && (TLO[i] === 0 ? fy >= 0.03 : fy < -0.03);
+  TLY[i] = fy; if (fy >= 0.03) TLO[i] = 1; else if (fy < -0.03) TLO[i] = 0;
+  if (cross && pe > 0 && pSpl && dt > 0) {
+    const fx = x + hx * ox(-0.48, 0), fz = z + hz * ox(-0.48, 0);
+    if (hypot(fx - F[CX], fz - F[CZ]) < 150) {
+      // out and in alike: white water only where they cut the surface, a line across them tip to tip (the splash's line
+      // of contact across, its direction the span's), as deep as their chord; going in, a burst of the air they take
+      // under with them, just under the surface (depth: no trail of bubbles down a dive path, as a dolphin's: they go
+      // in gently)
+      const v0 = (fy - fw) / dt, out = fy >= 0, vy = (out ? 1 : -1) * max(abs(v0) * 1.5, 1.2), sx = -hz, sz2 = hx, hs = 0.17 * sz;
+      SPL.emit({ kind: out ? 'exit' : 'entry', x: fx, y: fy, z: fz, v: [sx * 0.3, vy, sz2 * 0.3], len: sz, width: 0.03 * sz, mass: 1.6 * sz * sz * sz,
+        flat: 0.25, species: 'fluke', section: 'top', heading: [hx, hz], first: true, lead: 0.02 * sz, tau: 0.6, depth: 0.5,
+        contact: { p0: [fx - sx * hs, fz - sz2 * hs], p1: [fx + sx * hs, fz + sz2 * hs], ts: 0.12, w: 0.035 * sz } });
+    }
+  }
+  // while they are out: water pouring off their trailing edge (and most at the tips and the notch), a curtain of threads
+  // pinching into drops (SPL.shed: High detail, within 80 m), each let go with a little of the edge's own speed
+  if (pSpl && fy > 0.02 && dt > 0 && pe > 0 && hypot(x - F[CX], z - F[CZ]) < 80 + sz) {
+    const sx = -hz, sz2 = hx, PF = WCF[i] || (WCF[i] = new Float64Array(26 * 3));
+    for (let k = 0; k < 26; k++) {
+      const c = k / 12.5 - 1, ac = abs(c), mx = -0.5 - 0.018 * ac + 0.012 * ss1(0.12, 0, ac);       // (swept back to the tips, notched in the middle)
+      const bwk = (0.003 + 0.05 * amp * Math.pow(sstep(0.1, -0.56, mx), 1.6)) * sin(ph + mx * mix(5.5, 7.2, amp));
+      const py = up(mx, bwk), o3 = k * 3, px = x + hx * ox(mx, bwk) + sx * c * 0.176 * sz, pz = z + hz * ox(mx, bwk) + sz2 * c * 0.176 * sz;
+      const vx = (px - PF[o3]) / dt, vy = (py - PF[o3 + 1]) / dt, vz = (pz - PF[o3 + 2]) / dt, ok = WCF[i].ok;
+      PF[o3] = px; PF[o3 + 1] = py; PF[o3 + 2] = pz;
+      if (py <= 0.01 || !ok) continue;
+      const rate = (33 + 60 * ss1(0.8, 1, ac) + 45 * ss1(0.12, 0, ac)) * min(1, sz / 13) * dt * (SPL.keep ?? 1);
+      for (let n = rate + rnd() | 0; n > 0; n--) {
+        const thr = rnd() < 0.6, r = (thr ? 0.006 + 0.008 * rnd() : 0.003 + 0.008 * rnd() ** 2) * Math.sqrt(sz / 4); // (streams a few cm thick)
+        SPL.shed(px + (rnd() - 0.5) * 0.06 * sz / 13, py - 0.02, pz + (rnd() - 0.5) * 0.06 * sz / 13,
+          [vx * 0.35 + (rnd() - 0.5) * 0.2, min(vy * 0.3, 0.3) - 0.2 * rnd(), vz * 0.35 + (rnd() - 0.5) * 0.2], r, thr ? 7 : 0);
+      }
+    }
+    WCF[i].ok = true;
+  } else if (WCF[i]) WCF[i].ok = false;
+  // the white water along its sides (whaleSide in shaders.js) and a narrow churned streak behind (trail 4): where along it
+  // its back is out (its top line, every 2.5% of its length; the flukes apart), and how wide it is where the water meets
+  // it (its cross-section an ellipse between its top and bottom lines, as wide as its half width table: cut by the water)
+  if (lead) {
+    const T = HBK.top, Bt = HBK.bot, Hw = HBK.hw, w = WK[4]; let top = -9, m0 = 9, m1 = -9;
+    for (let mx = -0.45; mx <= 0.5; mx += 0.025) { const h = up(mx, hbkAt(T, mx)); if (h > top) top = h; if (h > 0) { m0 = min(m0, mx); m1 = max(m1, mx); } }
+    const out = m1 >= m0 && pe > 0; WHS.t = F[TIME];
+    WHS.k += ((out ? 1 : 0) - WHS.k) * (1 - exp(-dt * (out ? 6 : 1.5)));
+    if (out) {
+      m0 -= 0.0125; m1 += 0.0125;
+      for (let k = 0; k < 8; k++) {
+        const mx = m0 + (m1 - m0) * k / 7, tp = hbkAt(T, mx), bt = hbkAt(Bt, mx), yc = (tp + bt) / 2, rv = (tp - bt) / 2;
+        const hwat = -(y + sz * mx * ty) / (sz * cp), e = (hwat - yc) / max(rv, 1e-4);
+        WHS.w[k] = abs(e) < 1 ? hbkAt(Hw, mx) * sz * sqrt(1 - e * e) : 0;
+      }
+      WHS.m0 = m0 * sz * cp; WHS.m1 = m1 * sz * cp; WHS.x = x; WHS.z = z; WHS.hx = hx; WHS.hz = hz; WHS.mb = m0;
+      w.sc = 1.4; w.until = t + 2.5;
+    }
+    const m = WHS.mb ?? 0, s = clamp(top / 0.25, 0, 1);
+    if (t < (w.until || 0)) wakeRec(4, x + hx * ox(m, 0), z + hz * ox(m, 0), pe > 0 ? s : 0);
+  }
+}
+// the air a whale lets out just under the surface (Ultra, with your own breath's bubbles): big ones, 1-4 cm, rising
+// fast, from its blowholes, within 50 m of you
+function whaleBubbles(x, y, z, sz, hx, hz) {
+  if (!ULT || !(F[DT] > 0) || hypot(x - F[CX], z - F[CZ]) > 50) return;
+  let n = F[DT] * 160 * min(1, sz / 13) + rnd(); n |= 0;
+  for (let k = 0; k < n && dbN < DBN; k++) {
+    const o = dbN++ * 10, r = 0.004 + 0.03 * rnd() ** 2.5, a = rnd() * TAU, q = rnd() * 0.4 * sz / 13;
+    DBS[o] = x + cos(a) * q - hx * rnd() * 0.5; DBS[o + 1] = y - 0.1; DBS[o + 2] = z + sin(a) * q - hz * rnd() * 0.5;
+    DBS[o + 3] = cos(a) * 0.3; DBS[o + 4] = 0.4 + 0.4 * rnd(); DBS[o + 5] = sin(a) * 0.3;
+    DBS[o + 6] = r; DBS[o + 7] = DBS[o + 1]; DBS[o + 8] = 0; DBS[o + 9] = rnd();
   }
 }
 // The torch: held below and right of the eye, aimed where the view will be in a moment (it follows the view a little
@@ -1519,7 +1691,7 @@ function render() {
   let uw = (cy + 0.15) / 0.3; uw = uw < 0 ? 0 : uw > 1 ? 1 : uw;
   opnE = opnE < 0 ? m[51] : opnE + (m[51] - opnE) * min(1, F[DT] / TSC / 2.5);
   m[56] = NIGHTX * EXPO * (0.6 + 0.4 * ek) * (1 + 0.9 * ed) * (UWL + (1 - UWL) * uw) * F[LITE] * (1 + (OPENX - 1) * opnE * (1 - uw)); m[57] = RAYS; m[58] = det;
-  torchAim(); swimmers(); blacktips(); jellies(); dolphins(); denFrame(F[DT]); deepUB(); if (stu) studioUB(); wakeUB();
+  torchAim(); swimmers(); blacktips(); jellies(); dolphins(); denFrame(F[DT]); deepUB(); if (stu) studioUB(); wakeUB(); whaleUB();
   // the reef fish: the big animals they shy from, then their swimming (REEF.inst sent once for the mirror and the scene)
   if (RFON) {
     REEF.setPreds(reefPreds(), PX); Q.writeBuffer(ibRFPB, 0, REEF.preds);
@@ -1752,7 +1924,7 @@ const tailOut = (y, L) => clamp((y + 0.13 * L) / (0.08 * L), 0, 1);
 // over the last 2.2 s, recorded every .2 s (x, z, when, how much of it was out), newest first; where it is now goes
 // in front of them each frame
 // (trails 2 and 3: the two breathing dolphins nearest you, dolphins())
-const WKN = 11, wkMk = () => ({ H: new Float32Array(WKN * 4), n: 0, t: -1e9, x: 0, z: 0, s: 0, on: false }), WK = [wkMk(), wkMk(), wkMk(), wkMk()];
+const WKN = 11, wkMk = () => ({ H: new Float32Array(WKN * 4), n: 0, t: -1e9, x: 0, z: 0, s: 0, on: false }), WK = [wkMk(), wkMk(), wkMk(), wkMk(), wkMk()]; // (1.7: trail 4, a whale breathing: whaleBreath)
 const wkReset = () => { for (const w of WK) w.n = 0; };
 function wakeRec(j, x, z, s) {
   const w = WK[j], H = w.H, t = F[TIME];
@@ -1769,13 +1941,14 @@ function wakeAt(j, x, z, tx, tz, L, ph, K, mx, s) {
 }
 const sharkWake = (x, y, z, tx, tz, L, ph, K) => { wakeAt(0, x, z, tx, tz, L, ph, K, 0.09, finOut(y, L)); wakeAt(1, x, z, tx, tz, L, ph, K, -0.45, tailOut(y, L)); };
 function wakeUB() {
-  for (let j = 0; j < 4; j++) {
+  for (let j = 0; j < 5; j++) {
     const w = WK[j], o = WKO + 4 + j * 48; let n = 0, any = w.s > 0;
     if (w.on) {
       UB[o] = w.x; UB[o + 1] = w.z; UB[o + 2] = F[TIME]; UB[o + 3] = w.s; n = 1;
       for (let k = 0; k < w.n; k++) { for (let c = 0; c < 4; c++) UB[o + 4 + k * 4 + c] = w.H[k * 4 + c]; if (w.H[k * 4 + 3] > 0) any = true; n++; }
     }
-    UB[WKO + j] = any && hypot(w.x - F[CX], w.z - F[CZ]) < 150 ? n : 0; w.on = false;
+    UB[j < 4 ? WKO + j : WKO + 244] = any && hypot(w.x - F[CX], w.z - F[CZ]) < 150 ? n : 0; w.on = false;
+    if (j === 4) UB[WKO + 245] = w.sc || 1; // (its size: g.wk[61].y)
   }
 }
 {
@@ -2156,7 +2329,7 @@ function diverBubbles(dt) {
   // rising: each settles to its own speed (bigger, faster: 0.15-0.35 m/s) in a quarter of a second, wobbling
   const kv = 1 - exp(-dt / 0.25);
   for (let i = 0; i < dbN; i++) {
-    const o = i * 10, r = DBS[o + 6], up = min(0.35, 0.12 + 12 * r);
+    const o = i * 10, r = DBS[o + 6], up = r > 0.006 ? min(1, 0.35 + 25 * (r - 0.006)) : min(0.35, 0.12 + 12 * r); // (1.7: a whale's big ones up to 1 m/s)
     DBS[o + 3] -= DBS[o + 3] * kv; DBS[o + 4] += (up - DBS[o + 4]) * kv; DBS[o + 5] -= DBS[o + 5] * kv;
     DBS[o] += DBS[o + 3] * dt; DBS[o + 1] += DBS[o + 4] * dt; DBS[o + 2] += DBS[o + 5] * dt; DBS[o + 8] += dt;
     const dx = DBS[o] - F[CX], dz = DBS[o + 2] - F[CZ];
@@ -2713,18 +2886,22 @@ let stReef = -1, stAnim = 'cruise'; // (stAnim: how it swims, the studio's viewe
 const stRI = { species: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, L: 0.2, anim: 'cruise', speed: 1 };
 const reefL = (k) => { const b = REEF_SPECIES[k].beh; return (b.size[0] + b.size[1]) / 2; };
 const stS = () => (stReef >= 0 ? [REEF_SPECIES[stReef].name, 99, reefL(stReef), 0.8, 0.35] : STU[stK]);
-const studioReef = (k) => { if (stDol) { stDol = false; SOLO.on = false; } stSurf = stTop = false; stReef = k; const L = reefL(k); stD = L * 2.4 + 0.25; F[DEVT] = 1; };
+const studioReef = (k) => { if (stDol) { stDol = false; SOLO.on = false; } stSurf = stTop = stWh = false; stReef = k; const L = reefL(k); stD = L * 2.4 + 0.25; F[DEVT] = 1; };
+// (1.7) U with the humpback: its breathing swim, to watch the breaths close up (stWh): straight on at its pace, just under
+// the surface (its blowholes 2.6 m down), a breath every 45 m (19 s) by itself, or (N) only when told, Z a breath now;
+// the camera following it. stWs: metres swum, stWpk: where its next breath peaks (1e9: none due)
+let stWh = false, stWs = 0, stWpk = 1e9, stWman = false;
 let stDol = false, stSurf = false, stTop = false, stA = 0, stSX = 0, stSY = 0, stSZ = 0, stTx = 1, stTy = 0, stTz = 0;
 const STR = 20;
 const studioPick = (k) => {
   stReef = -1;
   if (k === 5) { if (!NDL) return; stSurf = stTop = false; stDol = true; dolphinLeap(stX, stZ); SOLO.man = true; SOLO.line = true; Object.assign(SOLO.d, { x: stX - 20, z: stZ, hx: 1, hz: 0, jNext: 1e9 }); stD = 12; stPit = 0.12; wkReset(); F[DEVT] = 1; return; }
   if (stDol) { stDol = false; SOLO.on = false; }
-  if (k !== 2) stSurf = stTop = false; stK = k; const L = STU[k][2]; stD = L * 1.5 + 0.8; F[DEVT] = 1;
+  if (k !== 2) stSurf = stTop = false; if (k !== 0) stWh = false; stK = k; const L = STU[k][2]; stD = L * 1.5 + 0.8; F[DEVT] = 1;
 };
 function studioOn(on) {
   ADJ = 0; // (+ and - are the light's in the studio: its K and R are its own)
-  stu = on; stSurf = stTop = false; if (stDol) { stDol = false; SOLO.on = false; } wkReset();
+  stu = on; stSurf = stTop = stWh = false; if (stDol) { stDol = false; SOLO.on = false; } wkReset();
   if (on) {
     stX = 700; stY = -12; stZ = 0; stOff = stPX = stPY = stPZ = 0;
     studioPick(stK);
@@ -2737,7 +2914,7 @@ function studioOn(on) {
 // each frame, after the swim: the camera on its sphere round the creature, the creature's own swim in place
 function studio(dt) {
   const s = stS(), L = s[2];
-  stYaw += (kr - kl) * dt * 1.2; stPit += (kf - kb) * dt * 0.8; stPit = stPit < -1.45 ? -1.45 : stPit > 1.45 ? 1.45 : stPit;
+  stYaw += ((kr || wr) - (kl || wl)) * dt * 1.2; stPit += (kf - kb) * dt * 0.8; stPit = stPit < -1.45 ? -1.45 : stPit > 1.45 ? 1.45 : stPit;
   stY += (ku - kd) * dt * (ks ? 12 : stY > -3 ? 0.5 : 3); // (slowly near the surface, for the waterline)
   floorBelow(stX, stY, stZ); const lo = F[FLR] + L * 0.35 + 0.4, hi = L * 0.2; stY = stY < lo ? lo : stY > hi ? hi : stY; // (E takes it up through the surface and out of the water, to look at the waterline)
   const ds = F[DT]; // (the creature's own motion on the game's clock: slowed by Y)
@@ -2752,6 +2929,16 @@ function studio(dt) {
     stSX = stX + STR * cos(a); stSY = -3 + dy * w; stSZ = stZ + STR * sin(a);
     stTx = -sin(a) * cq; stTy = sin(pit); stTz = cos(a) * cq;
     sharkWake(stSX, stSY, stSZ, stTx, stTz, L, stPh, -L / STR);
+    tx = stSX; ty = stSY; tz = stSZ;
+  } else if (stWh) {
+    // (the breathing swim: its depth as a pass's breathing has it (BRW), each breath an arc up till its blowholes are
+    // out; its pitch from the slope of that)
+    if (stSwim) stWs += s[4] * ds;
+    if (stWs > stWpk + BRW.w) stWpk = stWman ? 1e9 : stWpk + 45;
+    const yAt = (q) => { const dd = abs(q - stWpk); return 0.12 - 0.071 * L - BRW.dip + BRW.dip * (dd < BRW.w ? (1 + cos(PI * dd / BRW.w)) / 2 : 0); };
+    const wy = yAt(stWs), pit = Math.atan((yAt(stWs + 1) - yAt(stWs - 1)) / 2), cq = cos(pit);
+    stSX = stX - 60 + stWs; stSY = wy; stSZ = stZ; stTx = cq; stTy = sin(pit); stTz = 0;
+    whaleBreath(0, stSX, stSY, stSZ, stTx, stTy, stTz, L, 1, true, stPh, 1);
     tx = stSX; ty = stSY; tz = stSZ;
   } else if (stDol) { tx = SOLO.p[0]; ty = SOLO.p[1]; tz = SOLO.p[2]; } // (following the dolphin)
   else if (stK === 2 || stK === 4) sharkWake(stX + stOff, stY, stZ, 1, 0, L, stPh, 0); // (a shark brought up to the surface leaves a wake as W / S swim it)
@@ -2769,6 +2956,7 @@ function studioUB() {
   const s = stS();
   UB[68] = stX + stOff; UB[69] = stY; UB[70] = stZ; UB[71] = s[2]; UB[72] = 1; UB[73] = 0; UB[74] = 0; UB[75] = 0;
   if (stSurf) { UB[68] = stSX; UB[69] = stSY; UB[70] = stSZ; UB[72] = stTx; UB[73] = stTy; UB[74] = stTz; UB[75] = -s[2] / STR; } // (the circle's bend)
+  if (stWh) { UB[68] = stSX; UB[69] = stSY; UB[70] = stSZ; UB[72] = stTx; UB[73] = stTy; UB[74] = stTz; UB[75] = 0; } // (the humpback's breathing swim)
   UB[76] = s[1]; UB[77] = phPack(stPh, 1); UB[78] = 0.37; UB[79] = s[1] === 4 ? 1.2 : 1;
   if (stDol || stReef >= 0 || stK === 7 || stK === 8) UB[71] = 0; // (the dolphin alone; a reef fish alone; the sardine and the moray, drawn on their own)
 }
@@ -2782,6 +2970,12 @@ canvas.addEventListener('wheel', (e) => { if (!stu) return; e.preventDefault(); 
 // ---------------------------------------------------------------- developer mode (Ctrl+D)
 let dev = false, TSC = 1;
 // (1.6) the view, as a line to paste (where you are, and a point 5 m ahead), and copying it (Ctrl+C in developer mode)
+// (1.6) a short message at the top of the screen, gone after 2 s
+let flashEl = null, flashT = 0;
+const flashMsg = (t) => {
+  if (!flashEl) { flashEl = document.createElement('div'); flashEl.style.cssText = 'position:fixed;top:14px;left:50%;transform:translateX(-50%);padding:6px 14px;border-radius:6px;background:rgba(0,20,30,.7);color:#dff;font:13px system-ui,sans-serif;pointer-events:none;z-index:50;transition:opacity .4s'; document.body.append(flashEl); }
+  flashEl.textContent = t; flashEl.style.opacity = '1'; clearTimeout(flashT); flashT = setTimeout(() => { flashEl.style.opacity = '0'; }, 2000);
+};
 const viewLine = () => `[${[F[CX], F[CY], F[CZ], F[CX] + sin(F[YAW]) * cos(F[PIT]) * 5, F[CY] + sin(F[PIT]) * 5, F[CZ] - cos(F[YAW]) * cos(F[PIT]) * 5].map((v) => v.toFixed(2)).join(', ')}]`;
 let copied = -1;
 const copyView = () => {
@@ -2802,12 +2996,13 @@ const devPanel = () => {
       + `1  humpback     2  marlin     3  blacktip     4  dragonfish     5  grey reef shark     6  dolphin\n`
       + `+ / -  light     0  light back to normal     T  torch     I  leave the studio     Ctrl+D  hide this`;
     if (stDol) return;
-    dv.textContent = `STUDIO  ·  ${s[0]}, ${s[2]} m long  ·  ${stSurf ? sf : `${stY > 0 ? `${stY.toFixed(2)} m above the surface` : `${(-stY).toFixed(2)} m down`}, the bottom ${(stY - F[FLR]).toFixed(1)} m below it${stK === 2 || stK === 4 ? `, fin ${(finOut(stY, s[2]) * 100).toFixed(0)}% out` : ''}`}  ·  ${stSwim ? 'swimming' : 'still'}${spd}\n`
+    dv.textContent = `STUDIO  ·  ${s[0]}, ${s[2]} m long  ·  ${stSurf ? sf : stWh ? `breathing swim: blowholes ${BHY[0] > -90 ? (BHY[0] >= 0 ? `${BHY[0].toFixed(2)} m out` : `${(-BHY[0]).toFixed(2)} m down`) : ''}, flukes ${TLY[0] > -90 ? (TLY[0] >= 0 ? `${TLY[0].toFixed(2)} m out` : `${(-TLY[0]).toFixed(2)} m down`) : ''}` : `${stY > 0 ? `${stY.toFixed(2)} m above the surface` : `${(-stY).toFixed(2)} m down`}, the bottom ${(stY - F[FLR]).toFixed(1)} m below it${stK === 2 || stK === 4 ? `, fin ${(finOut(stY, s[2]) * 100).toFixed(0)}% out` : ''}`}  ·  ${stSwim ? 'swimming' : 'still'}${spd}\n`
       + `light x${F[LITE].toFixed(2)}  ·  camera ${stD.toFixed(1)} m away\n\n`
       + `drag  turn round it     wheel  closer / farther     arrows  turn round it too\n`
       + `Q / E  deeper / shallower, up through the surface (Shift: faster)     W / S  swim it forward / back (Shift: faster)     R  back to the middle\n`
       + `J / K / L  splash sounds: dive in / big landing / breaking out (Shift: heard under the water)     Y  slow motion: 1/2, 1/4, 1/8, normal\n`
-      + `Space  ${stSwim ? 'hold it still' : 'let it swim'}     U  ${!stSurf ? 'surface swim (blacktip): round a circle with its fin out all the way' : stTop ? 'surface swim rising and diving, as in the lagoon' : 'back to swimming in place'}\n`
+      + `Space  ${stSwim ? 'hold it still' : 'let it swim'}     U  ${stK === 0 ? (stWh ? 'back to swimming in place' : 'breathing swim: just under the surface, breathing') : !stSurf ? 'surface swim (blacktip): round a circle with its fin out all the way' : stTop ? 'surface swim rising and diving, as in the lagoon' : 'back to swimming in place'}\n`
+      + (stWh ? `Z  a breath now     N  ${stWman ? 'breathe by itself, every 19 s' : 'breathe only when told'}     (next breath: ${stWpk > 1e8 ? 'when told' : `in ${max(0, (stWpk - BRW.w - stWs) / s[4]).toFixed(0)} s`})\n` : '')
       + `1  humpback     2  marlin     3  blacktip     4  dragonfish     5  grey reef shark     6  dolphin${NDL ? ', leaping' : ' (High detail only)'}\n`
       + `+ / -  light     0  light back to normal     T  torch     I  leave the studio     Ctrl+D  hide this`;
     return;
@@ -2815,6 +3010,7 @@ const devPanel = () => {
   const rock = floorBelow(F[CX], F[CY], F[CZ]), fl = -F[FLR], dp = -F[CY], deepHere = sandH(F[CX], F[CZ]) <= -100;
   let s = `DEVELOPER MODE  ·  Ctrl+D to close\n\n`
     + `depth        ${dp.toFixed(1)} m\n`
+    + `cinema       ${CINE ? 'on' : 'off'}  (Ctrl+G)\n`
     + `view         ${viewLine()}  (where you are, and a point 5 m ahead: Ctrl+C copies it${copied > F[TIME] ? '  ·  copied' : ''})\n`
     + `floor here   ${fl.toFixed(1)} m (${rock ? 'the reef' : 'sand'}), ${(fl - dp).toFixed(1)} m below you\n`
     + `from centre  ${hypot(F[CX], F[CZ]).toFixed(0)} m  ·  ${deepHere ? 'deep water: whales and marlin pass here' : 'too shallow for whales and marlin (they need 100 m)'}\n`
@@ -2872,16 +3068,21 @@ function frame(now) {
     // mouse look through two cascaded low-pass stages: a quick one that takes out the jitter of the mouse's counts, then
     // a slower one (LOOK2) that lets each turn glide to a stop, slowing down at the end instead of halting dead (the
     // camera's 'slerp'). A finger on a phone keeps both quick: the view should stay under it.
-    const kq = 1 - exp(-dt * 30), kq2 = tId >= 0 ? kq : 1 - exp(-dt * LOOK2 * 100 / TUNE[0]), ts = 0.0022 * TUNE[3] / 100; lkx += mdx * ts; lky += mdy * ts; mdx = 0; mdy = 0;
+    const cin = CINE && tId < 0, kq = 1 - exp(-dt * (cin ? 5 : 30)), kq2 = tId >= 0 ? kq : 1 - exp(-dt * (cin ? 1.6 : LOOK2) * 100 / TUNE[0]), ts = 0.0022 * TUNE[3] / 100 * (cin ? 0.45 : 1); lkx += mdx * ts; lky += mdy * ts; mdx = 0; mdy = 0;
     const ax = lkx * kq, ay = lky * kq; lkx -= ax; lky -= ay; l2x += ax; l2y += ay;
     const dyw = l2x * kq2, dpt = l2y * kq2; l2x -= dyw; l2y -= dpt;
     const yaw = F[YAW] + dyw; let pitch = F[PIT] - dpt;
     // at the top or bottom of the pitch, what is still to come that way is dropped: kept, it would have to be undone
     // before a turn back took effect
     if (pitch < -1.55 || pitch > 1.55) { pitch = pitch < 0 ? -1.55 : 1.55; if ((l2y < 0) === (pitch > 0)) l2y = 0; if ((lky < 0) === (pitch > 0)) lky = 0; }
-    const fast = !snork && (ks || tN > 1), sp = fast ? 26 : 7 * TUNE[2] / 100, k = 1 - exp(-dt * 4.5), mf = tId >= 0 ? 0.7 : kf - kb, mr = kr - kl, mu = ku - kd, cp = cos(pitch), sy = sin(yaw), cw = cos(yaw);
+    const fast = !snork && (ks || tN > 1), sp = fast ? 26 : 7 * TUNE[2] / 100, k = 1 - exp(-dt * 4.5), mf = tId >= 0 ? 0.7 : (kf || wf) - (kb || wb), mr = (kr || wr) - (kl || wl), mu = ku - kd, cp = cos(pitch), sy = sin(yaw), cw = cos(yaw);
     let vx, vy, vz;
-    if (snork) {
+    if (cin) {
+      // cinema mode: the cruise's two easing stages, slower, to a slow steady speed (no Shift, no kicks)
+      const k2 = 1 - exp(-dt * 0.8 * 100 / TUNE[1]), sc = (ks || tN > 1 ? 7 : 1.4) * TUNE[2] / 100; // (Shift: 7 m/s, to move between spots, eased the same)
+      swx += ((sy * cp * mf + cw * mr) * sc - swx) * k2; swy += ((sin(pitch) * mf + mu) * sc - swy) * k2; swz += ((-cw * cp * mf + sy * mr) * sc - swz) * k2;
+      vx = F[VX] + (swx - F[VX]) * k2; vy = F[VY] + (swy - F[VY]) * k2; vz = F[VZ] + (swz - F[VZ]) * k2;
+    } else if (snork) {
       // scuba: the fins' push towards where you steer (pulsing with each kick), the water's drag against your speed
       let wx = sy * cp * mf + cw * mr, wy = sin(pitch) * mf + mu, wz = -cw * cp * mf + sy * mr; const wl = sqrt(wx * wx + wy * wy + wz * wz);
       if (wl > 1) { wx /= wl; wy /= wl; wz /= wl; }
@@ -2933,7 +3134,8 @@ const key = (e, v) => {
   switch (e.code) {
     case 'ArrowUp': kf = v; e.preventDefault(); break; case 'ArrowDown': kb = v; e.preventDefault(); break; case 'ArrowLeft': kl = v; e.preventDefault(); break; case 'ArrowRight': kr = v; e.preventDefault(); break;
     case 'KeyE': ku = v; break; case 'KeyQ': kd = v; break; case 'ShiftLeft': case 'ShiftRight': ks = v; break;
-    case 'KeyW': kw = v; break; case 'KeyS': kbk = v; break; // (the studio's: swim the creature forward, back)
+    // (1.7) W A S D swim too, as the arrows do (in the studio W and S swim the creature forward and back instead)
+    case 'KeyW': kw = v; wf = v; break; case 'KeyS': kbk = v; wb = v; break; case 'KeyA': wl = v; break; case 'KeyD': wr = v; break;
     default: if (v && !e.repeat) {
       if (e.code === 'KeyH') { hud = !hud; hTot = 0; hPer = 1e9; info.textContent = ''; statsShow(); }
       else if (e.code === 'KeyM') mute();
@@ -2952,6 +3154,10 @@ const key = (e, v) => {
       // (the splash sounds, to listen to: J a dive in, K a big landing on the flank, L breaking out of the water; as heard
       // above the water, with Shift from under it)
       else if (stu && (e.code === 'KeyJ' || e.code === 'KeyK' || e.code === 'KeyL')) { sound(); if (SPL.snd) SPL.snd(e.code !== 'KeyL', 1, e.code === 'KeyK' ? 0.9 : 0, ks); }
+      else if (stu && stWh && e.code === 'KeyZ') { if (abs(stWs - stWpk) >= BRW.w) stWpk = stWs + BRW.w + 1; F[DEVT] = 1; } // (1.7: the humpback, a breath now)
+      else if (stu && stWh && e.code === 'KeyN') { stWman = !stWman; if (!stWman && stWpk > 1e8) stWpk = stWs + BRW.w + 1; F[DEVT] = 1; }
+      else if (stu && e.code === 'KeyU' && stK === 0 && stReef < 0 && !stDol) { // (1.7: U with the humpback: its breathing swim, on and off)
+        stWh = !stWh; stWs = 0; stWpk = stWman ? 1e9 : 20; BHY[0] = TLY[0] = -99; wkReset(); F[DEVT] = 1; }
       else if (stu && e.code === 'KeyU') { // (U: fin out all the way round, then rising and diving, then off)
         if (!stSurf) { studioPick(2); stSurf = stTop = true; } else if (stTop) stTop = false; else stSurf = false;
         stA = 0; wkReset(); F[DEVT] = 1; }
@@ -2968,13 +3174,13 @@ const key = (e, v) => {
       else if (e.code === 'KeyI') studioOn(!stu);
       else if (e.code === 'Digit9') sprintNear(); // (the nearest blacktip sprints now: to watch its tail)
       else if (e.code === 'KeyP') { SPLIT = !SPLIT; TS2.fill(0); TSN2[0] = 0; statsShow(); }
-      else if (e.code === 'KeyZ') callPass(WHALE_I);
+      else if (e.code === 'KeyZ') { if (ks) breathWhale(); else callPass(WHALE_I); } // (1.7: Shift + Z the breathing whale)
       else if (e.code === 'KeyG') callPass(GREY_I);
       else if (e.code === 'KeyX') callPass(MARLIN_I);
       else if (e.code === 'KeyC') sendAway();
       else if (e.code === 'KeyV') newSchool(true);
       else if (e.code === 'KeyL') callDeep(false);
-      else if (e.code === 'KeyA') callDeep(true);
+      else if (e.code === 'KeyU') callDeep(true); // (1.7: was A, now a swim key)
       else if (e.code === 'KeyF') callSurf();
       else if (e.code === 'KeyB') callDolphins();
       else if (e.code === 'KeyN') callDolphinHunt();
@@ -2998,11 +3204,12 @@ canvas.addEventListener('mousedown', (e) => { if (e.button === 2 && !menu) { sou
 addEventListener('keydown', (e) => {
   if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable]')) return; // (typing in a panel: not a game key)
   if (e.ctrlKey && e.code === 'KeyD') { e.preventDefault(); if (!e.repeat) devT(); return; } // developer mode (not a bookmark)
+  if (e.ctrlKey && e.code === 'KeyG') { e.preventDefault(); if (!e.repeat) { CINE = !CINE; flashMsg(CINE ? 'Cinema mode: on (Ctrl+G)' : 'Cinema mode: off'); } return; } // (1.6) cinema mode (not find)
   if (dev && e.ctrlKey && e.code === 'KeyC' && !String(getSelection())) { e.preventDefault(); copyView(); return; } // (1.6) the view line, copied
   if (menu && e.code !== 'KeyH' && e.code !== 'KeyM') return; sound(); key(e, 1);
 });
 addEventListener('keyup', (e) => key(e, 0));
-const release = () => { kf = kb = kl = kr = ku = kd = ks = 0; tId = -1; tN = 0; };
+const release = () => { kf = kb = kl = kr = wf = wb = wl = wr = ku = kd = ks = kw = kbk = 0; tId = -1; tN = 0; };
 const capture = () => { sound(); const p = canvas.requestPointerLock({ unadjustedMovement: true }); if (p && p.catch) p.catch(() => canvas.requestPointerLock()).catch(() => 0); };
 canvas.addEventListener('click', () => { if (!stu) capture(); });
 addEventListener('mousemove', (e) => { if (document.pointerLockElement === canvas) { mdx += e.movementX; mdy += e.movementY; } });

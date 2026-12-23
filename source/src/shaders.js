@@ -314,7 +314,7 @@ const S_G = /*wgsl*/`
 // sc0: the sardine school's centre and radius (0: none), sc1: its seed; dv0, dv1: a lanternfish shoal and a dragonfish
 // called up in developer mode (w > 0: there); mt: where the hunting marlin is and was 0.6, 1.2 ... 3 s ago (w: how
 // hard the sardines still shy from that spot)
-struct G { vp: mat4x4f, sm: mat4x4f, cam: vec4f, right: vec4f, up: vec4f, fwd: vec4f, sun: vec4f, res: vec4f, mis: vec4f, tp: vec4f, td: vec4f, bg: array<vec4f, ${BIGS.length * 3}>, sc0: vec4f, sc1: vec4f, dv0: vec4f, dv1: vec4f, mt: array<vec4f, 6>, wk: array<vec4f, 49>, sp: array<vec4f, 192>, bt: array<vec4f, 12>, rl: array<vec4f, 4>, dn: array<vec4f, 65> }; // (sp: the live splashes, splash.js)
+struct G { vp: mat4x4f, sm: mat4x4f, cam: vec4f, right: vec4f, up: vec4f, fwd: vec4f, sun: vec4f, res: vec4f, mis: vec4f, tp: vec4f, td: vec4f, bg: array<vec4f, ${BIGS.length * 3}>, sc0: vec4f, sc1: vec4f, dv0: vec4f, dv1: vec4f, mt: array<vec4f, 6>, wk: array<vec4f, 62>, sp: array<vec4f, 192>, bt: array<vec4f, 12>, rl: array<vec4f, 4>, dn: array<vec4f, 65>, wh: array<vec4f, 4> }; // (sp: the live splashes, splash.js)
 // the lagoon's water (z = 0; the open ocean's at z = 1 in sg(), PCOL, KDZ). SIG: how fast the view is hazed, per
 // colour; WCOL: the haze's colour. Clearer and bluer than it was (.058, .0235, .0195 and .16, .58, .90: a milky teal-
 // green veil even at 10-15 m): half of a thing's blue is now replaced by haze at ~50 m (was ~35), its green at ~37 m
@@ -2122,8 +2122,8 @@ fn sky(rd: vec3f) -> vec3f {
 // about 20 degrees either side (at .7 m/s: .25 m a second), a churned scar down the middle, a splash round it, all
 // gone in about 2 s, and small ripples running out from the arms. sc: its size (the tail's trail is smaller).
 // Returns (foam, the ripples' slope x, z).
-fn trail(p: vec2f, b: i32, n: i32, sc: f32) -> vec3f {
-  if (n < 2 || distance(p, g.wk[b].xy) > 5.) { return vec3f(0.); }
+fn trail(p: vec2f, b: i32, n: i32, sc: f32, ak: f32) -> vec3f {   // (ak: how strong its arms are; 1.7: a whale's streak has next to none)
+  if (n < 2 || distance(p, g.wk[b].xy) > 5. * max(sc, 1.)) { return vec3f(0.); }
   let t = g.cam.w;
   var bd = 1e9; var bh = 0.; var bk = b; var bq = vec2f(0.);
   for (var k = b; k < b + n - 1; k++) {
@@ -2146,7 +2146,7 @@ fn trail(p: vec2f, b: i32, n: i32, sc: f32) -> vec3f {
   let arm = ss((.07 + .05 * a) * sc, 0., abs(x)) * fade;
   let scar = ss(w * .75, 0., bd) * exp(-a * 2.75) * .55 * cap;
   let nz = textureSampleLevel(tD, sR, p * .8 + t * .02, 0.).a;
-  var foam = max(arm, scar) * s * (.45 + nz);
+  var foam = max(arm * ak, scar * mix(1.6, 1., ak)) * s * (.45 + nz);
   // the splash where it cuts the water: a ring of white round it, churning
   let df = distance(p, g.wk[b].xy);
   foam += ss(.34 * sc, .1 * sc, df) * ss(.0, .06 * sc, df) * g.wk[b].w * (.75 + .25 * sin(t * 13. + df * 40. / sc));
@@ -2154,12 +2154,42 @@ fn trail(p: vec2f, b: i32, n: i32, sc: f32) -> vec3f {
   let rip = cos(x * 30. / sc - a * 7.) * ss(.6 * sc, 0., abs(x)) * fade * s;
   return vec3f(sat(foam), dir * rip * .35);
 }
-// (four trails: the blacktip's fin and tail, then two dolphins breathing, from g.wk[25] and g.wk[37])
+// (four trails: the blacktip's fin and tail, then two dolphins breathing, from g.wk[25] and g.wk[37]; and (1.7) a
+// whale's back rolling out as it breathes, from g.wk[49], its count and size in g.wk[61])
 fn wake(p: vec2f) -> vec3f {
-  let f = trail(p, 1, i32(g.wk[0].x), 1.); let tl = trail(p, 13, i32(g.wk[0].y), .5);
-  let d1 = trail(p, 25, i32(g.wk[0].z), .8); let d2 = trail(p, 37, i32(g.wk[0].w), .8);
+  let f = trail(p, 1, i32(g.wk[0].x), 1., 1.); let tl = trail(p, 13, i32(g.wk[0].y), .5, 1.);
+  let d1 = trail(p, 25, i32(g.wk[0].z), .8, 1.); let d2 = trail(p, 37, i32(g.wk[0].w), .8, 1.);
+  let wh = trail(p, 49, i32(g.wk[61].x), g.wk[61].y, .1);
+  let ws = whaleSide(p);
   let sp = splSurf(p); // (and the splashes' foam and impact waves, splash.js)
-  return vec3f(max(max(max(f.x, tl.x), max(d1.x, d2.x)), sp.x), f.yz + tl.yz + d1.yz + d2.yz + sp.yz);
+  return vec3f(max(max(max(f.x, tl.x), max(max(d1.x, d2.x), max(wh.x, ws))), sp.x), f.yz + tl.yz + d1.yz + d2.yz + wh.yz + sp.yz);
+}
+// (1.7) The white water along a whale's sides while its back is out (main.js, whaleSurf): g.wh[0] = (its middle x, z,
+// heading x, z), [1] = (where the part out of the water begins and ends along it, m from its middle; how strong; -),
+// [2], [3]: the body's half width where the water meets it, at 8 points evenly from that beginning to that end. A thin,
+// ragged, broken band of white just outside that line (as the photographs from above and the side: a few tens of cm,
+// in patches, not a glow), brightest at the front, where the head throws it, and where the body is widest, round at
+// the ends; on still water, the body sliding through it
+fn whW(k: u32) -> f32 { return g.wh[2u + k / 4u][k % 4u]; }
+fn whaleSide(p: vec2f) -> f32 {
+  let A = g.wh[0]; let B = g.wh[1];
+  if (B.z <= 0.) { return 0.; }
+  let q = p - A.xy; let u = dot(q, A.zw); let v = abs(dot(q, vec2f(-A.w, A.z)));
+  let m0 = B.x; let m1 = B.y;
+  if (u < m0 - 1.5 || u > m1 + 1.5 || v > 4.) { return 0.; }
+  let fu = clamp((u - m0) / max(m1 - m0, .01), 0., 1.) * 7.; let k = u32(min(floor(fu), 6.)); let hw = mix(whW(k), whW(k + 1u), fu - f32(k));
+  let ue = max(m0 - u, u - m1);
+  let dd = select(v - hw, length(vec2f(ue, max(v - hw, 0.))), ue > 0.);
+  // (the noise stretched along the body: streaks of white water running back along it)
+  let ls = vec2f(u * .45, v * 2.2);
+  let n1 = textureSampleLevel(tD, sR, ls * .9 + vec2f(g.cam.w * .2, 0.), 0.).a;
+  let n2 = textureSampleLevel(tD, sR, ls * 2.6 + vec2f(g.cam.w * .35, .3), 0.).a;
+  let bw = .12 + .32 * n1 * ss(m0, m1, u + .3 * (m1 - m0));
+  let core = ss(.1, .0, dd) * ss(-.2, -.02, dd);                       // (dense right at the waterline)
+  let band = max(ss(bw, 0., dd - (n2 - .5) * .14) * ss(-.25, -.02, dd) * ss(.3, .55, n1 * .7 + n2 * .5), core * ss(.2, .45, n2));
+  let patches = 1.;
+  let front = .55 + .45 * ss(m0 + .4 * (m1 - m0), m1, u) + .3 * ss(.6, 1.2, hw);
+  return sat(band * patches * front * 1.3) * B.z;
 }
 // the sea seen from above: sky mirrored at grazing angles, the water's own colour below you (turquoise over the reef)
 // The surface seen from above: the sky it reflects (and the sun's glint) in rgb, and in a how much of what is under it

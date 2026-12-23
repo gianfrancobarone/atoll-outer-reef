@@ -111,10 +111,11 @@ Nothing to install, and it works offline. It needs a browser with **WebGPU**. If
 | | Keyboard & mouse |
 |---|---|
 | Look around | Move the mouse |
-| Swim | `W` `A` `S` `D` |
+| Swim | `W` `A` `S` `D` or the arrow keys |
 | Up / down | `E` / `Q` |
 | Torch on / off | `T` or the right mouse button |
 | Developer mode | `Ctrl` + `D` (see below) |
+| Cinema mode, for filming (slow, smooth turns and a slow, steady glide) | `Ctrl` + `G` |
 | Swim faster | Hold `Shift` (in Scuba mode: kick harder) |
 | Free swim or Scuba | **Mode** in the menu |
 | Jump to a viewpoint | `1` to `6` (six chosen spots round the reef) |
@@ -137,11 +138,12 @@ and whether it came by on its own or was called up. While it is open:
 | | |
 |---|---|
 | `Z` | call the whales: the humpback (and her calf) cross your view about 30 m ahead, 7 m down in the light, over water at least 25 m deep, then turn out to sea and dive |
+| `Shift` + `Z` | the breathing whale: a cow and her calf crossing the same way, but just under the surface all the way, breathing every 19 s or so (the first about 8 s after the call); `Shift` + `Z` again while they pass: a breath now |
 | `X` | call the marlin: the same, 14 m ahead |
 | `G` | call the grey reef shark: the same, 16 m ahead |
 | `V` | call a sardine school, 45 m ahead (half the time with its marlin) |
 | `L` | call a lanternfish shoal, 14 m ahead, at your depth |
-| `A` | call a dragonfish, 4 m ahead, at your depth |
+| `U` | call a dragonfish, 4 m ahead, at your depth |
 | `J` | call crystal jellies 3 m in front of you: one, then a few, then a swarm (High detail only) |
 | `B` | dolphins passing by |
 | `N` | dolphins hunting a sardine ball |
@@ -175,7 +177,8 @@ sharks and the sardines are put away.
 | `Space` | swim in place or hold still |
 | `1` `2` `3` `4` `5` `6` | humpback, marlin, blacktip shark, dragonfish, grey reef shark, spinner dolphin (High detail) |
 | `Z` `X` `C` `V` | the dolphin: a leap, porpoising, a spin leap, tail-over-head (`N`: it leaps by itself; `Space` holds it, even mid-leap) |
-| `U` | the blacktip swimming at the surface with its fin out (again: rising and diving; again: off) |
+| `U` | the blacktip swimming at the surface with its fin out (again: rising and diving; again: off); with the humpback picked, its breathing swim (again: off) |
+| `Z` / `N` | the humpback's breathing swim: `Z` a breath now; `N` breathing only when told, or by itself every 19 s or so |
 | `J` / `K` / `L` | the splash sounds: a dive in, a big landing, breaking out (`Shift`: as heard under the water) |
 | `Y` | slow motion: 1/2, 1/4, 1/8, normal |
 | `+` / `-` / `0`, `T` | the light, the torch |
@@ -249,6 +252,11 @@ on Ultra detail only; in the studio they are always on.
 
 ### Later
 
+- **Camera paths, for filming**: keyframes set where you are (each: where the camera is and where it looks), kept in
+  the browser, copied and pasted as a line of text (and, for one worth keeping, saved in the game), played from
+  developer mode. Between keyframes, one rule: at a keyframe the camera first turns towards the next one, then goes to
+  it in a straight line, then turns to that keyframe's saved view; then it turns towards the next, and so on (smooth
+  turns, eased starts and stops, a pace you choose)
 - **Mods without rebuilding**: the game reads the studio's work itself at load, so anyone can share an edited reef or
   fish: a `mods/` folder next to `index.html` with `behaviours.json` (the studio's download as it is) and one file
   per edited fish (`mods/fish/<id>.json`: shape, look, size and vary as data, the colour shader as text, compiled at
@@ -346,6 +354,30 @@ Some easy first tweaks:
 - **Torch brightness:** `TORCH` in `main.js`
 
 ## Changelog
+
+### v1.7 (in progress, branch `v1.7`)
+
+Since v1.6:
+
+- **Cinema mode, for filming** (`Ctrl` + `G`): the view turns through much slower stages (every turn eases in and out,
+  the hand's tremor filtered out) at half the mouse's speed, and you glide at a slow, steady 1.4 m/s (hold `Shift`: 7
+  m/s, to move between spots) that eases in and out over a couple of seconds, in Scuba mode too (no kicks). The developer dials still scale both.
+- **`W` `A` `S` `D` to swim**, as well as the arrow keys (the controls listed in the menu say so). In developer mode the
+  dragonfish is now called with `U` (it was `A`).
+- **The humpback breathes:** on two passes in three (always when called), a series of 2 or 3 breaths 17-27 s apart,
+  about where it comes nearest you, as real humpbacks do: it rises in a gentle arc till its blowholes are out of the
+  water, blows, rolls its back and fin out and goes down again, staying just under the surface between breaths, then
+  back down to its depth. A calf breathes with its mother, a moment after her. The blow (High and Ultra) is a bushy cloud
+  of mist about 3.5 m high, with a spray of drops, carried off on the wind and gone in a few seconds; its sound, a loud
+  breath out and a quicker breath in, is heard 300 m off (muffled under the water); its back leaves a wake on the
+  surface; and half the time, a moment before it comes up, a burst of big bubbles rises from its blowholes (Ultra).
+  As it breathes, white water pours off its head and runs in a ragged band along its sides, wherever its back is out,
+  closing into a churned streak behind it; as it rolls down again its flukes lift out of the water, water pouring off
+  their trailing edge in streams that break into drops, a splash across them tip to tip going out and going back in
+  (going in, with a burst of air just under the surface) (the streams and the splashes on High and Ultra). To watch it, in
+  developer mode: `Shift` + `Z` calls a cow and calf breathing all the way across, and again, a breath now; and in the
+  studio, `U` with the humpback: it swims straight on just under the surface, breathing, `Z` a breath now, `N` only
+  when told, `Y` slow motion.
 
 ### v1.6
 
