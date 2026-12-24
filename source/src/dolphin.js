@@ -479,7 +479,10 @@ fn dlpSkin(o: vec3f, on: vec3f, part: i32, sd: f32) -> DlpMat {
   c += TE * (malb * sat(dot(n, TL)) + (pow(rt, mix(30., 260., gloss)) * mix(.8, 6., gloss)) * (.04 + F));
   // seen from above the water, a dolphin in the air is not fogged by the water
   if (air && g.cam.y > 0.) { return vec4f(fin(c).rgb, 1.); }
-  return vec4f(fin(fog(c, i.wp, z)).rgb, 1.);
+  // (1.7) bioluminescence (bioG): the water touching it lit up, the glow strongest at the edges of its outline, along its
+  // back, belly, fins and beak, as in the photographs of dolphins in a bloom
+  let bio = select(bioG() * (.15 + 1.1 * pow(1. - ndv, 2.)) * exp(-SIG.g * dist * .5), vec3f(0.), air);
+  return vec4f(fin(fog(c, i.wp, z) + bio).rgb, 1.);
 }
 // ==== END SPINNER DOLPHIN (WGSL) ====
 `;

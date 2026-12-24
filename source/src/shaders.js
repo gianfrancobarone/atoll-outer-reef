@@ -309,12 +309,18 @@ const bivWGSL = () => `var<private> BIV: array<f32, 9> = array<f32, 9>(${BIVK.ma
 const BIV_LINE0 = bivWGSL(), bivFix = (code) => code.split(BIV_LINE0).join(bivWGSL());
 // the clouds stand in one arc of the horizon, 90 to 180 degrees wide, somewhere else on every visit
 const CLOUDW = (0.25 + Math.random() * 0.25).toFixed(4), CLOUDC = Math.random().toFixed(4);
+// (1.7) The night's glowing plankton (dinoflagellates: each flashes for a moment when the water round it is stirred): its
+// colour as bright on the screen as it is meant to be (so divided by NIGHTX, the night's exposure: it makes its own
+// light), in the foam and the drifting specks' twinkles (W_SPR); the dolphins' and whales' glow has its own (bioG). PKE:
+// how many of them leave a glowing trail at once (main.js, plankton), each with PKH points of where it has been
+const PKE = 20, PKH = 10, PKN = LV ? 1 : PKE * (PKH + 1);
 const S_G = /*wgsl*/`
+const PLK_GLOW = vec3f(.1, .62, 1.) * ${NIGHT ? (0.32 / NIGHTX).toFixed(4) : '0.'};
 // tp: torch position, brightness (0 off); td: its direction; bg: the big swimmers, 3 per one (main.js swimmers())
 // sc0: the sardine school's centre and radius (0: none), sc1: its seed; dv0, dv1: a lanternfish shoal and a dragonfish
 // called up in developer mode (w > 0: there); mt: where the hunting marlin is and was 0.6, 1.2 ... 3 s ago (w: how
 // hard the sardines still shy from that spot)
-struct G { vp: mat4x4f, sm: mat4x4f, cam: vec4f, right: vec4f, up: vec4f, fwd: vec4f, sun: vec4f, res: vec4f, mis: vec4f, tp: vec4f, td: vec4f, bg: array<vec4f, ${BIGS.length * 3}>, sc0: vec4f, sc1: vec4f, dv0: vec4f, dv1: vec4f, mt: array<vec4f, 6>, wk: array<vec4f, 62>, sp: array<vec4f, 192>, bt: array<vec4f, 12>, rl: array<vec4f, 4>, dn: array<vec4f, 65>, wh: array<vec4f, 4> }; // (sp: the live splashes, splash.js)
+struct G { vp: mat4x4f, sm: mat4x4f, cam: vec4f, right: vec4f, up: vec4f, fwd: vec4f, sun: vec4f, res: vec4f, mis: vec4f, tp: vec4f, td: vec4f, bg: array<vec4f, ${BIGS.length * 3}>, sc0: vec4f, sc1: vec4f, dv0: vec4f, dv1: vec4f, mt: array<vec4f, 6>, wk: array<vec4f, 62>, sp: array<vec4f, 192>, bt: array<vec4f, 12>, rl: array<vec4f, 4>, dn: array<vec4f, 65>, wh: array<vec4f, 4>, pk: array<vec4f, ${PKN}> }; // (sp: the live splashes, splash.js)
 // the lagoon's water (z = 0; the open ocean's at z = 1 in sg(), PCOL, KDZ). SIG: how fast the view is hazed, per
 // colour; WCOL: the haze's colour. Clearer and bluer than it was (.058, .0235, .0195 and .16, .58, .90: a milky teal-
 // green veil even at 10-15 m): half of a thing's blue is now replaced by haze at ~50 m (was ~35), its green at ~37 m
@@ -450,6 +456,9 @@ fn fogIn(ro: vec3f, rd: vec3f, d0: f32, z: f32, sun: vec3f) -> vec3f {
 
 const S_B = S_G + /*wgsl*/`
 @group(0) @binding(0) var<uniform> g: G;
+// (1.7) the dolphins' and whales' bioluminescence (main.js, plankton): its colour as bright as it is to show on the
+// screen, g.wh[1].w (0 off; by night its own level, the night's exposure taken out; in the studio by day, G, another)
+fn bioG() -> vec3f { return vec3f(.16, .5, 1.) * g.wh[1].w; }   // (an electric blue, as in the photographs)
 // (1.6) The dens' hollows (den.js), as they cut the reef: a point of the reef's rock, sand or corals inside one is not
 // drawn, so only the den's own rock (dark as it should be) shows in it. dn[0].x: how many; each 4: (mouth, U), (the
 // way out, how deep), (bending down, sideways, half height, half width), (centre y, z at the mouth, how far in front)
@@ -2252,7 +2261,7 @@ fn seaTop(wp: vec3f, V: vec3f, d: f32, s: vec2f) -> vec4f {
     let st = seaTop(i.wp, V, d, s0 * ss(500., 20., d) + wk.yz);
     // (the foam: white in the sun, hiding what is under it)
     let fc = vec3f(1.2, 1.25, 1.3) * (.6 + .4 * g.sun.y) * (1. + .9 * splFB); // (splash foam whiter)
-    return vec4f(fin(mix(st.rgb, fc, wk.x * .9)).rgb, st.a * (1. - wk.x * .9));
+    return vec4f(fin(mix(st.rgb, fc, wk.x * .9) + bioG() * .32 * pow(wk.x, 1.2) * 2. + bioG() * 1.6 * splGlow * st.a / .6).rgb, st.a * (1. - wk.x * .9)); // (1.7: splGlow, a burst of glowing plankton under it)
   }
   // (close by, the small ripples: two finer, faster layers, turned so they do not line up with the big ones, over the
   // last 18 m; there the big waves' tilt is halved, so a metre under the surface the window's edge breaks into small
@@ -2281,6 +2290,7 @@ fn seaTop(wp: vec3f, V: vec3f, d: f32, s: vec2f) -> vec4f {
   var c = mix(refl, sky, win);
   // (the wake's foam from below: the light coming through the bubbles, bright and white)
   c = mix(c, vec3f(1.5, 1.65, 1.75) * (1. + 1.8 * splFB), wk.x * .7); // (splash foam, aerated water lit from above, brighter)
+  c += bioG() * .32 * pow(wk.x, 1.2) * 2.5; // (1.8: while the dolphins glow, the plankton in the foam alight)
   var o = fin(fog(c, i.wp, z)).rgb;
   if (g.mis.w == 2.) {
     // Ultra: the mirror's own picture (the scene from the camera's reflection), where this pixel is, moved by the waves:
@@ -2296,7 +2306,7 @@ fn seaTop(wp: vec3f, V: vec3f, d: f32, s: vec2f) -> vec4f {
     let mp = (textureSampleLevel(tPv, sC, uv, 0.).rgb * 2. + textureSampleLevel(tPv, sC, uv + tx, 0.).rgb + textureSampleLevel(tPv, sC, uv - tx, 0.).rgb
       + textureSampleLevel(tPv, sC, uv + vec2f(tx.x, -tx.y), 0.).rgb + textureSampleLevel(tPv, sC, uv + vec2f(-tx.x, tx.y), 0.).rgb) / 6.;
     let pv = mix(mp, o, .22);
-    o = mix(o, mix(pv, vec3f(1.5, 1.65, 1.75) * (1. + 1.8 * splFB), wk.x * .7), (1. - win) * .95);
+    o = mix(o, mix(pv, vec3f(1.5, 1.65, 1.75) * (1. + 1.8 * splFB), wk.x * .7) + bioG() * .32 * pow(wk.x, 1.2) * 2.5, (1. - win) * .95);
   }
   return vec4f(o, 0.); // (from below: nothing shows through)
 }
@@ -2333,7 +2343,7 @@ fn seaTop(wp: vec3f, V: vec3f, d: f32, s: vec2f) -> vec4f {
 
 // ---------------------------------------------------------------- sprites: bubbles (alpha) and drifting particles (additive)
 const W_SPR = S_B + /*wgsl*/`
-struct VO { @builtin(position) cp: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) pr: vec4f, @location(2) wp: vec3f };
+struct VO { @builtin(position) cp: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) pr: vec4f, @location(2) wp: vec3f, @location(3) @interpolate(flat) gl: f32 };
 fn quad(i: u32) -> vec2f { return vec2f(f32(i & 1u), f32(i >> 1u)) * 2. - 1.; }
 @vertex fn vsBub(@builtin(vertex_index) vi: u32, @location(0) a: vec4f, @location(1) b: vec4f) -> VO {
   var o: VO; let q = quad(vi); let t = g.cam.w;
@@ -2413,6 +2423,9 @@ fn quad(i: u32) -> vec2f { return vec2f(f32(i & 1u), f32(i >> 1u)) * 2. - 1.; }
   // (1 in 20, out in the open ocean, is a brown speck instead of a white one: carried in pr.z, as 2 + its size)
   let br = step(.95, fract(a.x * 53.7 + a.y * 17.3 + a.z * 7.1)) * step(.5, zone(p));
   o.pr = vec4f(fade * tw, shadow1(p), a.w + 2. * br, d);
+  // (1.7) by night, about one speck in six is a plankton that flashes now and then on its own: once every 8-14 s,
+  // for half a second, rising fast and fading
+  if (${NIGHT}) { let x = fract(t / (8. + 6. * fract(a.z * 31.7)) + a.y * 13.7); o.gl = step(.83, fract(a.y * 71.3 + a.x * 5.1)) * ss(0., .02, x) * ss(.07, .015, x) * fade; }
   return o;
 }
 @fragment fn fsSnow(i: VO) -> @location(0) vec4f {
@@ -2423,9 +2436,56 @@ fn quad(i: u32) -> vec2f { return vec2f(f32(i & 1u), f32(i >> 1u)) * 2. - 1.; }
   let br = step(1.5, i.pr.z); let sz = i.pr.z - 2. * br;
   let tint = mix(mix(vec3f(1.), vec3f(.7, 1., .9), sz), vec3f(.62, .42, .24), br);
   let c = (sunE(i.wp.y, z) * i.pr.y * .8 + amb(i.wp, vec3f(0., 1., 0.), 1., z) * .3 + torch(i.wp) * .6) * tint;
-  return vec4f(min(max(c * m * m * i.pr.x * exp(-SIG.g * i.pr.w), vec3f(0.)), vec3f(8.)), 0.);
+  var cc = c * m * m * i.pr.x * exp(-SIG.g * i.pr.w);
+  if (${NIGHT}) { cc += PLK_GLOW * 9. * (exp(-r * r * 4.) + .2 * exp(-r * r)) * i.gl * exp(-SIG.g * i.pr.w * .5); } // (1.7: a plankton flashing)
+  return vec4f(min(max(cc, vec3f(0.)), vec3f(${NIGHT ? (4 / NIGHTX).toFixed(2) : '8.'})), 0.);
 }
-`;
+${!LV ? `
+// (1.7) The glowing trail: the water lit up round a dolphin or a whale and behind it, as in the photographs of dolphins
+// in a bloom: a real volume of glowing water, not a surface, so it reads from any side (looking down its length from
+// behind, through more of it, brighter). Its density: a tube along the path it has just swum (g.pk, for each of PKE: [0]
+// = (its body's half girth, how much (0-1), how many points, -), then where it is now and where it was every .25 s
+// before: x, y, z, when), soft across (a Gaussian, as wide as its body where it is, wider the older) and fading along
+// it over 2.5 s, thinner as it spreads. Made of 24 soft 3D blobs close along the path (closer than their width, so they
+// run together): the light a line of sight gathers through each is exact (for a Gaussian, its density times the
+// spacing times exp(-d^2/s^2), d the line's distance from its middle), so each pixel sums 24 of those. Drawn on one
+// square per animal, turned to you, round the sphere that holds its trail, at its near side (so nearer things hide it,
+// not farther ones); you inside it: over the whole view
+const PK_N = 24u;
+fn pkPt(b: u32, n: u32, u: f32) -> vec4f { let x = clamp(u, 0., f32(n - 1u)); let i = min(u32(x), n - 2u); return mix(g.pk[b + 1u + i], g.pk[b + 2u + i], x - f32(i)); }
+fn pkSig(E: vec4f, a: f32) -> f32 { return E.x * (.8 + 1.8 * min(a, 2.5)); }
+@vertex fn vsFog(@builtin(vertex_index) vi: u32, @builtin(instance_index) e: u32) -> VO {
+  var o: VO; o.cp = vec4f(0., 0., 2., 1.);
+  let b = e * ${PKH + 1}u; let E = g.pk[b]; let n = u32(E.z);
+  if (n < 2u || E.y <= 0.) { return o; }
+  var lo = g.pk[b + 1u].xyz; var hi = lo; var len = 0.;
+  for (var j = 1u; j < n; j++) { let p = g.pk[b + 1u + j].xyz; lo = min(lo, p); hi = max(hi, p); len += distance(p, g.pk[b + j].xyz); }
+  let c = (lo + hi) * .5; let R = length(hi - lo) * .5 + pkSig(E, 2.5) * 2.2;
+  let q = quad(vi); let V = c - g.cam.xyz; let dc = length(V);
+  var X: vec3f;
+  if (dc < R * 1.05) { X = g.cam.xyz + g.fwd.xyz * .3 + (g.right.xyz * q.x + g.up.xyz * q.y) * 3.; }   // (you in it)
+  else { let k = (dc - R) / dc; X = g.cam.xyz + V * k + (g.right.xyz * q.x + g.up.xyz * q.y) * R * k * dc / sqrt(dc * dc - R * R) * 1.05; }
+  o.cp = g.vp * vec4f(X, 1.); o.uv = q; o.wp = X;
+  o.pr = vec4f(E.y, len / f32(PK_N - 1u), f32(e), 0.);
+  return o;
+}
+@fragment fn fsFog(i: VO) -> @location(0) vec4f {
+  let e = u32(i.pr.z + .5); let b = e * ${PKH + 1}u; let E = g.pk[b]; let n = u32(E.z);
+  let dir = normalize(i.wp - g.cam.xyz); let dl = max(i.pr.y, .02);
+  var sum = 0.;
+  for (var s = 0u; s < PK_N; s++) {
+    let P = pkPt(b, n, f32(s) / f32(PK_N - 1u) * f32(n - 1u));
+    let a = max(g.cam.w - P.w, 0.); let sg = pkSig(E, a);
+    let f = ss(0., .12, a) * exp(-a / 1.1) * ss(2.5, 1.8, a);
+    let cp = P.xyz - g.cam.xyz; let tp = dot(cp, dir);
+    let d2 = dot(cp, cp) - tp * tp * step(0., tp);
+    sum += f / sg * dl * exp(-d2 / (sg * sg)) * ss(-2. * sg, 0., tp) * exp(-SIG.g * max(tp, 0.) * .5);
+  }
+  // (thick, as down its length from behind, it saturates, as a fog does: so the animal still shows through)
+  let ss2 = sum * .8 * i.pr.x;
+  return vec4f(bioG() * ss2 / (1. + 1.4 * ss2), 0.);
+}
+` : ''}`;
 
 // ---------------------------------------------------------------- volumetric light shafts (half res)
 const W_RAYS = S_G + W_FS + /*wgsl*/`

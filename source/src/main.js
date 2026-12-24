@@ -50,7 +50,7 @@ const tMap = tex(512, 512, 'rgba8unorm', TU.TEXTURE_BINDING | TU.COPY_DST);
 const tCloud = tex(CLW, CLH, HDR, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING);
 
 // the uniforms (struct G in shaders.js): 60 floats of camera, sun and settings, 8 of torch, 12 per big swimmer
-const SCO = 68 + BIGS.length * 12, DVO = SCO + 8, MTO = DVO + 8, WKO = MTO + 24, SPO = WKO + 248, BTO = SPO + 768, RLO = BTO + 48, DNO = RLO + 16, WHO = DNO + 260, UBN = WHO + 16, UB = new Float32Array(UBN), UBS = new Float32Array(UBN); // SCO: the sardine school
+const SCO = 68 + BIGS.length * 12, DVO = SCO + 8, MTO = DVO + 8, WKO = MTO + 24, SPO = WKO + 248, BTO = SPO + 768, RLO = BTO + 48, DNO = RLO + 16, WHO = DNO + 260, PKO = WHO + 16, UBN = PKO + PKN * 4, UB = new Float32Array(UBN), UBS = new Float32Array(UBN); // SCO: the sardine school
 const ubo = device.createBuffer({ size: UBN * 4, usage: BU.UNIFORM | BU.COPY_DST }), uboS = device.createBuffer({ size: UBN * 4, usage: BU.UNIFORM | BU.COPY_DST });
 const WT = new Float32Array(4), uboW = device.createBuffer({ size: 16, usage: BU.UNIFORM | BU.COPY_DST });
 
@@ -205,6 +205,7 @@ const pDiv = !ULT ? null : scenePipe(mSpr, 'vsDiv', 'fsDiv', [ibBub], { strip: t
 const pBub = scenePipe(mSpr, 'vsBub', 'fsBub', [ibBub], { strip: true, blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } });
 const ADD = { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } };
 const pSnow = scenePipe(mSpr, 'vsSnow', 'fsSnow', [ibSnow], { strip: true, blend: ADD });
+const pFog = !LV ? scenePipe(mSpr, 'vsFog', 'fsFog', [], { strip: true, blend: ADD }) : null; // (1.7: the dolphins' and whales' glowing trail, High detail)
 const pGl = scenePipe(mLeaf, 'vsGl', 'fsGl', [ibBub], { strip: true, blend: ADD, constants: { ROWS: 7 } });
 const pSolidSh = shadowPipe(mSolid, 'vs', [vbSolid, ibSolid]), // (the reef goes in by its back faces (cull front), so what it shades (its front faces, a rock's thickness away) needs
 // no bias; with one (1.6: none now), on a wall almost along the sun's light the slope part pushed it far back, and
@@ -1521,6 +1522,38 @@ function swimmers() {
     }
   }
 }
+// (1.7) Bioluminescence: the dolphins glow (by night now and then: GLOW, dolphinsPod; in the studio with G, by day too):
+// the water touching them (their shader, bioG), the foam they make, and on High a glowing trail behind them (vsFog in
+// shaders.js) and a burst of flashing plankton where a leap drags air under (splash.js). BIOV: how bright, as it is to
+// show on the screen (0: none). For the trail: the PKE of them nearest you, within 60 m and under the water, each with
+// the path it has just swum (a point every .25 s, PKH of them: PKM, per one), how wide (its body's girth) and how much
+// (its speed)
+const PKM = new Map();
+let stBio = false, BIOV = 0;
+function plankton() {
+  GLOW.k += ((F[TIME] < GLOW.until && DP.st ? 1 : 0) - GLOW.k) * (1 - exp(-F[DT] / 2)); // (in and out over a few s)
+  BIOV = stu ? (stBio ? (NIGHT ? 1 / NIGHTX : 2.4) : 0) : NIGHT && GLOW.k > 0.01 ? GLOW.k / NIGHTX : 0; UB[WHO + 7] = BIOV;
+  if (!pFog || !BIOV) return;
+  const t = F[TIME], cx = F[CX], cy = F[CY], cz = F[CZ], C = [];
+  const add = (key, x, y, z, v, r, k) => { if (y > 0.2) return; const d = hypot(x - cx, y - cy, z - cz); if (d < 60) C.push([d, key, x, min(y, -0.05), z, r, clamp(v * k, 0, 1)]); };
+  // (the width: of the body; the pod, or the studio's dolphin alone)
+  if (stu) { if (stDol && SOLO.on) add(SOLO.d, SOLO.p[0], SOLO.p[1], SOLO.p[2], SOLO.d.v || 3, 0.09 * SOLO.d.L, 0.3); }
+  else for (const d of DOL) add(d, d.x, d.y, d.z, d.v, 0.09 * d.L, 0.3);
+  C.sort((a, b) => a[0] - b[0]);
+  for (let e = 0; e < PKE; e++) {
+    const o = PKO + e * (PKH + 1) * 4, c = C[e];
+    if (!c) { UB[o + 1] = 0; UB[o + 2] = 0; continue; }
+    const [, key, x, y, z, r, st] = c;
+    let h = PKM.get(key); if (!h) PKM.set(key, (h = { H: new Float32Array(PKH * 4), n: 0, t: -1e9, seen: t }));
+    if (h.n && hypot(x - h.H[0], y - h.H[1], z - h.H[2]) > 4) h.n = 0; // (it jumped: a new path)
+    if (t - h.t >= 0.25) { h.H.copyWithin(4, 0, (PKH - 1) * 4); h.H[0] = x; h.H[1] = y; h.H[2] = z; h.H[3] = t; h.n = min(h.n + 1, PKH - 1); h.t = t; }
+    h.seen = t;
+    UB[o] = r; UB[o + 1] = st; UB[o + 2] = 1 + h.n; UB[o + 3] = 0;
+    UB[o + 4] = x; UB[o + 5] = y; UB[o + 6] = z; UB[o + 7] = t;
+    UB.set(h.H.subarray(0, h.n * 4), o + 8);
+  }
+  for (const [k, h] of PKM) if (t - h.seen > 3) PKM.delete(k);
+}
 // (1.7) A whale breathing (its pass's series: passAt, brW; the studio's breathing swim): when its blowholes come out of
 // the water, its blow (High detail: SPL.blow, splash.js) and its sound, a big breath out heard 300 m off; half the
 // time, a little before, a burst of air let out under the water (Ultra: whaleBubbles); while any of its back is out,
@@ -1536,7 +1569,7 @@ const WHS = { k: 0, x: 0, z: 0, hx: 1, hz: 0, m0: 0, m1: 0, mb: 0, w: new Float3
 function whaleUB() {
   if (WHS.t !== F[TIME]) WHS.k *= exp(-F[DT] * 1.5); WHS.t = -1; // (no whale this frame: it fades)
   UB[WHO] = WHS.x; UB[WHO + 1] = WHS.z; UB[WHO + 2] = WHS.hx; UB[WHO + 3] = WHS.hz;
-  UB[WHO + 4] = WHS.m0; UB[WHO + 5] = WHS.m1; UB[WHO + 6] = WHS.k > 0.01 && hypot(WHS.x - F[CX], WHS.z - F[CZ]) < 200 ? WHS.k : 0; UB[WHO + 7] = 0;
+  UB[WHO + 4] = WHS.m0; UB[WHO + 5] = WHS.m1; UB[WHO + 6] = WHS.k > 0.01 && hypot(WHS.x - F[CX], WHS.z - F[CZ]) < 200 ? WHS.k : 0; // ([WHO + 7]: plankton's BIOV)
   UB.set(WHS.w, WHO + 8);
 }
 // a table of [x, v] (HBK's top line, half width) at x, straight between its points
@@ -1691,7 +1724,7 @@ function render() {
   let uw = (cy + 0.15) / 0.3; uw = uw < 0 ? 0 : uw > 1 ? 1 : uw;
   opnE = opnE < 0 ? m[51] : opnE + (m[51] - opnE) * min(1, F[DT] / TSC / 2.5);
   m[56] = NIGHTX * EXPO * (0.6 + 0.4 * ek) * (1 + 0.9 * ed) * (UWL + (1 - UWL) * uw) * F[LITE] * (1 + (OPENX - 1) * opnE * (1 - uw)); m[57] = RAYS; m[58] = det;
-  torchAim(); swimmers(); blacktips(); jellies(); dolphins(); denFrame(F[DT]); deepUB(); if (stu) studioUB(); wakeUB(); whaleUB();
+  torchAim(); swimmers(); blacktips(); jellies(); dolphins(); denFrame(F[DT]); deepUB(); if (stu) studioUB(); wakeUB(); whaleUB(); plankton();
   // the reef fish: the big animals they shy from, then their swimming (REEF.inst sent once for the mirror and the scene)
   if (RFON) {
     REEF.setPreds(reefPreds(), PX); Q.writeBuffer(ibRFPB, 0, REEF.preds);
@@ -1857,6 +1890,7 @@ function render() {
   if (nJ) { Q.writeBuffer(ibJelly, 0, JB, 0, nJ * 8); r.setPipeline(pJelly); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, ibJelly); r.setIndexBuffer(ibMesh, 'uint32'); r.drawIndexed(JELLY.ib.length, nJ, JELLY.i0, JELLY.v0, 0); }
   r.setPipeline(pGl); r.setVertexBuffer(0, ibGl); r.draw(4, nGl);
   r.setPipeline(pSnow); r.setVertexBuffer(0, ibSnowB); r.draw(4, nSnow);
+  if (pFog && BIOV) { r.setPipeline(pFog); r.draw(4, PKE); } // (1.7: the dolphins' and whales' glowing trail)
   if (dbN) { r.setPipeline(pDiv); r.setVertexBuffer(0, ibDiv); r.draw(4, dbN); } // (your breath's bubbles)
   if (!surfFirst) surf();
   // the splashes' particles, last (only while one is alive)
@@ -2611,7 +2645,21 @@ function dolphins() {
   if (nD) Q.writeBuffer(ibDolph, 0, DLI, 0, nD * 12);
   SPL.step(t, dt); if (SPL.dn) Q.writeBuffer(vbDrag, 0, SPL.dbuf, 0, SPL.dn * SPL.DST);
 }
+// (1.8) The dolphins glowing (bioluminescence, by night): not always, a rare sight (a photograph of it, one day, worth
+// more): the plankton lies in patches, so each time the pod swims into a new 100 m square of sea, a chance that it
+// meets one and glows for a minute (GLOW.until): 5% on patrol, 20% as it leaves a sardine hunt (the plankton gathered
+// where the fish are). Developer mode: Shift + B, a minute of it now
+const GLOW = { until: 0, cell: '', k: 0 };
+function glowRoll(t) {
+  if (!NIGHT || stu) return;
+  if (DP.st !== 1 && DP.st !== 4) { GLOW.cell = ''; return; }
+  const c = Math.floor(DP.x / 100) + ',' + Math.floor(DP.z / 100);
+  if (c === GLOW.cell) return;
+  if (GLOW.cell && t >= GLOW.until && rnd() < (DP.st === 4 ? 0.2 : 0.05)) GLOW.until = t + 60;
+  GLOW.cell = c;
+}
 function dolphinsPod(t, dt) {
+  glowRoll(t);
   // the sardines: half the time the pod comes for a school with no marlin, the first time you are within 60 m of it
   if (SC[0] && !SC[8] && DP.school !== SC[6] && DP.st < 2 && hypot(schoolX() - F[CX], schoolZ() - F[CZ]) < 60) {
     DP.school = SC[6]; if (rnd() < 0.5) dlpHuntStart(false);
@@ -2992,7 +3040,7 @@ const devPanel = () => {
       + `light x${F[LITE].toFixed(2)}  ·  camera ${stD.toFixed(1)} m away\n\n`
       + `drag  turn round it     wheel  closer / farther     arrows  turn round it too\n`
       + `Z  leap     X  porpoising     C  spin leap     V  tail-over-head     N  ${SOLO.man ? 'leap each kind in turn by itself' : 'leap only when told'}     Space  ${SOLO.hold ? 'swim on again' : 'stop here (swimming on the spot)'}\n`
-      + `Y  slow motion: 1/2, 1/4, 1/8, normal     J / K / L  splash sounds: dive in / big landing / breaking out (Shift: heard under the water)\n`
+      + `Y  slow motion: 1/2, 1/4, 1/8, normal     J / K / L  splash sounds: dive in / big landing / breaking out (Shift: heard under the water)     G  glow: ${stBio ? 'on' : 'off'}\n`
       + `1  humpback     2  marlin     3  blacktip     4  dragonfish     5  grey reef shark     6  dolphin\n`
       + `+ / -  light     0  light back to normal     T  torch     I  leave the studio     Ctrl+D  hide this`;
     if (stDol) return;
@@ -3000,7 +3048,7 @@ const devPanel = () => {
       + `light x${F[LITE].toFixed(2)}  ·  camera ${stD.toFixed(1)} m away\n\n`
       + `drag  turn round it     wheel  closer / farther     arrows  turn round it too\n`
       + `Q / E  deeper / shallower, up through the surface (Shift: faster)     W / S  swim it forward / back (Shift: faster)     R  back to the middle\n`
-      + `J / K / L  splash sounds: dive in / big landing / breaking out (Shift: heard under the water)     Y  slow motion: 1/2, 1/4, 1/8, normal\n`
+      + `J / K / L  splash sounds: dive in / big landing / breaking out (Shift: heard under the water)     Y  slow motion: 1/2, 1/4, 1/8, normal     G  glow: ${stBio ? 'on' : 'off'}\n`
       + `Space  ${stSwim ? 'hold it still' : 'let it swim'}     U  ${stK === 0 ? (stWh ? 'back to swimming in place' : 'breathing swim: just under the surface, breathing') : !stSurf ? 'surface swim (blacktip): round a circle with its fin out all the way' : stTop ? 'surface swim rising and diving, as in the lagoon' : 'back to swimming in place'}\n`
       + (stWh ? `Z  a breath now     N  ${stWman ? 'breathe by itself, every 19 s' : 'breathe only when told'}     (next breath: ${stWpk > 1e8 ? 'when told' : `in ${max(0, (stWpk - BRW.w - stWs) / s[4]).toFixed(0)} s`})\n` : '')
       + `1  humpback     2  marlin     3  blacktip     4  dragonfish     5  grey reef shark     6  dolphin${NDL ? ', leaping' : ' (High detail only)'}\n`
@@ -3033,7 +3081,7 @@ const devPanel = () => {
   }
   dv.textContent = s + `\nZ  call the whales     X  call the marlin     G  call the grey reef shark     V  call the sardines     L  lanternfish     A  dragonfish     J  jellies (one, a few, a swarm)\nF  ${['a blacktip circling you at the surface, fin out', 'the blacktip rising and diving instead', 'the surface blacktip away'][SFC.on]}\nB  dolphins passing by     N  dolphins hunting sardines     O  a lone dolphin circling you, leaping each kind in turn (O again: gone)     C  send them all away     Y  slow motion (${TSC === 1 ? 'off' : `1/${1 / TSC}`})\nT  torch     1-6  viewpoints     7  the pinnacle, out at sea     8  time: ${['day', 'full moon', 'starry night'][['day', 'full', 'stars'].indexOf(TOD)]} (8: ${['full moon', 'starry night', 'day'][['day', 'full', 'stars'].indexOf(TOD)]})     I  studio\n${tuneText()}`;
 };
-const devT = () => { dev = !dev; dv.style.display = dev ? 'block' : 'none'; F[DEVT] = 1; };
+const devT = () => { dev = !dev; dv.style.display = dev ? 'block' : 'none'; F[DEVT] = 1; $('tm').hidden = !dev; }; // (1.7: the menu's Time row, developer mode only)
 
 function frame(now) {
   requestAnimationFrame(frame);
@@ -3154,6 +3202,7 @@ const key = (e, v) => {
       // (the splash sounds, to listen to: J a dive in, K a big landing on the flank, L breaking out of the water; as heard
       // above the water, with Shift from under it)
       else if (stu && (e.code === 'KeyJ' || e.code === 'KeyK' || e.code === 'KeyL')) { sound(); if (SPL.snd) SPL.snd(e.code !== 'KeyL', 1, e.code === 'KeyK' ? 0.9 : 0, ks); }
+      else if (stu && e.code === 'KeyG') { stBio = !stBio; F[DEVT] = 1; } // (1.7: bioluminescence on / off, by day too)
       else if (stu && stWh && e.code === 'KeyZ') { if (abs(stWs - stWpk) >= BRW.w) stWpk = stWs + BRW.w + 1; F[DEVT] = 1; } // (1.7: the humpback, a breath now)
       else if (stu && stWh && e.code === 'KeyN') { stWman = !stWman; if (!stWman && stWpk > 1e8) stWpk = stWs + BRW.w + 1; F[DEVT] = 1; }
       else if (stu && e.code === 'KeyU' && stK === 0 && stReef < 0 && !stDol) { // (1.7: U with the humpback: its breathing swim, on and off)
@@ -3182,7 +3231,7 @@ const key = (e, v) => {
       else if (e.code === 'KeyL') callDeep(false);
       else if (e.code === 'KeyU') callDeep(true); // (1.7: was A, now a swim key)
       else if (e.code === 'KeyF') callSurf();
-      else if (e.code === 'KeyB') callDolphins();
+      else if (e.code === 'KeyB') { if (ks) { GLOW.until = F[TIME] + 60; flashMsg(NIGHT ? 'The dolphins: a minute of glowing' : 'The dolphins glow only by night (or in the studio, G)'); } else callDolphins(); } // (1.8: Shift + B)
       else if (e.code === 'KeyN') callDolphinHunt();
       else if (e.code === 'KeyO') dolphinLeap();
       else if (e.code === 'KeyJ') callJellies();
@@ -3272,6 +3321,9 @@ let dcT = 0; const dcEl = $('dc');
   sl.oninput = () => { set(+sl.value); keep('abyssalLight', sl.value); };
   sl.onkeydown = (e) => e.stopPropagation();
 }
+// (1.7) the menu's Time row, in developer mode only (the night stays a surprise): day, full moon, starry night, the
+// page loaded again with it (as developer mode's 8), at the same detail level
+$('tm').querySelectorAll('button').forEach((b, i) => { const n = ['day', 'full', 'stars'][i]; if (n === TOD) b.className = 'on'; else b.onclick = () => location.replace(location.pathname + '?q=' + QL + '&time=' + n); });
 $('q').querySelectorAll('button').forEach((b, i) => { const q = [2, 1, 0, 3][i]; if (q === QL) b.className = 'on'; else b.onclick = () => { keep('abyssal', q); location.replace(location.pathname + '?q=' + q + (/[?&]time=(full|stars)/.test(location.search) ? '&time=' + TOD : '')); }; });
 // the mouse let go (Esc, another app, a screenshot): the dive stays on screen and goes on; a click takes the mouse back,
 // Esc (now with the mouse free) opens the menu

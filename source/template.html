@@ -99,6 +99,7 @@ svg { width: 1.5em; height: 1.5em; fill: currentColor; }
 
 /* light: a slider (brighter or darker, for the screen it is seen on), the multiplier beside it */
 #ns[hidden] { display: none; }
+#tm[hidden] { display: none; }
 #v, #ns {
   display: flex; align-items: center; gap: .8em; padding: .55em 1.2em; border-radius: .7em; background: #03131cb3;
   font-size: .8em; letter-spacing: .12em; text-transform: uppercase;
@@ -165,6 +166,7 @@ svg { width: 1.5em; height: 1.5em; fill: currentColor; }
       <p id=q><span>Detail</span><button>Low</button><button>Medium</button><button>High</button><button>Ultra</button></p>
       <p id=st hidden><span>Stats</span><button>Off</button><button>On</button><button>Detailed</button></p>
       <p id=sn><span>Mode</span><button>Free swim</button><button>Scuba</button></p>
+      <p id=tm hidden><span>Time</span><button>Day</button><button>Full moon</button><button>Starry night</button></p>
       <label id=ns hidden><span>Stars</span><input id=nsl type=range min=0 max=2 step=.05 value=0 aria-label=Stars><output id=nso>×1.00</output></label>
       <label id=v><span>Light</span><input id=vl type=range min=-1.5 max=1.5 step=.05 value=0 aria-label=Light><output id=vo>×1.00</output></label>
       <p id=vn>Screens differ a lot in brightness. For the best look, set <b>Light</b> in the menu so the sand and coral near you are clear, while the far water fades into deep blue, not grey and not black. Your setting is kept.</p>

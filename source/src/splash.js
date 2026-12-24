@@ -24,7 +24,7 @@
 // draw (droplets, mist, bubbles + their pops, crown, froth) and the foam + ripple rings inside the existing sea shader.
 // SPL.dolphin(...) is the hook the dolphin pod calls; SPL.upload(...) copies the events into the uniform block each frame.
 const SPL = (() => {
-  const MAX = 16, NP = 11040, LIFE = 16, G = 9.81, EV = 48, NR = 28, NA = 48, NV = 6;
+  const MAX = 16, NP = 12640, LIFE = 16, G = 9.81, EV = 48, NR = 28, NA = 48, NV = 6;
   const ev = new Float32Array(MAX * EV), t0s = new Float64Array(MAX).fill(-1e9);
   for (let i = 0; i < MAX; i++) ev[i * EV + 3] = -1;
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -434,7 +434,8 @@ const SPL_FOAM: f32 = .4;   // how long the white foam lasts (1 = the first vers
 const SPL_FSPREAD: f32 = 2.;
 const SPL_FWHITE: f32 = 1.6;
 const SPL_FLACE: f32 = 13.;
-var<private> splFB: f32;   // how much of the foam at this point is splash foam (white water is brighter seen from below)
+var<private> splFB: f32;
+var<private> splGlow: f32;   // (1.7) the light of plankton lit up under the surface by a splash, as seen from above (bioG)   // how much of the foam at this point is splash foam (white water is brighter seen from below)
 // outline radius of event i at world angle th (radians, any range)
 fn splR(i: u32, th: f32) -> f32 {
   let u = fract(th / TAU) * 28.;
@@ -579,6 +580,31 @@ fn splSurf(p: vec2f) -> vec3f {
     let rm = g.sp[i * 12u + 3u].x;
     let q = p - a.xy; let d = length(q);
     let A = c.x; let amt = c.w; let k = select(0., 1., a.w > .5);
+    // (1.7) seen from above the water, a splash's burst of glowing plankton under it, drawn in the surface itself (so it
+    // fades where the surface turns to a mirror, as what is under it does): one spark in each 7 cm cell round where the
+    // body went in, at its own depth (0-1 m: deeper, bigger, softer and dimmer), lit a moment after the stirred water
+    // reaches it (the burst spreading out from the outline), flashing and going out; and under them a soft glow
+    if (g.wh[1].w > 0. && g.cam.y > 0. && a.w > .5 && age < 3.5) {
+      let Rb = rm * .6 + (.6 + 1.3 * amt) * (1. - exp(-age * 2.)); let dd = length(p - a.xy);
+      if (dd < Rb + .6) {
+        let cs = .07; let gp = (p + (textureSampleLevel(tD, sR, p * .9 + age * .05, 0.).a - .5) * .05) / cs; let ip = floor(gp);
+        var gl = 0.;
+        for (var cy = -1; cy <= 1; cy++) { for (var cx = -1; cx <= 1; cx++) {
+          let ci = ip + vec2f(f32(cx), f32(cy));
+          let h1 = hs(dot(ci, vec2f(1.31, 7.17)) + a.z); let h2 = hs(dot(ci, vec2f(5.73, 2.91)) + a.z * 1.7);
+          let h3 = hs(dot(ci, vec2f(3.17, 9.41)) + a.z * 2.3); let h4 = hs(dot(ci, vec2f(8.13, 1.37)) + a.z * 3.1);
+          let sp = (ci + vec2f(h1, h2)) * cs;
+          let sr = distance(sp, a.xy);
+          if (sr > Rb * (.55 + .45 * h4) || h4 > .55 + .45 * amt) { continue; }
+          let la = age - sr / (1.5 + amt) - .25 * h3;
+          let f = ss(0., .05, la) * exp(-max(la, 0.) / (.35 + .9 * h1));
+          let dep = h3; let rs = .012 + .05 * dep;
+          gl += f * (1. - .7 * dep) * exp(-pow(distance(p, sp) / rs, 2.));
+        } }
+        gl += ss(Rb, 0., dd) * exp(-age / 1.1) * ss(0., .15, age) * .12 * (.5 + .5 * amt);
+        splGlow += gl;
+      }
+    }
     // THE FOAM. White water is born where the body really meets the surface, and when: along the line of contact ([11]:
     // from b0, where it first touched, to b1, where it last did, the body taking ts s to pass; one spot for a dive along
     // its own axis, a swept line for a flat or slanted one), as wide as the body there (w). Each bit of it then lives on
@@ -688,7 +714,7 @@ function splPartWGSL(){return `
 //   (the water a leaping body carries out of the sea: SPL.wet / body / step in the JS, drawn by vsDrag below)
 // Particles on the other side of the surface from the camera are not drawn (the surface hides them in the game too).
 override SPL_KEEP: f32 = 1.;
-const SPL_NP: u32 = 11040u;
+const SPL_NP: u32 = 12640u;
 struct SplO {
   @builtin(position) cp: vec4f,
   @location(0) wp: vec3f,
@@ -736,7 +762,8 @@ fn splRing(P0: vec3f, R: f32, pa: f32, sd: f32, q: vec2f) -> SplO {
   let spd = b.z; let vs = b.w;
   let hsp = sqrt(max(spd * spd - vs * vs, 0.));
   // (the second set of bubbles: each takes the random values of the bubble it keeps by, kb, and some of its own, h3)
-  let sat = k >= 3808u && k < 7008u; let kb = select(k, 384u + k - 3808u, sat);
+  let sat = k >= 3808u && k < 7008u; let glw = k >= 11040u;   // (1.7: glw, a plankton lit up beside every 2nd bubble: 11040..12639)
+  let kb = select(select(k, 384u + k - 3808u, sat), 384u + (k - 11040u) * 2u, glw);
   let h = splHash(vec3f(f32(kb), a.z * 7.31, f32(ev) + 1.7));
   let h2 = splHash(vec3f(f32(kb) + 17.3, a.z * 3.1, 5.2));
   let h3 = splHash(vec3f(f32(k) + 91.7, a.z * 5.3, 2.9));
@@ -820,7 +847,7 @@ fn splRing(P0: vec3f, R: f32, pa: f32, sd: f32, q: vec2f) -> SplO {
       let tl = 2. * V0.y / G; let hl = (1. - exp(-dr * tl)) / dr;
       return splRing(P0 + vec3f(V0.x * hl, 0., V0.z * hl), clamp(.03 + sz * 30., .04, .12), (tt - tl) / .55, h.y * 61.7, q);
     }
-  } else if (k >= 7008u) {
+  } else if (k >= 7008u && k < 11040u) {
     // ---- crown: water thrown up from round where the body met the surface (splStad), as the body gets there: drops
     // and blobs, each flying its own parabola, up and out, then down. The first thrown go highest and furthest out, the
     // last least, so together they make a bowl that leans out, curls over at its top and comes down outward; most of
@@ -887,6 +914,7 @@ fn splRing(P0: vec3f, R: f32, pa: f32, sd: f32, q: vec2f) -> SplO {
   } else if (kb < 3584u) {
     // ---- bubbles: real ones. Each has one size for its whole life and stays fully drawn until it pops at the surface ----
     if (!ent || h.x > lod * mix(.4, 1., amt)) { return o; }   // (coming out drags no air under: no bubbles)
+    if (glw && g.wh[1].w <= 0.) { return o; }
     let dv = normalize(vec3f(b.x * hsp, -max(vs, .3), b.y * hsp));
     let rbase = clamp(.0035 + .0045 * sqrt(A), .0035, .011);
     let rb = rbase * (.8 + .4 * h2.x) * select(1., .6 + .8 * h3.x, sat); // +-20%, fixed (a cluster bubble: 0.6-1.4 times its neighbour)
@@ -924,7 +952,16 @@ fn splRing(P0: vec3f, R: f32, pa: f32, sd: f32, q: vec2f) -> SplO {
     let ts = max(-(P0.y + cinf.y) / vr, 0.);                 // when it reaches the surface
     let wf = 7. + 5. * select(h2.z, h3.z, sat);
     let wob = (.003 + .8 * rb) * vec3f(sin(tt * wf + (h.x + select(0., h3.x, sat)) * 40.), 0., cos(tt * wf * .9 + h.z * 30.));
-    if (tt < ts) {
+    if (glw) {
+      // (1.7) its twin: a plankton the air stirs as it goes by (bioG), a few cm off its way; not a bubble: it stays where
+      // it was (where the air was then, a moment after it set out), flashes there and goes out
+      let stir = .25 * h3.z; let fl = tt - stir;
+      al = ss(0., .05, fl) * exp(-max(fl, 0.) / (.35 + .9 * h3.x));
+      if (fl < -.06 || al < .01) { return o; }
+      P = P0 + cinf * (1. - exp(-drg * stir)) + normalize(h3 - .5 + vec3f(1e-3)) * (.02 + .06 * h3.y);
+      P.y = min(P.y, -.02);
+      sz = .006 + .007 * h3.y; typ = 10.;
+    } else if (tt < ts) {
       P = P0 + cinf * (1. - exp(-drg * tt)) + vec3f(0., vr * tt, 0.) + wob;
       P.y = min(max(P.y, sandH(P.xz) + rb), -rb);
       sz = rb; typ = 2.; al = 1.;
@@ -938,6 +975,18 @@ fn splRing(P0: vec3f, R: f32, pa: f32, sd: f32, q: vec2f) -> SplO {
       sz = rb * 2.5; typ = 6.; al = 1. - pa;
       o.nv = vec3f(pa, h2.y * 37.1, 0.);
     }
+  } else if (k >= 3584u && k < 3808u && g.wh[1].w > 0. && !blw) {
+    // ---- (1.7) bioluminescence (bioG): the water a splash stirs lit up under it, a burst of glowing fog from the
+    // outline of where the body met the surface (splR), swelling out and down, fading over about 2 s: big, soft, faint
+    // blobs, overlapping ----
+    let th = h.y * TAU; let rd = vec3f(cos(th), 0., sin(th));
+    let Ro = splR(ev, th) * (.3 + .7 * sqrt(h2.x));
+    let life = 1.6 + 1.2 * h2.y;
+    if (age > life) { return o; }
+    let sw = 1. - exp(-age * 2.2);
+    P = C + rd * (Ro + (.5 + 1.2 * h2.z) * sw * (.6 + .6 * amt)) + vec3f(0., -.15 - (.3 + 1.6 * h3.x) * sw * (.5 + .5 * amt), 0.);
+    sz = (.35 + .6 * h3.y) * (.6 + 1.4 * sw) * (.6 + .6 * amt); typ = 9.;
+    al = ss(0., .12, age) * ss(life, life * .3, age) * (.5 + .5 * amt);
   } else {
     return o;   // (3648..3807: no froth particles: the foam's own lace on the sea surface, splSurf, is the froth)
   }
@@ -948,7 +997,7 @@ fn splRing(P0: vec3f, R: f32, pa: f32, sd: f32, q: vec2f) -> SplO {
   let s = max(sz, px);
   if (typ < .5 || typ > 5.5) { al *= sqrt(min(1., sz / px)); }
   var X = g.right.xyz; var Y = g.up.xyz; var st = 1.;
-  if (typ > 4.5) { X = vec3f(1., 0., 0.); Y = vec3f(0., 0., 1.); }    // froth and pops lie flat on the water
+  if (typ > 4.5 && typ < 8.5) { X = vec3f(1., 0., 0.); Y = vec3f(0., 0., 1.); }    // froth and pops lie flat on the water (1.7: not the glow, 9)
   let Pc = P;
   if (typ < .5) {
     let vn = vd / d;
@@ -1006,6 +1055,18 @@ fn splRing(P0: vec3f, R: f32, pa: f32, sd: f32, q: vec2f) -> SplO {
   let L = g.sun.xyz;
   let air = i.wp.y > 0.;
   var c = vec3f(0.); var al = 0.;
+  if (typ == 10) {
+    // (1.7) a plankton flashing in a splash's burst (bioG): a bright point, a soft halo
+    let m = exp(-r * r * 5.) + .2 * exp(-r * r);
+    let d = distance(i.wp, g.cam.xyz);
+    return vec4f(bioG() * 5. * m * i.pr.y * exp(-SIG.g * d * .5), 0.);
+  }
+  if (typ == 9) {
+    // (1.7) a splash's glowing burst: soft, added light, no cover (bioG)
+    let m = exp(-r * r * 2.6) * (1. - ss(.85, 1., r));
+    let d = distance(i.wp, g.cam.xyz);
+    return vec4f(bioG() * .032 * m * i.pr.y * exp(-SIG.g * d * .5), 0.);
+  }
   if (typ == 7) {
     // a ligament: a short thread of water about to pinch into drops (uv.y +1 its front). A round bead at its front, a thin
     // tail behind it fading out; clear (the world behind shows through, upside down at its middle), the sky in its edges,
